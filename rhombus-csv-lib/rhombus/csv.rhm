@@ -53,6 +53,8 @@ class csv.Reader(
             cond
             | newlines_in_quotes:
                 let (next_line, next_line_sep) = read_line_with_sep(inp, line_mode)
+                when next_line == Port.eof
+                | csv_error("unterminated quote in line")
                 next_char(next_line, next_line_sep, prefix ++ line.substring(start, i) ++ line_sep, 0, 0)
             | ~else:
                 csv_error("unterminated quote in line")

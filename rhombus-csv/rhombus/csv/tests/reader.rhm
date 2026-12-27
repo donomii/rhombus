@@ -25,6 +25,15 @@ check:
   csv.Reader().read_line(s(["a,\"b\r\",c"])) ~is ["a", "b\r", "c"]
   csv.Reader().read_line(s(["a,\"b\n\",c"])) ~is ["a", "b\n", "c"]
   csv.Reader().read_line(s(["a,\"b\n\r\",c"])) ~is ["a", "b\n\r", "c"]
+
+check:
+  csv.Reader().read_line(s(["\""])) ~throws "unterminated quote in line"
+  csv.Reader().read_line(s(["a,\"b"])) ~throws "unterminated quote in line"
+  csv.Reader().read_line(s(["a,\"b\n"])) ~throws "unterminated quote in line"
+  csv.Reader().read_line(s(["a,\"b\r\nc"])) ~throws "unterminated quote in line"
+  csv.Reader().read_line(s(["a,\"b\"\""])) ~throws "unterminated quote in line"
+  csv.Reader().read_line(s(["a,\"b\""])) ~is ["a", "b"]
+  csv.Reader().read_line(s(["a,\"b\nc\""])) ~is ["a", "b\nc"]
   
 check:
   csv.Reader(~separator_chars: { Char"x" }).read_line(@s{axbxxc}) ~is ["a", "b", "", "c"]
