@@ -69,6 +69,16 @@ check:
   ~is "http://www?x;y"
 
 
+fun check_query_separator(mode, expected):
+  parameterize { form.current_separator_mode: mode }:
+    check URL.from_string("http://example.com/?x=1;y=2&z=3").query ~is expected
+    check URL.from_string("http://example.com/base").add("next?x=1;y=2&z=3").query ~is expected
+
+check_query_separator(#'amp, [KeyValue("x", "1;y=2"), KeyValue("z", "3")])
+check_query_separator(#'semi, [KeyValue("x", "1"), KeyValue("y", "2&z=3")])
+check_query_separator(#'amp_or_semi, [KeyValue("x", "1"), KeyValue("y", "2"), KeyValue("z", "3")])
+check_query_separator(#'semi_or_amp, [KeyValue("x", "1"), KeyValue("y", "2"), KeyValue("z", "3")])
+
 def big_str = "abcdefghijklMNOPQRSTUZWXYZ!!()/\\|,.-_=+@#%done"
 
 check form.urlencoded_decode(form.urlencoded_encode(big_str)) ~is big_str

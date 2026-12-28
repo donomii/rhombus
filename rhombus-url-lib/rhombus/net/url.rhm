@@ -56,7 +56,8 @@ class URL(~scheme: scheme :: maybe(String) = #false,
     #{url->path}(to_url(), conv)      
 
   method add(rel :: String) :~ URL:
-    from_url(#{combine-url/relative}(to_url(), rel))
+    parameterize { #{current-alist-separator-mode}: current_separator_mode_as_rkt() }:
+      from_url(#{combine-url/relative}(to_url(), rel))
 
   method to_handle():
     to_url()
@@ -81,7 +82,8 @@ class URL(~scheme: scheme :: maybe(String) = #false,
 
   fun from_string(s :: String) :~ URL:
     ~name: URL.from_string
-    from_url(#{string->url}(s))
+    parameterize { #{current-alist-separator-mode}: current_separator_mode_as_rkt() }:
+      from_url(#{string->url}(s))
 
   fun from_path(p :: PathString || CrossPath) :~ URL:
     ~name: URL.from_path
