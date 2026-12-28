@@ -170,13 +170,15 @@ class csv.Writer(
     ~doc writer
     for fold(use_sep = #false) (field in line):
       let need_quote:
-        for any (char in field):
-          char === quote_char
-            || char === separator_char
-            || char in extra_quote_chars
-            || char in extra_special_chars
-            || (for any (nl in newline):
-                  char === nl)
+        // Distinguish one empty field from a row with no fields.
+        (field == "" && line.length() == 1)
+          || (for any (char in field):
+                char === quote_char
+                  || char === separator_char
+                  || char in extra_quote_chars
+                  || char in extra_special_chars
+                  || (for any (nl in newline):
+                        char === nl))
       when use_sep
       | print(separator_char, ~out: outp)
       cond
