@@ -15,6 +15,21 @@ block:
   check u.query ~is [KeyValue("ok", "some"), KeyValue("fair", #false), KeyValue("bad", "some")]
   check u.fragment ~is "main"
 
+block:
+  let u = URL.from_string("./../same/up")
+  check u.path ~is [PathWithParams(#'same, []), PathWithParams(#'up, []), PathWithParams("same", []), PathWithParams("up", [])]
+  check u.to_string() ~is "./../same/up"
+
+check:
+  URL.from_string("http://example.com/a/./../b").to_string() ~is "http://example.com/a/./../b"
+  URL.from_string(".;x/..;y").path ~is [PathWithParams(#'same, ["x"]), PathWithParams(#'up, ["y"])]
+  URL.from_string("%2e/%2e%2e").to_string() ~is "%2e/%2e%2e"
+  URL.from_string("http://example.com/a/./b").add("c").to_string() ~is "http://example.com/a/c"
+
+block:
+  let u = URL(~is_path_absolute: #false, ~path: [PathWithParams(#'same, []), PathWithParams(#'up, ["x"])])
+  check URL.from_handle(u.to_handle()) ~is u
+
 check:
   URL.from_path(Path.current_directory())
   ~is_a URL

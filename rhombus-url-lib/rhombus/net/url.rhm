@@ -89,13 +89,17 @@ class URL(~scheme: scheme :: maybe(String) = #false,
 
 fun from_url(u) :~ URL:
   fun maybe_to_string(s): s && to_string(s)
+  fun convert_path(p):
+    if p is_a Path.Dot
+    | p
+    | to_string(p)
   URL(~scheme: maybe_to_string(#{url-scheme}(u)),
       ~user: maybe_to_string(#{url-user}(u)),
       ~host: maybe_to_string(#{url-host}(u)),
       ~port: #{url-port}(u),
       ~is_path_absolute: #{url-path-absolute?}(u),
       ~path: let PairList[pp, ...] = #{url-path}(u)
-             [PathWithParams(to_string(#{path/param-path}(pp)),
+             [PathWithParams(convert_path(#{path/param-path}(pp)),
                              PairList.to_list(#{path/param-param}(pp)).map(to_string)),
               ...],
       ~query: let PairList[Pair(k, v), ...] = #{url-query}(u)
