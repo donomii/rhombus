@@ -61,6 +61,21 @@ block:
   let l = [KeyValue(big_str, "0"), KeyValue("1", big_str)]
   check form.urlencoded_to_list(form.list_to_urlencoded(l)) ~is l
 
+check:
+  form.urlencoded_to_list("flag") ~is [KeyValue("flag", #false)]
+  form.urlencoded_to_list("flag=") ~is [KeyValue("flag", "")]
+  form.urlencoded_to_list("flag=%23false") ~is [KeyValue("flag", "#false")]
+  form.urlencoded_to_list("flag&flag=&name=value") ~is [KeyValue("flag", #false), KeyValue("flag", ""), KeyValue("name", "value")]
+
+check:
+  parameterize { form.current_separator_mode: #'semi }:
+    form.urlencoded_to_list("flag;empty=")
+  ~is [KeyValue("flag", #false), KeyValue("empty", "")]
+
+block:
+  let l = [KeyValue("flag name", #false), KeyValue("empty", ""), KeyValue("literal", "#false")]
+  check form.urlencoded_to_list(form.list_to_urlencoded(l)) ~is l
+
 check uri.decode(uri.encode(big_str)) ~is big_str
 check uri.path_segment_decode(uri.path_segment_encode(big_str)) ~is big_str
 check uri.userinfo_decode(uri.userinfo_encode(big_str)) ~is big_str

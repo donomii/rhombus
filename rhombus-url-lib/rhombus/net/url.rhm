@@ -148,7 +148,7 @@ namespace form:
     let PairList[Pair(k, v), ...]:
       parameterize { #{current-alist-separator-mode}: current_separator_mode_as_rkt() }:
         #{form-urlencoded->alist}(s)
-    [KeyValue(to_string(k), to_string(v)), ...]
+    [KeyValue(to_string(k), v && to_string(v)), ...]
 
   enum AListSeparatorMode
   | amp
