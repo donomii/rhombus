@@ -130,11 +130,11 @@ fun read_line_with_sep(inp :~ Port.Input, mode) :~ values(String || Port.EOF, St
         | #'return || #'any_one:
             finish("\r")
         | #'return_linefeed:              
-            let char = inp.read_byte()
+            let char = inp.peek_byte()
             if char == Char"\n".to_int()
-            | finish("\r\n")
+            | inp.read_byte()
+              finish("\r\n")
             | sp.write_byte(Char"\r".to_int())
-              sp.write_byte(char)
               loop()
         | ~else:
             let char = inp.peek_byte()

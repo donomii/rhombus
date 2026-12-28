@@ -65,5 +65,13 @@ check:
   csv.Reader(~line_mode: #'linefeed).read(s(["a,b,c\r\nd,e\r\n"])) ~is [["a", "b", "c\r"], ["d", "e\r"]]
 
 check:
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["\r"])) ~is [["\r"]]
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r"])) ~is [["a", "b\r"]]
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r\r"])) ~is [["a", "b\r\r"]]
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r\r\nc,d"])) ~is [["a", "b\r"], ["c", "d"]]
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r\r\r\nc,d"])) ~is [["a", "b\r\r"], ["c", "d"]]
+  csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\rc,d"])) ~is [["a", "b\rc", "d"]]
+
+check:
   csv.Reader(~comment_chars: { Char"#" }).read_line(@s{# axbxxc}) ~is Port.eof
   csv.Reader(~comment_chars: { Char"#" }).read(@s(["#\n#\na,b\n#"])) ~is [["a", "b"]]
