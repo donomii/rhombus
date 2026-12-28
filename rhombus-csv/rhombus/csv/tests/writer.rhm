@@ -25,6 +25,18 @@ check:
   csv.Reader().read(Port.Input.open_string(csv.Writer().to_string(empty_field_rows))) ~is empty_field_rows
 
 check:
+  csv.Writer(~newline: "\n").to_string([["a\rb"]]) ~is "\"a\rb\"\n"
+  csv.Writer(~newline: "\r").to_string([["a\nb"]]) ~is "\"a\nb\"\r"
+  csv.Writer(~newline: "\n", ~quote_char: Char"%").to_string([["a\rb"]]) ~is "%a\rb%\n"
+  csv.Writer(~newline: "\n").tsv().to_string([["a\rb", "c"]]) ~is "\"a\rb\"\tc\n"
+
+def newline_field_rows = [["a\rb", "c\nd", "e\r\nf"], ["\r", "\n"]]
+for (newline in ["\n", "\r", "\r\n"]):
+  check:
+    csv.Reader().read(Port.Input.open_string(csv.Writer(~newline: newline).to_string(newline_field_rows)))
+    ~is newline_field_rows
+
+check:
   csv.Writer(~newline: "\n").to_string([["a", "b", "c"], ["d", "e"]]) ~is "a,b,c\nd,e\n"
   csv.Writer(~newline: "\n\n\n").to_string([["a", "b", "c"], ["d", "e"]]) ~is "a,b,c\n\n\nd,e\n\n\n"
   csv.Writer(~separator_char: Char"!").to_string([["a", "b", "c"], ["d", "e"]]) ~is "a!b!c\r\nd!e\r\n"

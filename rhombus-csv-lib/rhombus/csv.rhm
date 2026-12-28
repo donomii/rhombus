@@ -175,6 +175,8 @@ class csv.Writer(
           || (for any (char in field):
                 char === quote_char
                   || char === separator_char
+                  || char === Char"\r"
+                  || char === Char"\n"
                   || char in extra_quote_chars
                   || char in extra_special_chars
                   || (for any (nl in newline):
