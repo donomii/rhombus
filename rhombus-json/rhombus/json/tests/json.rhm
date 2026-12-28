@@ -2,6 +2,7 @@
 import:
   json
   lib("json/main.rkt") as racket_json
+  lib("racket/base.rkt").#{string-set!}
 
 check 1 ~is_a json.JSON
 check 1/2 is_a json.JSON ~is #false
@@ -135,3 +136,16 @@ check_null_representation(PairList[])
 check_null_representation(PairList[#'missing])
 check_null_representation({ #'missing: #'sentinel })
 check_null_representation(#'missing)
+check_null_representation("missing".copy())
+
+block:
+  let text = "apple".copy()
+  let scalar = json.from_jsexpr(text)
+  let nested = json.from_jsexpr(PairList[text, { #'value: text }])
+  check scalar ~is_a json.JSON
+  check nested ~is_a json.JSON
+  check json.to_string(scalar) ~is "\"apple\""
+  check json.to_string(nested) ~is "[\"apple\",{\"value\":\"apple\"}]"
+  #{string-set!}(text, 0, Char"A")
+  check scalar ~is "apple"
+  check nested ~is ["apple", { "value": "apple" }]

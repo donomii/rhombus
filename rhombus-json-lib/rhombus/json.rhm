@@ -158,6 +158,8 @@ namespace json:
             { symbol_to_string(key): from_racket(val), ... }
         | PairList[elem, ...]:
             [from_racket(elem), ...]
+        | _ :: ReadableString:
+            String.snapshot(j)
         | ~else:
             j
 
