@@ -141,8 +141,7 @@ fun read_line_with_sep(inp :~ Port.Input, mode) :~ values(String || Port.EOF, St
             if char == Char"\n".to_int()
             | inp.read_byte()
               finish("\r\n")
-            | sp.write_byte(Char"\r".to_int())
-              loop()
+            | finish("\r")
     | ~else:
         sp.write_byte(char)
         loop()

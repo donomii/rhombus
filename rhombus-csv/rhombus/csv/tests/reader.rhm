@@ -65,6 +65,16 @@ check:
   csv.Reader(~line_mode: #'linefeed).read(s(["a,b,c\r\nd,e\r\n"])) ~is [["a", "b", "c\r"], ["d", "e\r"]]
 
 check:
+  csv.Reader().read(s(["\r"])) ~is [[]]
+  csv.Reader().read(s(["a,b\r"])) ~is [["a", "b"]]
+  csv.Reader().read(s(["a,b\rc,d"])) ~is [["a", "b"], ["c", "d"]]
+  csv.Reader().read(s(["a,b\r\rc,d"])) ~is [["a", "b"], [], ["c", "d"]]
+  csv.Reader().read(s(["a,b\rc,d\r\ne,f\ng,h"])) ~is [["a", "b"], ["c", "d"], ["e", "f"], ["g", "h"]]
+  csv.Reader().read(s(["a,\"b\rc\"\rd,e"])) ~is [["a", "b\rc"], ["d", "e"]]
+  csv.Reader(~newlines_in_quotes: #false).read_line(s(["a,\"b\rc\""])) ~throws "unterminated quote in line"
+  csv.Reader(~comment_chars: { Char"#" }).read(s(["# comment\ra,b\r"])) ~is [["a", "b"]]
+
+check:
   csv.Reader(~line_mode: #'return_linefeed).read(s(["\r"])) ~is [["\r"]]
   csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r"])) ~is [["a", "b\r"]]
   csv.Reader(~line_mode: #'return_linefeed).read(s(["a,b\r\r"])) ~is [["a", "b\r\r"]]
