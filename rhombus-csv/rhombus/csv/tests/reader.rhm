@@ -19,6 +19,18 @@ check:
   csv.Reader().read_line(@s{a,"b" ,c}) ~is ["a", "b", "c"]
 
 check:
+  csv.Reader().read_line(@s{a,b,}) ~is ["a", "b", ""]
+  csv.Reader().read_line(@s{,}) ~is ["", ""]
+  csv.Reader().read_line(@s{a,,}) ~is ["a", "", ""]
+  csv.Reader().read_line(@s{"a",}) ~is ["a", ""]
+  csv.Reader().read_line(@s{"a" ,}) ~is ["a", ""]
+  csv.Reader().read(s(["a,\r\nb,\n"])) ~is [["a", ""], ["b", ""]]
+  csv.Reader().tsv().read_line(s(["a\t"])) ~is ["a", ""]
+  csv.Reader(~separator_chars: { Char"!" }).read_line(@s{a!}) ~is ["a", ""]
+  csv.Reader(~trim: fun (field :: String): field ++ "!").read_line(@s{a,}) ~is ["a!", "!"]
+  csv.Reader().read(s([csv.Writer().to_string([["a", ""], ["", ""], ["a,b", ""]])])) ~is [["a", ""], ["", ""], ["a,b", ""]]
+
+check:
   csv.Reader().read_line(s(["a,\"b\n\",c"])) ~is ["a", "b\n", "c"]
   csv.Reader(~newlines_in_quotes: #false).read_line(s(["a,\"b\n\",c"])) ~throws "unterminated quote in line"
   csv.Reader().read_line(s(["a,\"b\r\n\",c"])) ~is ["a", "b\r\n", "c"]

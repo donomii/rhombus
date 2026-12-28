@@ -37,6 +37,9 @@ class csv.Reader(
             msg)
     fun next_field(line :~ String, line_sep, i, accum :~ List):
       cond
+      | i == line.length() && i > 0:
+          // A trailing separator starts an empty final field.
+          accum.add(trim(""))
       | i >= line.length():
           accum
       | ~else:
