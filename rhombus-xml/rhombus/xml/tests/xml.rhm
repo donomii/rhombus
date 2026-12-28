@@ -47,6 +47,20 @@ check xml.from_syntax(xml.to_syntax(e)).element ~is e
 check xml.to_syntax(e) ~matches 'demo: "hi"'
 check xml.from_syntax(no_srcloc('demo: "hi"')).element ~is e
 
+check:
+  ~eval
+  import xml
+  use_static
+  xml.string_to_syntax("<demo>hi</demo>").unwrap_group().length()
+  ~is 2
+
+check:
+  ~eval
+  import xml
+  use_static
+  xml.bytes_to_syntax(#"<demo>hi</demo>").unwrap_group().length()
+  ~is 2
+
 def d = xml.Document(~element: e)
 check d.element ~is e
 check xml.from_syntax(xml.to_syntax(d)) ~is d

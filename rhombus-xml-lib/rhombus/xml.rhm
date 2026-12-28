@@ -67,7 +67,7 @@ namespace xml:
       read(~in: Port.Input.open_string(str))
 
   fun string_to_syntax(str :: String)
-    :~ Document:
+    :~ Syntax:
       to_syntax(read(~in: Port.Input.open_string(str)))
 
   fun from_bytes(bstr :: Bytes)
@@ -75,7 +75,7 @@ namespace xml:
       read(~in: Port.Input.open_bytes(bstr))
 
   fun bytes_to_syntax(bstr :: Bytes)
-    :~ Document:
+    :~ Syntax:
       to_syntax(read(~in: Port.Input.open_bytes(bstr)))
 
   enum Indentation
