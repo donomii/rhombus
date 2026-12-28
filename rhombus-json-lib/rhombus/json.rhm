@@ -154,7 +154,7 @@ namespace json:
       if j === null
       | #'null
       | match j
-        | { key: val, ...}:
+        | ReadableMap{ key: val, ...}:
             { symbol_to_string(key): from_racket(val), ... }
         | PairList[elem, ...]:
             [from_racket(elem), ...]

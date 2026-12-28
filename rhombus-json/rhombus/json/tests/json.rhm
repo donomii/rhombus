@@ -137,6 +137,7 @@ check_null_representation(PairList[#'missing])
 check_null_representation({ #'missing: #'sentinel })
 check_null_representation(#'missing)
 check_null_representation("missing".copy())
+check_null_representation(MutableMap{ #'missing: #'sentinel })
 
 block:
   let text = "apple".copy()
@@ -149,3 +150,17 @@ block:
   #{string-set!}(text, 0, Char"A")
   check scalar ~is "apple"
   check nested ~is ["apple", { "value": "apple" }]
+
+check json.from_jsexpr(MutableMap{}) ~is {}
+
+block:
+  let object = MutableMap{ #'value: PairList["apple", #'null] }
+  let converted = json.from_jsexpr(object)
+  let nested = json.from_jsexpr(PairList[{ #'object: object }])
+  check converted ~is_a json.JSON
+  check nested ~is_a json.JSON
+  check json.to_string(converted) ~is "{\"value\":[\"apple\",null]}"
+  check json.to_string(nested) ~is "[{\"object\":{\"value\":[\"apple\",null]}}]"
+  object[#'value] := "changed"
+  check converted ~is { "value": ["apple", #'null] }
+  check nested ~is [{ "object": { "value": ["apple", #'null] } }]
