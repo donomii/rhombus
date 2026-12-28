@@ -85,7 +85,8 @@ fun comment_to_rhm(c):
 
 fun p_i_to_rhm(pi):
   ProcessingInstruction(~target_name: to_string(rkt.#{p-i-target-name}(pi)),
-                        ~instruction: to_string(rkt.#{p-i-instruction}(pi)))
+                        ~instruction: to_string(rkt.#{p-i-instruction}(pi)),
+                        ~srcloc: source_to_rhm(pi))
 
 fun source_to_rhm(s):
   let start = rkt.#{source-start}(s)
