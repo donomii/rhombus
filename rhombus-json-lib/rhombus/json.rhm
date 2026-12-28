@@ -151,15 +151,15 @@ namespace json:
   fun from_jsexpr(j :: satisfying(#{jsexpr?})):
     let null = #{json-null}()
     recur from_racket(j = j):
-      match j
-      | { key: val, ...}:
-          { symbol_to_string(key): from_racket(val), ... }
-      | PairList[elem, ...]:
-          [from_racket(elem), ...]
-      | ~else:
-          if j === null
-          | #'null
-          | j
+      if j === null
+      | #'null
+      | match j
+        | { key: val, ...}:
+            { symbol_to_string(key): from_racket(val), ... }
+        | PairList[elem, ...]:
+            [from_racket(elem), ...]
+        | ~else:
+            j
 
 export:
   all_from(.json)

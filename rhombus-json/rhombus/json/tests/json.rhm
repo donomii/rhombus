@@ -1,6 +1,7 @@
 #lang rhombus
 import:
   json
+  lib("json/main.rkt") as racket_json
 
 check 1 ~is_a json.JSON
 check 1/2 is_a json.JSON ~is #false
@@ -123,3 +124,14 @@ check json.to_jsexpr([#true, "apple", #'null]) ~is PairList[#true, "apple", #'nu
 check json.from_jsexpr(json.to_jsexpr([#true, "apple", #'null])) ~is [#true, "apple", #'null]
 check json.to_jsexpr({ "x": [1, 2.5, #false] }) ~is { #'x: PairList[1, 2.5, #false] }
 check json.from_jsexpr(json.to_jsexpr({ "x": [1, 2.5, #false] })) ~is { "x": [1, 2.5, #false] }
+
+fun check_null_representation(null):
+  parameterize { racket_json.#{json-null}: null }:
+    check json.from_jsexpr(null) ~is #'null
+    let value = [#'null, { "value": #'null }, 1, #false]
+    check json.from_jsexpr(json.to_jsexpr(value)) ~is value
+
+check_null_representation(PairList[])
+check_null_representation(PairList[#'missing])
+check_null_representation({ #'missing: #'sentinel })
+check_null_representation(#'missing)
