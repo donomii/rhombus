@@ -323,3 +323,30 @@ fn native_invalid_list_bounds_do_not_panic_or_discard_prior_output() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn linked_modules_preserve_value_methods_prefixes_and_lexical_shadowing() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/linking.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native module-linking checks passed\n");
+    assert!(result.stderr.is_empty());
+}

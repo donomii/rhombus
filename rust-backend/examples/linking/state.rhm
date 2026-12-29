@@ -1,0 +1,5 @@
+#lang rhombus
+def private = 17
+def items = [1, 2, 3]
+fun add(x, amount = private): x + amount
+export: items add

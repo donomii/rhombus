@@ -1,0 +1,3 @@
+#lang rhombus
+import "state.rhm" as data
+export data

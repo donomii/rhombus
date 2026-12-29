@@ -387,3 +387,45 @@ fn immutable_list_methods_resolve_arguments_and_receiver_expressions() {
         );
     }
 }
+
+#[test]
+fn imported_member_checks_reuse_parameter_default_and_block_shadowing_scopes() {
+    use std::cell::RefCell;
+    let program = check("import \"dep.rhm\"\nfun local(dep): dep.length()\nfun defaults(dep = dep.items): dep.length()\nfun earlier(dep, x = dep.length()): x\nfun body():\n  def dep = []\n  dep.length()\ndef nested:\n  def dep = []\n  dep.length()\ndep.items.length()\n").unwrap();
+    let seen = RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        seen.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    let seen = seen.into_inner();
+    assert_eq!(seen.iter().filter(|path| *path == "dep.items").count(), 2);
+    assert!(seen.contains(&"dep.items.length".to_owned()));
+    assert!(!seen.contains(&"dep.length".to_owned()));
+}
+
+#[test]
+fn imported_member_checks_visit_dead_code_defaults_and_nested_functions() {
+    use rhombus_rust_frontend::diagnostic::Diagnostic;
+    for source in [
+        "import \"dep.rhm\"\nfun unused(): dep.hidden",
+        "import \"dep.rhm\"\nif #false | dep.hidden | 0",
+        "import \"dep.rhm\"\nfun f(dep = dep.hidden): dep",
+        "import \"dep.rhm\"\nfun f(x = dep.hidden, & dep): x",
+        "import \"dep.rhm\"\nfun f(x = dep.hidden):\n  def dep = []\n  x",
+        "import \"dep.rhm\"\nfun f(): fun (): dep.hidden()",
+    ] {
+        let program = check(source).unwrap();
+        let error =
+            rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, span| {
+                if path == ["dep", "hidden"] {
+                    Err(Diagnostic::new(span, "not exported"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+        assert_eq!(error.message, "not exported", "{source}");
+        assert!(error.span.line >= 2);
+    }
+}

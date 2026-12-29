@@ -1,0 +1,28 @@
+#lang rhombus
+import "linking/facade.rhm" as pkg
+check pkg.data.items.length() ~is 3
+check pkg.data.items.slice(-2) ~is [2, 3]
+check pkg.data.add(1) ~is 18
+def add = pkg.data.add
+check add(2, 3) ~is 5
+
+// Parameters, defaults and blocks follow the same lexical rules as linking.
+fun local(pkg): pkg.length()
+check local([1, 2]) ~is 2
+fun defaults(pkg = pkg.data.items): pkg.length()
+check defaults() ~is 3
+check defaults([1]) ~is 1
+fun earlier(xs, size = xs.length()): size
+check earlier([]) ~is 0
+fun body():
+  def pkg = [9]
+  pkg.length()
+check body() ~is 1
+check (block: pkg.data.items).take(1) ~is [1]
+def nested:
+  def pkg = []
+  pkg.length()
+check nested ~is 0
+fun captured(): fun (): pkg.data.add(1)
+check captured()() ~is 18
+println("native module-linking checks passed")

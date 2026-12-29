@@ -78,3 +78,32 @@ fn check_visits_imports_and_reports_the_dependency_filename() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn check_and_build_reject_missing_exports_without_starting_a_native_build() {
+    let temp = Temp::new().unwrap();
+    fs::write(temp.0.join("lib.rhm"), "def hidden = 42").unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        &entry,
+        "import \"lib.rhm\"\nprint(\"never executed\")\nif #false | lib.hidden | 0",
+    )
+    .unwrap();
+    let output = temp.0.join("never-created");
+    for command in ["check", "build", "emit-project"] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rhombusc"));
+        cmd.arg(command).arg(&entry).env("CARGO", "/no-such-cargo");
+        if command != "check" {
+            cmd.arg("-o").arg(&output);
+        }
+        let result = cmd.output().unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("main.rhm:3:13: error: module does not export hidden"),
+            "{command}: {error}"
+        );
+        assert!(!output.exists());
+    }
+}
