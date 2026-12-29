@@ -204,3 +204,49 @@ fn rejects_invalid_module_forms_and_scopes() {
         );
     }
 }
+
+#[test]
+fn optional_parameters_preserve_default_expressions_and_earlier_scope() {
+    let program = check("fun f(x, y = x + 1, z = y): z").unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let ExprKind::Function { params, .. } = &value.kind else {
+        panic!()
+    };
+    assert!(params[0].default.is_none());
+    assert_eq!(params[1].name, "y");
+    assert!(matches!(
+        params[1].default.as_ref().unwrap().kind,
+        ExprKind::Binary { .. }
+    ));
+    check("def x = 9\nfun f(x = x): x").unwrap();
+    check("def y = 8\nfun f(x = fun (): y, y = 1): x()").unwrap();
+    check("def f = fun (x = 1,): x").unwrap();
+}
+
+#[test]
+fn invalid_optional_parameter_order_duplicates_and_scope_are_diagnostics() {
+    for (source, expected) in [
+        (
+            "fun f(x = 1, y): x + y",
+            "required positional parameters must precede",
+        ),
+        ("fun f(x = 1, x = 2): x", "duplicate parameter"),
+        ("fun f(x = x): x", "unbound identifier x"),
+        ("fun f(x = y, y = 1): x", "unbound identifier y"),
+        (
+            "fun f(x = hidden):\n  def hidden = 1\n  x",
+            "unbound identifier hidden",
+        ),
+        ("fun f(x = 1):\n  def x = 2\n  x", "duplicate definition x"),
+        ("fun f(x =): x", "expected an expression"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains(expected),
+            "{source}: {}",
+            error.message
+        );
+    }
+}

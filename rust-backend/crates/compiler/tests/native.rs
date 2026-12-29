@@ -118,3 +118,56 @@ fn errors_after_tail_transfers_keep_the_inner_call_site_and_prior_output() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn optional_parameters_evaluate_at_call_time_with_lexical_prefix_scopes() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/defaults.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native default-argument checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn optional_parameter_errors_check_arity_before_defaults_and_locate_default_failures() {
+    for (source, expected) in [
+        (
+            "fun f(x, y = error(\"default evaluated\")): x\nf()",
+            "expected 1 to 2 arguments; got 0",
+        ),
+        (
+            "fun f(x = error(\"default evaluated\")): x\nf(1, 2)",
+            "expected 0 to 1 arguments; got 2",
+        ),
+        (
+            "fun f(x = error(\"default failure\")): x\nf()",
+            "case.rhm:1:11: default failure",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("default evaluated"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -1,0 +1,4 @@
+#lang rhombus
+export add
+def amount = 1
+fun add(x, increment = amount): x + increment

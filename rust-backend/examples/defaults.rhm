@@ -1,0 +1,68 @@
+#lang rhombus
+import "defaults/support.rhm"
+
+fun scale(x, factor = 2): x * factor
+check scale(4) ~is 8
+check scale(4, 3) ~is 12
+fun sequence(x, y = x + 1, z = y + 1): [x, y, z]
+check sequence(5) ~is [5, 6, 7]
+check sequence(5, 10) ~is [5, 10, 11]
+check sequence(5, 10, 20) ~is [5, 10, 20]
+
+// Evaluate only omitted defaults, left-to-right, each time a function is called.
+def mutable ticks = 0
+fun tick():
+  ticks := ticks + 1
+  ticks
+fun stamp(x = tick(), y = tick()): [x, y]
+check ticks ~is 0
+check stamp() ~is [1, 2]
+check stamp(7) ~is [7, 3]
+check stamp(8, 9) ~is [8, 9]
+check ticks ~is 3
+fun skipped(x = error("default evaluated")): x
+check skipped(42) ~is 42
+fun maybe(x = 5): x
+check maybe(#false) ~is #false
+check maybe(#void) ~is #void
+
+def mutable base = 10
+fun read(x = base): x
+check read() ~is 10
+base := 20
+check read() ~is 20
+
+// Defaults see earlier parameters, not their own/later/body bindings.
+def own = 7
+fun own_default(own = fun (): own): own()
+check own_default() ~is 7
+def later = 9
+fun later_default(get = fun (): later, later = 1): get()
+check later_default() ~is 9
+def outside = 8
+fun body_default(get = fun (): outside):
+  def outside = 2
+  get()
+check body_default() ~is 8
+fun earlier(x, get = fun (): x): get
+check earlier(17)() ~is 17
+
+def make = fun (x = 5): fun (y = x): x + y
+check make()() ~is 10
+check make(2)(3) ~is 5
+fun apply(f, x): f(x)
+check apply(support.add, 10) ~is 11
+check support.add(10, 4) ~is 14
+
+// Omitted defaults are evaluated on every tail transfer as well.
+def mutable iterations = 0
+fun next():
+  iterations := iterations + 1
+  iterations
+fun loop(n, stamp = next()):
+  if n == 0
+  | stamp
+  | loop(n - 1)
+check loop(10000) ~is 10001
+check iterations ~is 10001
+println("native default-argument checks passed")

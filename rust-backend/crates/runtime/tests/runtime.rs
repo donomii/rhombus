@@ -190,3 +190,25 @@ fn tail_errors_use_the_transfer_site_and_restore_non_tail_depth() {
         "[1]"
     );
 }
+
+#[test]
+fn optional_function_arity_checks_the_full_range_before_entering_code() {
+    fn collect(_: &mut Runtime<'_>, _: EnvId, args: Vec<Value>) -> Result<Step> {
+        Ok(Step::Return(Value::list(args)))
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let function = Value::function_with_defaults(1, 3, env, collect);
+    for count in 0..=4 {
+        let result = rt.call(function.clone(), vec![n("1"); count], SITE);
+        if (1..=3).contains(&count) {
+            assert!(result.is_ok());
+        } else {
+            assert_eq!(
+                result.err().unwrap().to_string(),
+                format!("unit.rhm:3:7: expected 1 to 3 arguments; got {count}")
+            );
+        }
+    }
+}

@@ -139,6 +139,38 @@ impl Resolver {
         self.depth -= 1;
         Ok(())
     }
+    fn function(&mut self, params: &[Parameter], body: &Block) -> Result<(), Diagnostic> {
+        let mut seen = HashSet::new();
+        for param in params {
+            if !seen.insert(&param.name) {
+                return Err(Diagnostic::new(
+                    param.span,
+                    format!("duplicate parameter {}", param.name),
+                ));
+            }
+        }
+        // Defaults see preceding parameters, not their own or later bindings,
+        // and never definitions from the function body.
+        self.scopes.push(HashMap::new());
+        for param in params {
+            if let Some(default) = &param.default {
+                self.expr(default)?;
+            }
+            self.scopes.last_mut().unwrap().insert(
+                param.name.clone(),
+                Binding {
+                    mutable: false,
+                    module: false,
+                },
+            );
+        }
+        self.scopes.pop();
+        let bindings = params
+            .iter()
+            .map(|p| (p.name.clone(), p.span))
+            .collect::<Vec<_>>();
+        self.block(body, &bindings, false)
+    }
     fn lookup(&self, name: &str, span: Span) -> Result<bool, Diagnostic> {
         for scope in self.scopes.iter().rev() {
             if let Some(binding) = scope.get(name) {
@@ -219,7 +251,7 @@ impl Resolver {
                 self.expr(receiver)?;
                 self.expr(index)?;
             }
-            ExprKind::Function { params, body } => self.block(body, params, false)?,
+            ExprKind::Function { params, body } => self.function(params, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
             ExprKind::If { condition, yes, no } => {
                 self.expr(condition)?;

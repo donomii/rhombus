@@ -308,14 +308,42 @@ impl Generator {
             }
             ExprKind::Function { params, body } => {
                 let function = format!("function_{}", self.temp());
-                let mut code = format!("fn {function}(rt: &mut Runtime<'_>, captured: EnvId, args: Vec<Value>) -> Result<Step> {{\nlet env = rt.scope(Some(captured));\n");
-                for (i, (name, _)) in params.iter().enumerate() {
-                    writeln!(code, "rt.bind(env, {name:?}, args[{i}].clone());").unwrap();
+                let required = params.iter().filter(|p| p.default.is_none()).count();
+                let optional = required != params.len();
+                let mut code = format!("fn {function}(rt: &mut Runtime<'_>, captured: EnvId, args: Vec<Value>) -> Result<Step> {{\n");
+                code.push_str(if optional {
+                    "let env = captured;\n"
+                } else {
+                    "let env = rt.scope(Some(captured));\n"
+                });
+                for (i, param) in params.iter().enumerate() {
+                    let name = &param.name;
+                    let value = if let Some(default) = &param.default {
+                        let mut fallback = String::new();
+                        let default = self.expr(default, &mut fallback);
+                        format!("if let Some(value) = args.get({i}) {{ value.clone() }} else {{ {fallback}{default} }}")
+                    } else {
+                        format!("args[{i}].clone()")
+                    };
+                    // Freeze each default's lexical prefix before introducing
+                    // the parameter or any later parameters/body definitions.
+                    if optional {
+                        let variable = self.temp();
+                        writeln!(code, "let {variable} = {value};\nlet env = rt.scope(Some(env));\nrt.bind(env, {name:?}, {variable});").unwrap();
+                    } else {
+                        writeln!(code, "rt.bind(env, {name:?}, {value});").unwrap();
+                    }
+                }
+                if optional {
+                    code.push_str("let env = rt.scope(Some(env));\n");
                 }
                 let last = self.tail_block(body, &mut code);
                 writeln!(code, "Ok({last})\n}}").unwrap();
                 self.functions.push(code);
-                format!("Value::function({}, env, {function})", params.len())
+                format!(
+                    "Value::function_with_defaults({required}, {}, env, {function})",
+                    params.len()
+                )
             }
         };
         let variable = self.temp();
