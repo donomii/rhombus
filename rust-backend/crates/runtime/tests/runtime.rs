@@ -575,3 +575,25 @@ fn string_type_arity_and_bound_failures_remain_source_located_language_errors() 
     }
     assert_eq!(text.to_string(), "a😀");
 }
+
+#[test]
+fn module_exports_capture_lexical_environments_and_keep_selected_bindings_live() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let root = rt.scope(None);
+    rt.declare(root, "chosen", true);
+    rt.initialize(root, "chosen", n("1"));
+    let later = rt.scope(Some(root));
+    rt.bind(later, "chosen", n("100"));
+    let early_export = Value::module_bindings(vec![("chosen".to_owned(), root)]);
+    let late_export = Value::module_bindings(vec![("chosen".to_owned(), later)]);
+    rt.assign(root, "chosen", n("2"), SITE).unwrap();
+    assert_eq!(
+        rt.member(early_export, "chosen", SITE).unwrap().to_string(),
+        "2"
+    );
+    assert_eq!(
+        rt.member(late_export, "chosen", SITE).unwrap().to_string(),
+        "100"
+    );
+}

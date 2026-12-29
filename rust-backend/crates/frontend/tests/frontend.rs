@@ -448,3 +448,65 @@ fn unicode_string_methods_resolve_their_arguments() {
         );
     }
 }
+
+#[test]
+fn sequential_let_bindings_have_their_own_ast_and_lexical_prefixes() {
+    let program = check("let x = 1\nlet mutable x = x + 1\nx := 3").unwrap();
+    assert!(matches!(
+        program.body[0].kind,
+        StmtKind::Let { mutable: false, .. }
+    ));
+    assert!(matches!(
+        program.body[1].kind,
+        StmtKind::Let { mutable: true, .. }
+    ));
+    check(include_str!("../../../examples/let.rhm")).unwrap();
+    check("def x = 1\ndef result:\n  let x = x + 1\n  x").unwrap();
+    check("fun f(x):\n  let x = x + 1\n  x").unwrap();
+    check("let x:\n  let y = 1\n  y\nx").unwrap();
+}
+
+#[test]
+fn invalid_let_visibility_mutability_and_definition_collisions_are_diagnostics() {
+    for (source, expected) in [
+        ("x\nlet x = 1", "unbound identifier x"),
+        ("let x = x", "unbound identifier x"),
+        (
+            "let get = fun (): later\nlet later = 1",
+            "unbound identifier later",
+        ),
+        ("let x = 1\nx := 2", "immutable binding x"),
+        ("def x = 1\nlet x = 2", "both def and let"),
+        ("let x = 1\ndef x = 2", "both def and let"),
+        ("let f = 1\nfun f(): 2", "both def and let"),
+        ("fun f():\n  let x = 1", "cannot end with let"),
+        ("def x:\n  let y = 1", "cannot end with let"),
+        (
+            "def x:\n  let hidden = 1\n  hidden\nhidden",
+            "unbound identifier hidden",
+        ),
+        (
+            "let mutable x = 1\nlet x = 2\nx := 3",
+            "immutable binding x",
+        ),
+        ("export x\nlet x = 1", "unbound identifier x"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn module_member_link_checks_follow_sequential_shadowing() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"lib.rhm\" as lib\nlet before = lib.items\nlet lib = []\nlib.length()")
+            .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["lib.items"]);
+}

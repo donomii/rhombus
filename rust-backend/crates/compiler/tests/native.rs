@@ -402,3 +402,51 @@ fn native_string_errors_keep_the_source_location_and_prior_output() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_let_preserves_sequential_scope_closures_exports_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/let.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native sequential-binding checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn let_initializers_keep_errors_at_their_source_and_def_initialization_checks() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\nlet value = 1 / 0",
+            "case.rhm:2:13: division by zero",
+        ),
+        (
+            "print(\"before\")\nlet prefix = 1\ndef value = later\ndef later = 2",
+            "case.rhm:3:13: later used before initialization",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

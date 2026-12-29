@@ -71,8 +71,7 @@ pub enum Value {
 }
 
 pub struct Module {
-    env: EnvId,
-    exports: Vec<String>,
+    exports: HashMap<String, EnvId>,
 }
 
 pub struct Function {
@@ -120,7 +119,13 @@ impl Value {
         }))
     }
     pub fn module(env: EnvId, exports: Vec<String>) -> Self {
-        Self::Module(Rc::new(Module { env, exports }))
+        Self::module_bindings(exports.into_iter().map(|name| (name, env)).collect())
+    }
+    /// Each export keeps the lexical environment at its source position.
+    pub fn module_bindings(exports: Vec<(String, EnvId)>) -> Self {
+        Self::Module(Rc::new(Module {
+            exports: exports.into_iter().collect(),
+        }))
     }
     pub fn truthy(&self) -> bool {
         !matches!(self, Self::Bool(false))
@@ -249,10 +254,11 @@ impl<'a> Runtime<'a> {
         let Value::Module(module) = receiver else {
             return Err(Error::new("expected an imported module prefix").at(site));
         };
-        if !module.exports.iter().any(|export| export == name) {
-            return Err(Error::new(format!("module does not export {name}")).at(site));
-        }
-        self.get(module.env, name, site)
+        let env = module
+            .exports
+            .get(name)
+            .ok_or_else(|| Error::new(format!("module does not export {name}")).at(site))?;
+        self.get(*env, name, site)
     }
     /// A module prints each non-void expression result in expression mode.
     pub fn display_result(&mut self, value: Value, site: Site) -> Result<()> {

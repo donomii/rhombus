@@ -123,7 +123,8 @@ impl Parser {
             } else {
                 StmtKind::Export(exports)
             }
-        } else if self.word("def") {
+        } else if self.word("def") || self.word("let") {
+            let sequential = self.word("let");
             self.bump();
             let mutable = if self.word("mutable") {
                 self.bump();
@@ -144,10 +145,18 @@ impl Parser {
             } else {
                 return Err(self.error("expected = or : after a definition; patterns and annotations are not yet supported"));
             };
-            StmtKind::Define {
-                name,
-                mutable,
-                value,
+            if sequential {
+                StmtKind::Let {
+                    name,
+                    mutable,
+                    value,
+                }
+            } else {
+                StmtKind::Define {
+                    name,
+                    mutable,
+                    value,
+                }
             }
         } else if self.word("fun")
             && self

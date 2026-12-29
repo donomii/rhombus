@@ -1,0 +1,9 @@
+#lang rhombus
+let mutable chosen = 1
+export chosen
+fun advance():
+  chosen := chosen + 1
+  chosen
+let mutable chosen = 100
+fun late(): chosen
+export: advance late

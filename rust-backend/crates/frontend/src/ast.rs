@@ -22,6 +22,11 @@ pub enum StmtKind {
         mutable: bool,
         value: Expr,
     },
+    Let {
+        name: String,
+        mutable: bool,
+        value: Expr,
+    },
     Assign {
         name: String,
         value: Expr,

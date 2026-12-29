@@ -57,8 +57,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Immutable lists, indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
-* Lexical definitions, mutable bindings, closures, required and trailing optional
-  positional arguments (`= default`), list-rest parameters (`& args`), final
+* Lexical definitions, sequential `let`/`let mutable` bindings, closures,
+  required and trailing optional positional arguments (`= default`), list-rest parameters (`& args`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
@@ -82,6 +82,39 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Sequential bindings
+
+```rhombus
+let value = 1
+fun original(): value
+let value = value + 1
+check original() ~is 1
+check value ~is 2
+```
+
+`let name = expression` and `let mutable name = expression` introduce a binding
+only after evaluating the initializer. A colon followed by an indented block can
+supply the value instead. Later statements can repeat a `let` name; earlier
+closures and initializer closures retain the lexical bindings visible where they
+were created. Local bindings do not escape their body. Parameters and outer
+bindings can be shadowed, and assignment requires the selected binding to be
+mutable. A local body cannot end with `let`; a final expression supplies its
+result. Module bodies may end with a binding.
+
+`def` names remain mutually visible throughout their body, with runtime checks
+for access before initialization. Definitions with different names can appear
+between sequential bindings, and each initializer captures its source position's
+`let` scope. Binding the same name with both `def` and `let` in one body is
+rejected. Each export retains the binding visible at that export statement,
+even when a later `let` repeats its name; exported mutable bindings remain live.
+
+This increment supports identifier bindings only, without binding patterns,
+annotations, repetition bindings or multiple values. It uses the existing native
+value-binding model, not Rhombus's full binding-space protocol. Every sequential
+binding currently allocates another arena environment; reclamation remains a
+runtime gap. See `examples/let.rhm` for closures, defaults, mutation, exports and
+10,000 tail transfers through sequential bindings.
 
 ## Unicode string operations
 
@@ -372,7 +405,8 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
 lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
-`def mutable`; assignment; named/anonymous positional functions with trailing
+`def mutable`; sequential `let` and `let mutable`; assignment; named/anonymous
+positional functions with trailing
 `= expression` defaults and final `& identifier` rest parameters; final
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; and single
@@ -434,6 +468,7 @@ The specification sources are the public files in this repository, especially
 [`guide/module-import.scrbl`](../rhombus/rhombus/scribblings/guide/module-import.scrbl),
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
+[`reference/def.scrbl`](../rhombus/rhombus/scribblings/reference/def.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
 [`reference/string.scrbl`](../rhombus/rhombus/scribblings/reference/string.scrbl),
 [`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),
