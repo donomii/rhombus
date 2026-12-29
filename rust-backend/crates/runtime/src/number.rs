@@ -52,6 +52,22 @@ impl Number {
         }
         .ok_or_else(|| Error::new("expected a nonnegative exact index that fits in memory"))
     }
+    /// Normalize an exact signed slice bound without narrowing arbitrary integers.
+    /// Negative values count backward from length; both endpoints are allowed.
+    pub fn relative_index(&self, length: usize) -> Result<usize> {
+        let n = match self {
+            Self::Exact(n) if n.is_integer() => n.to_integer(),
+            _ => return Err(Error::new("expected an exact integer slice index")),
+        };
+        let n = if n.is_negative() {
+            n + BigInt::from(length)
+        } else {
+            n
+        };
+        n.to_usize()
+            .filter(|n| *n <= length)
+            .ok_or_else(|| Error::new("list slice index out of range"))
+    }
     pub fn as_f64(&self) -> f64 {
         match self {
             Self::Inexact(n) => *n,

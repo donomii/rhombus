@@ -3,7 +3,24 @@ use crate::diagnostic::{Diagnostic, Span};
 use std::collections::{HashMap, HashSet};
 
 pub const BUILTINS: &[&str] = &["print", "println", "to_string", "List", "error"];
-pub const METHODS: &[&str] = &["length", "get", "set", "add", "reverse", "map", "to_string"];
+pub const METHODS: &[&str] = &[
+    "length",
+    "get",
+    "set",
+    "add",
+    "reverse",
+    "map",
+    "to_string",
+    "insert",
+    "delete",
+    "append",
+    "take",
+    "take_last",
+    "drop",
+    "drop_last",
+    "sublist",
+    "slice",
+];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
     Resolver {

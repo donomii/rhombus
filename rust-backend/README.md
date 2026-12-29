@@ -52,7 +52,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing.
 * Strings and Unicode scalar indexing/length; immutable lists, indexing and
-  `length`, `get`, `set`, `add`, `reverse`, `map` methods; `++` and `+&`.
+  `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
+  `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions, mutable bindings, closures, required and trailing optional
   positional arguments (`= default`), list-rest parameters (`& args`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
@@ -78,6 +79,43 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Immutable list operations
+
+```rhombus
+def xs = [1, 2, 3]
+check xs.insert(1, 9).delete(2) ~is [1, 9, 3]
+check xs.append([], [4], [5, 6]) ~is [1, 2, 3, 4, 5, 6]
+check xs.take(2) ~is [1, 2]
+check xs.drop_last(2) ~is [1]
+check xs.sublist(1, 3) ~is [2, 3]
+check xs.slice(-2, -1) ~is [2]
+check xs ~is [1, 2, 3]
+```
+
+Receiver-style list methods perform functional updates: `insert(index, value)`,
+`delete(index)` and variadic `append(list, ...)` return a list and leave the
+receiver and its aliases unchanged. Insertion allows the index equal to the list
+length; deletion requires an existing element. `append()` with no arguments
+preserves the receiver's contents, and a final call splice can supply a list of
+lists to append.
+
+`take(count)` and `take_last(count)` select a prefix or suffix; `drop(count)` and
+`drop_last(count)` remove one. Counts must be nonnegative exact integers no larger
+than the list length. `sublist(start, end)` uses nonnegative exact indices with an
+inclusive start and exclusive end. `slice(start, end = length)` additionally
+accepts negative exact indices, interpreted relative to the list's end. Both
+forms require `0 <= start <= end <= length` after normalization. Invalid bounds
+are errors, never silently clamped; large integers are checked without narrowing
+or wrapping. Empty results, including a start/end at the list length, are valid.
+Method failures retain their source location and preceding output.
+
+These operations currently copy Rust vectors, with linear time/storage in the
+copied elements. They do not yet provide the public implementation's persistent
+tree-list performance guarantees. This increment supports receiver-style methods
+and the two-index `sublist` overload; `List.method(...)` namespace forms, range
+values/overloads, mutable collections and the remaining list API are still gaps.
+See `examples/lists.rhm` for native and optional public-reference checks.
 
 ## Conditional forms
 
@@ -333,6 +371,7 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
+[`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),
 [`reference/function-call.scrbl`](../rhombus/rhombus/scribblings/reference/function-call.scrbl),
 [`reference/listable.scrbl`](../rhombus/rhombus/scribblings/reference/listable.scrbl),
 [`reference/form.scrbl`](../rhombus/rhombus/scribblings/reference/form.scrbl),

@@ -278,3 +278,48 @@ fn invalid_splices_and_rest_arity_fail_before_function_bodies_or_defaults() {
         }
     }
 }
+
+#[test]
+fn native_list_edits_slicing_and_concatenation_preserve_values_and_effects() {
+    let (_temp, binary) = native(include_str!("../../../examples/lists.rhm"));
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list-operation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_invalid_list_bounds_do_not_panic_or_discard_prior_output() {
+    for (expression, expected) in [
+        ("[1].insert(2, 9)", "list insertion index out of range"),
+        ("[].delete(0)", "list deletion index out of range"),
+        (
+            "[1].drop_last(2)",
+            "list drop_last count exceeds list length",
+        ),
+        ("[1].sublist(1, 0)", "invalid list sublist bounds"),
+        (
+            "[1].slice(-999999999999999999999999999999999999)",
+            "list slice index out of range",
+        ),
+        ("[1].append([], #false)", "expected a list"),
+    ] {
+        let (_temp, binary) = native(&format!("print(\"before\")\n{expression}"));
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains(&format!("case.rhm:2:1: {expected}")),
+            "{expression}: {error}"
+        );
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

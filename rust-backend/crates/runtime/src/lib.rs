@@ -444,6 +444,74 @@ impl<'a> Runtime<'a> {
                 xs.reverse();
                 Ok(Value::list(xs))
             }
+            "insert" => {
+                arity(&args, 2)?;
+                let xs = receiver.as_list()?;
+                let n = args[0].index()?;
+                if n > xs.len() {
+                    return Err(Error::new("list insertion index out of range"));
+                }
+                let mut result = xs.clone();
+                result.insert(n, args[1].clone());
+                Ok(Value::list(result))
+            }
+            "delete" => {
+                arity(&args, 1)?;
+                let xs = receiver.as_list()?;
+                let n = args[0].index()?;
+                if n >= xs.len() {
+                    return Err(Error::new("list deletion index out of range"));
+                }
+                let mut result = xs.clone();
+                result.remove(n);
+                Ok(Value::list(result))
+            }
+            "append" => {
+                let mut result = receiver.as_list()?.clone();
+                for arg in &args {
+                    result.extend(arg.as_list()?.iter().cloned());
+                }
+                Ok(Value::list(result))
+            }
+            "take" | "take_last" | "drop" | "drop_last" => {
+                arity(&args, 1)?;
+                let xs = receiver.as_list()?;
+                let n = args[0].index()?;
+                if n > xs.len() {
+                    return Err(Error::new(format!("list {name} count exceeds list length")));
+                }
+                let range = match name {
+                    "take" => 0..n,
+                    "take_last" => xs.len() - n..xs.len(),
+                    "drop" => n..xs.len(),
+                    "drop_last" => 0..xs.len() - n,
+                    _ => unreachable!(),
+                };
+                Ok(Value::list(xs[range].to_vec()))
+            }
+            "sublist" | "slice" => {
+                if name == "slice" {
+                    arity_range(&args, 1, 2)?;
+                } else {
+                    // The one-argument Range overload awaits range values.
+                    arity(&args, 2)?;
+                }
+                let xs = receiver.as_list()?;
+                let (start, end) = if name == "slice" {
+                    let start = args[0].as_number()?.relative_index(xs.len())?;
+                    let end = match args.get(1) {
+                        Some(end) => end.as_number()?.relative_index(xs.len())?,
+                        None => xs.len(),
+                    };
+                    (start, end)
+                } else {
+                    (args[0].index()?, args[1].index()?)
+                };
+                let result = xs
+                    .get(start..end)
+                    .ok_or_else(|| Error::new(format!("invalid list {name} bounds")))?;
+                Ok(Value::list(result.to_vec()))
+            }
             "map" => {
                 arity(&args, 1)?;
                 let xs = receiver.as_list()?;

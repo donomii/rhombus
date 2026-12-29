@@ -365,3 +365,25 @@ fn malformed_rest_syntax_and_out_of_scope_splices_are_rejected() {
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }
 }
+
+#[test]
+fn immutable_list_methods_resolve_arguments_and_receiver_expressions() {
+    check(include_str!("../../../examples/lists.rhm")).unwrap();
+    for method in [
+        "insert",
+        "delete",
+        "append",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+    ] {
+        let error = check(&format!("[].{method}(missing)")).unwrap_err();
+        assert!(
+            error.message.contains("unbound identifier missing"),
+            "{method}: {error:?}"
+        );
+    }
+}
