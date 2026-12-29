@@ -345,9 +345,26 @@ impl Generator {
         &mut self,
         bindings: &[IterationBinding],
         body: &Block,
-        reducer: ForReducer,
+        reducer: &ForReducer,
     ) -> String {
         let mut code = "{\n".to_owned();
+        let results = self.temp();
+        match reducer {
+            ForReducer::Fold { initial, .. } => {
+                let value = self.expr(initial, &mut code);
+                writeln!(code, "let mut {results} = {value};").unwrap();
+            }
+            ForReducer::Any | ForReducer::All => {
+                writeln!(
+                    code,
+                    "let mut {results} = Value::Bool({});",
+                    matches!(reducer, ForReducer::All)
+                )
+                .unwrap();
+            }
+            ForReducer::List => writeln!(code, "let mut {results} = Vec::new();").unwrap(),
+            ForReducer::Void => {}
+        }
         let mut sequences = vec![];
         for binding in bindings {
             let value = self.expr(&binding.sequence, &mut code);
@@ -359,10 +376,6 @@ impl Generator {
             )
             .unwrap();
             sequences.push(sequence);
-        }
-        let results = self.temp();
-        if reducer == ForReducer::List {
-            writeln!(code, "let mut {results} = Vec::new();").unwrap();
         }
         code.push_str("loop {\n");
         let mut items = vec![];
@@ -380,6 +393,9 @@ impl Generator {
         for (binding, item) in bindings.iter().zip(items) {
             self.match_pattern(&binding.pattern, item, &mut code, &mut names);
         }
+        if let ForReducer::Fold { pattern, .. } = reducer {
+            self.match_pattern(pattern, format!("{results}.clone()"), &mut code, &mut names);
+        }
         for (name, mutable, value) in names {
             writeln!(
                 code,
@@ -388,16 +404,40 @@ impl Generator {
             .unwrap();
         }
         let value = self.scoped(body);
-        if reducer == ForReducer::List {
-            writeln!(code, "let value = {value};\n{results}.push(value);").unwrap();
-        } else {
-            writeln!(code, "let _ = {value};").unwrap();
+        match reducer {
+            ForReducer::List => {
+                writeln!(code, "let value = {value};\n{results}.push(value);").unwrap()
+            }
+            ForReducer::Void => writeln!(code, "let _ = {value};").unwrap(),
+            ForReducer::Fold { .. } => writeln!(code, "{results} = {value};").unwrap(),
+            ForReducer::Any | ForReducer::All => {
+                writeln!(
+                    code,
+                    "{results} = {value};\nif {}{results}.truthy() {{ break; }}",
+                    if matches!(reducer, ForReducer::All) {
+                        "!"
+                    } else {
+                        ""
+                    }
+                )
+                .unwrap();
+            }
         }
         code.push_str("}\n");
-        if reducer == ForReducer::List {
-            writeln!(code, "Value::list({results})\n}}").unwrap();
-        } else {
-            code.push_str("Value::Void\n}");
+        if let ForReducer::Fold { pattern, .. } = reducer {
+            // The last result (including an empty loop's initial value) must
+            // still satisfy the binding, without creating another environment.
+            self.match_pattern(
+                pattern,
+                format!("{results}.clone()"),
+                &mut code,
+                &mut vec![],
+            );
+        }
+        match reducer {
+            ForReducer::List => writeln!(code, "Value::list({results})\n}}").unwrap(),
+            ForReducer::Void => code.push_str("Value::Void\n}"),
+            _ => writeln!(code, "{results}\n}}").unwrap(),
         }
         code
     }
@@ -591,7 +631,7 @@ impl Generator {
                 bindings,
                 body,
                 reducer,
-            } => self.iteration(bindings, body, *reducer),
+            } => self.iteration(bindings, body, reducer),
             ExprKind::Match {
                 target,
                 clauses,

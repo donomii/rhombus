@@ -849,3 +849,90 @@ fn native_range_errors_keep_prior_output_and_stop_later_sequences_or_bodies() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_reducers_short_circuit_and_fold_with_fresh_scopes_captures_and_final_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/reducers.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native reducer checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nfor fold([x] = []) (n in []): [1]",
+            "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor fold([x] = [0]) (n in [1]):\n  print(\"body\")\n  []",
+            "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0",
+            "beforebody",
+        ),
+        (
+            "print(\"before\")\nfor fold(7 = 7) (n in [1]): 8",
+            "case.rhm:2:10: literal binding pattern did not match",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor fold([x] = []) (n in 9): x",
+            "for expected a list or range sequence",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor fold([x] = []) ([y] in [[]]): [1]",
+            "case.rhm:2:21: binding pattern expected exactly 1 list element, got 0",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor fold(x = error(\"initial\")) (n in error(\"later\")): x",
+            "initial",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor any (n in [] , _ in 1): error(\"body\")",
+            "for expected a list or range sequence",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor all (n in [1, 2]):\n  print(n)\n  error(\"body failure\")",
+            "body failure",
+            "before1",
+        ),
+        (
+            "print(\"before\")\nfor fold([x] = [0]) (n in [1, 2]):\n  print(n)\n  []",
+            "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0",
+            "before1",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+        assert!(!error.contains("later"), "{error}");
+    }
+}

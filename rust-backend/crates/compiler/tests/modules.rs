@@ -303,3 +303,25 @@ fn range_bounds_validate_imported_exports_and_empty_range_bodies_still_link() {
         assert!(error.contains("does not export private"), "{error}");
     }
 }
+
+#[test]
+fn reducer_initializers_keep_imports_and_skipped_bodies_still_validate_exports() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(
+        temp.0.join("data.rhm"),
+        "def start = []\ndef items = []\nexport start items",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(&entry, "import \"data.rhm\" as data\nfor fold([data] = [data.start]) (n in data.items): [data.add(n)]").unwrap();
+    modules::load(&entry).unwrap();
+    for source in [
+        "import \"data.rhm\" as data\nfor fold(x = data.private) (n in []): x",
+        "import \"data.rhm\" as data\nfor any (n in []): data.private",
+        "import \"data.rhm\" as data\nfor all (n in [1]): #false && data.private",
+    ] {
+        fs::write(&entry, source).unwrap();
+        let error = modules::load(&entry).err().unwrap();
+        assert!(error.contains("does not export private"), "{error}");
+    }
+}

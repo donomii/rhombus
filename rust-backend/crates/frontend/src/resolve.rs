@@ -363,14 +363,28 @@ impl Resolver<'_> {
             }
             ExprKind::Function { params, rest, body } => self.function(params, rest, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
-            ExprKind::For { bindings, body, .. } => {
-                // Every parallel sequence is outside the iteration scope.
+            ExprKind::For {
+                bindings,
+                body,
+                reducer,
+            } => {
+                if let ForReducer::Fold { initial, .. } = reducer {
+                    self.expr(initial)?;
+                }
+                // Both the initializer and every sequence are outside the
+                // iteration/accumulator scope.
                 for binding in bindings {
                     self.expr(&binding.sequence)?;
                 }
                 let mut scope = HashMap::new();
-                for binding in bindings {
-                    for (name, mutable, span) in binding.pattern.bindings() {
+                let fold_names = match reducer {
+                    ForReducer::Fold { pattern, .. } => pattern.bindings(),
+                    _ => vec![],
+                };
+                for names in
+                    std::iter::once(fold_names).chain(bindings.iter().map(|b| b.pattern.bindings()))
+                {
+                    for (name, mutable, span) in names {
                         if scope
                             .insert(
                                 name.to_owned(),

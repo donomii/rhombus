@@ -1,0 +1,77 @@
+#lang rhombus
+import "reducers/folds.rhm" as folds
+
+check (for any (x in []): error("empty")) ~is #false
+check (for all (x in []): error("empty")) ~is #true
+check (for any (x in [#false, 0, 9]): x) ~is 0
+check (for all (x in [1, 2, 3]): x) ~is 3
+check (for all (x in [1, #false, 3]): x) ~is #false
+check (for any (x in [#false, #void]): x) ~is #void
+check (for all (x in [#void, #void]): x) ~is #void
+check (for any (x in [[], #false]): x) ~is []
+check folds.first([#false, "found", 9]) ~is "found"
+// Short-circuiting skips later body effects and errors.
+def mutable log = ""
+def found = for any (n in 0..10000000000000000000000000000):
+  log := log +& to_string(n)
+  if n == 3 | "found" | #false
+check found ~is "found"
+check log ~is "0123"
+log := ""
+def stopped = for all (n in 0..8):
+  log := log +& to_string(n)
+  n < 3
+check stopped ~is #false
+check log ~is "0123"
+check (for any (n in [1, 2]): if n == 1 | n | error("late")) ~is 1
+check (for all (n in [1, 2]): if n == 1 | #false | error("late")) ~is #false
+// Initializers run once before the sequences; all see the surrounding scope.
+log := ""
+fun mark(label, value):
+  log := log +& label
+  value
+def total = for fold(sum = mark("i", 0)) (n in mark("a", [1, 2]), x in mark("b", [3, 4])):
+  log := log +& "c"
+  sum + n + x
+check total ~is 10
+check log ~is "iabcc"
+def sum = [5, 6]
+check (for values(sum = 0) (n in sum): sum + n) ~is 11
+check (for fold(x = 99) (n in []): error("empty")) ~is 99
+check (for fold(7 = 7) (n in []): 8) ~is 7
+check (for fold(_ = 4) (n in [1, 2]): n) ~is 2
+check (for values([sum, product] = [0, 1]) (n in 1..=4): [sum + n, product * n]) ~is [10, 24]
+check (for fold([sum, & tail] = [0, 9]) (n in 1..4): [sum + n, & tail]) ~is [6, 9]
+check (for fold(x = 0,) (n in 1..3): x + n) ~is 3
+check folds.sum(1..=10000) ~is 50005000
+// Fold bindings and body definitions have separate scopes.
+def shadowed = for fold(x = 0) (n in [1, 2]):
+  def x = 9
+  x
+check shadowed ~is 9
+def sequential = for fold(x = 0) (n in [1, 2]):
+  let x = x + n
+  x
+check sequential ~is 3
+// Each iteration creates fresh accumulator bindings for escaping closures.
+def [captured_sum, readers] = folds.captures([1, 2, 3])
+check captured_sum ~is 6
+check readers[0]() ~is 0
+check readers[1]() ~is 1
+check readers[2]() ~is 3
+def mutable saved = []
+def folded = for fold(mutable acc = 0) (n in [1, 2]):
+  saved := saved.add(fun (): acc)
+  acc := acc + n
+  acc
+check folded ~is 3
+check saved[0]() ~is 1
+check saved[1]() ~is 3
+// Nested reducers and reducer results still compose with native tail transfers.
+def nested = for List (limit in [2, 3]):
+  for fold(acc = 0) (n in 0..=limit): acc + n
+check nested ~is [3, 6]
+fun relay(n):
+  if n == 0 | folds.sum([1, 2, 3]) | relay(n - 1)
+check relay(10000) ~is 6
+println("native reducer checks passed")
