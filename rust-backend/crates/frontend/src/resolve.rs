@@ -27,6 +27,7 @@ pub const METHODS: &[&str] = &[
     "ends_with",
     "utf8_length",
     "is_empty",
+    "to_list",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {

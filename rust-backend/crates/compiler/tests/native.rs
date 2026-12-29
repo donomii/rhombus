@@ -998,3 +998,48 @@ fn native_for_supports_the_documented_guard_limit() {
     );
     assert_eq!(result.stdout, b"guard limit passed\n");
 }
+
+#[test]
+fn native_range_list_conversion_and_splices_preserve_order_defaults_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-lists.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range list checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_list_failures_stop_later_effects_with_conversion_or_ampersand_sites() {
+    for (source, expected) in [
+        ("print(\"before\")\n(0..1000001).to_list()", "case.rhm:2:1: range list conversion exceeds"),
+        ("print(\"before\")\n[1, & 0..=1000000, print(\"after\")]", "case.rhm:2:5: range list conversion exceeds"),
+        ("fun f(& xs): error(\"body\")\nprint(\"before\")\nf(& 0..100000000000000000000000000000000000000)", "case.rhm:3:3: range list conversion exceeds"),
+        ("print(\"before\")\n(0..1).to_list(2)", "case.rhm:2:1: expected 0 arguments"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -832,3 +832,99 @@ fn range_membership_and_empty_checks_validate_types_and_arity_without_breaking_s
         .unwrap()
         .equals(&Value::Bool(true)));
 }
+
+#[test]
+fn range_list_conversion_preserves_exact_values_endpoints_and_independent_storage() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (operator, start, end, expected) in [
+        ("..", "1", "4", "[1, 2, 3]"),
+        ("..=", "1", "4", "[1, 2, 3, 4]"),
+        ("..", "4", "4", "[]"),
+        ("..=", "4", "4", "[4]"),
+        ("..=", "-3", "-1", "[-3, -2, -1]"),
+        (
+            "..=",
+            "1000000000000000000000000000000",
+            "1000000000000000000000000000001",
+            "[1000000000000000000000000000000, 1000000000000000000000000000001]",
+        ),
+    ] {
+        let range = op(operator, start, end);
+        let values = rt.method(range.clone(), "to_list", vec![], SITE).unwrap();
+        assert_eq!(values.to_string(), expected);
+        assert!(values.equals(&rt.method(range, "to_list", vec![], SITE).unwrap()));
+    }
+    let error = rt
+        .method(
+            op("..", "0", "100000000000000000000"),
+            "to_list",
+            vec![n("1")],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error
+        .to_string()
+        .starts_with("unit.rhm:3:7: expected 0 arguments"));
+}
+
+#[test]
+fn range_list_budget_checks_exact_lengths_before_iteration_or_splice_mutation() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    // Inclusive length is end-start+1, and exclusive length is end-start.
+    for (operator, end) in [("..", "1000000"), ("..=", "999999")] {
+        let values = rt
+            .method(op(operator, "0", end), "to_list", vec![], SITE)
+            .unwrap();
+        assert_eq!(
+            rt.method(values.clone(), "length", vec![], SITE)
+                .unwrap()
+                .to_string(),
+            "1000000"
+        );
+        assert_eq!(
+            rt.method(values, "get", vec![n("999999")], SITE)
+                .unwrap()
+                .to_string(),
+            "999999"
+        );
+    }
+    for (operator, end) in [
+        ("..", "1000001"),
+        ("..=", "1000000"),
+        (
+            "..",
+            "10000000000000000000000000000000000000000000000000000000000",
+        ),
+    ] {
+        let range = op(operator, "0", end);
+        let error = rt
+            .method(range.clone(), "to_list", vec![], SITE)
+            .err()
+            .unwrap();
+        assert!(error
+            .to_string()
+            .starts_with("unit.rhm:3:7: range list conversion exceeds"));
+        let mut arguments = vec![n("42")];
+        let error = splice_arguments(&mut arguments, range.clone(), SITE).unwrap_err();
+        assert!(error
+            .to_string()
+            .starts_with("unit.rhm:3:7: range list conversion exceeds"));
+        assert_eq!(arguments.len(), 1);
+        assert_eq!(arguments[0].to_string(), "42");
+        // The eager conversion limit must not restrict a lazy cursor.
+        assert_eq!(iteration_sequence(range, SITE).unwrap().take(3).count(), 3);
+    }
+}
+
+#[test]
+fn range_splices_append_empty_inclusive_and_reusable_ranges() {
+    let mut args = vec![n("9")];
+    let range = op("..=", "-2", "0");
+    splice_arguments(&mut args, range.clone(), SITE).unwrap();
+    splice_arguments(&mut args, op("..", "7", "7"), SITE).unwrap();
+    splice_arguments(&mut args, range, SITE).unwrap();
+    assert_eq!(Value::list(args).to_string(), "[9, -2, -1, 0, -2, -1, 0]");
+}
