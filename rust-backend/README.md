@@ -54,8 +54,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Strings and Unicode scalar indexing/length; immutable lists, indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map` methods; `++` and `+&`.
 * Lexical definitions, mutable bindings, closures, required and trailing optional
-  positional arguments (`= default`), direct and mutual recursion; initialization
-  checks and runtime arity checks. Tail calls
+  positional arguments (`= default`), list-rest parameters (`& args`), final
+  positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
+  initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
 * `if`, `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
@@ -140,8 +141,45 @@ Invalid argument counts report the accepted positional range before evaluating
 any defaults; errors within a default retain that expression's source location.
 
 This subset supports `= expression` defaults only. Block-form defaults, keyword
-arguments, rest arguments and parameter binding patterns remain unsupported.
+arguments and parameter binding patterns remain unsupported.
 Optional positional parameters must follow every required positional parameter.
+
+## Rest parameters and call splicing
+
+```rhombus
+fun collect(& args): args
+fun forward(f, & args): f(& args)
+fun with_default(x, y = x + 1, & rest): [x, y, rest]
+check forward(collect, 1, 2, 3) ~is [1, 2, 3]
+check with_default(5) ~is [5, 6, []]
+check with_default(& [5, 9, 10]) ~is [5, 9, [10]]
+```
+
+Named and anonymous functions accept one final `& identifier` parameter. It
+receives an immutable list of positional arguments left after the required and
+optional parameters, or an empty list when none remain. The runtime checks the
+minimum positional arity before entering the body or evaluating defaults, with
+no upper arity bound for rest functions. Defaults cannot see the rest binding;
+an outer binding with the same name remains visible, including in default
+closures. Rest bindings are immutable and cannot duplicate other parameters or
+body definitions.
+
+A call can supply ordinary arguments followed by one final `& list_expression`.
+The list's elements become separate positional arguments. An empty list supplies
+none, and optional defaults apply to omitted positions after splicing. Callee
+lookup/evaluation precedes argument evaluation; each argument and the final splice
+are evaluated once in textual order. A non-list splice reports a source-located
+language error at `&` before entering the callee. Calls to functions, builtins,
+imported module functions and supported methods all use this path. Forwarded
+calls preserve tail position. `examples/rest.rhm` covers these interactions and
+20,000 tail transfers without a growing Rust stack.
+
+This initial subset accepts **only a single final call splice**, optionally
+followed by a trailing comma. Multiple splices and non-final splices are rejected
+explicitly, leaving their more general evaluation rules for a later increment.
+Splice operands currently support immutable lists; other public `Listable` types
+are not yet implemented. List-construction splices, repetition rest parameters,
+keyword rest arguments and binding patterns remain unsupported.
 
 ## Tail calls
 
@@ -233,8 +271,8 @@ Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and bina
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
 lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; assignment; named/anonymous positional functions with trailing
-`= expression` defaults; inline and
-indented blocks; inline and vertically aligned `if`/`cond` alternatives;
+`= expression` defaults and final `& identifier` rest parameters; final
+list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
@@ -242,8 +280,8 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, annotations, binding patterns, repetitions, the full module system,
-classes/interfaces, keyword/rest arguments, block-form defaults, exceptions, or the standard
-library. Multiline blocks inside delimiters are also not implemented. A successful
+classes/interfaces, keyword arguments, repetition rest patterns, general call/list
+splicing, block-form defaults, exceptions, or the standard library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
 
 ## Architecture and next increments
@@ -295,6 +333,8 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
+[`reference/function-call.scrbl`](../rhombus/rhombus/scribblings/reference/function-call.scrbl),
+[`reference/listable.scrbl`](../rhombus/rhombus/scribblings/reference/listable.scrbl),
 [`reference/form.scrbl`](../rhombus/rhombus/scribblings/reference/form.scrbl),
 [`reference/block.scrbl`](../rhombus/rhombus/scribblings/reference/block.scrbl),
 [`reference/boolean.scrbl`](../rhombus/rhombus/scribblings/reference/boolean.scrbl),

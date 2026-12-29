@@ -48,6 +48,13 @@ pub struct Parameter {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Argument {
+    pub value: Expr,
+    pub splice: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -76,12 +83,12 @@ pub enum ExprKind {
     },
     Call {
         function: Box<Expr>,
-        args: Vec<Expr>,
+        args: Vec<Argument>,
     },
     Method {
         receiver: Box<Expr>,
         name: String,
-        args: Vec<Expr>,
+        args: Vec<Argument>,
     },
     Index {
         receiver: Box<Expr>,
@@ -89,6 +96,7 @@ pub enum ExprKind {
     },
     Function {
         params: Vec<Parameter>,
+        rest: Option<(String, Span)>,
         body: Block,
     },
     Cond {

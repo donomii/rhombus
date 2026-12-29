@@ -1,0 +1,4 @@
+#lang rhombus
+export collect pair
+fun collect(& xs): xs
+fun pair(x, y = x + 1, & extra): [x, y, extra]

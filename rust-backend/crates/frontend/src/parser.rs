@@ -254,9 +254,21 @@ impl Parser {
     fn function(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         self.expect(Kind::Left('('), "expected function parameter list")?;
         let mut params = vec![];
+        let mut rest = None;
         let mut optional = false;
         if !self.at(&Kind::Right(')')) {
             loop {
+                if self.op("&") {
+                    self.bump();
+                    rest = Some(self.ident()?);
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    if !self.at(&Kind::Right(')')) {
+                        return Err(self.error("a single & identifier rest parameter must be last"));
+                    }
+                    break;
+                }
                 let (name, span) = self.ident()?;
                 let default = if self.op("=") {
                     self.bump();
@@ -287,11 +299,11 @@ impl Parser {
         }
         self.expect(
             Kind::Right(')'),
-            "expected ); only positional identifier parameters with optional = defaults are supported yet",
+            "expected ); supported parameters are identifiers with optional = defaults and a final & rest identifier",
         )?;
         let body = self.suite()?;
         Ok(Expr {
-            kind: ExprKind::Function { params, body },
+            kind: ExprKind::Function { params, rest, body },
             span: start.through(self.previous_span()),
         })
     }
@@ -381,7 +393,7 @@ impl Parser {
                 let end = match self.token().kind {
                     Kind::Left('(') => {
                         self.bump();
-                        let args = self.arguments(')')?;
+                        let args = self.call_arguments()?;
                         Some(ExprKind::Call {
                             function: Box::new(left.clone()),
                             args,
@@ -401,7 +413,7 @@ impl Parser {
                         let (name, _) = self.ident()?;
                         if self.at(&Kind::Left('(')) {
                             self.bump();
-                            let args = self.arguments(')')?;
+                            let args = self.call_arguments()?;
                             Some(ExprKind::Method {
                                 receiver: Box::new(left.clone()),
                                 name,
@@ -460,6 +472,38 @@ impl Parser {
             }
         }
         Ok(left)
+    }
+    fn call_arguments(&mut self) -> Result<Vec<Argument>, Diagnostic> {
+        let mut args = vec![];
+        if !self.at(&Kind::Right(')')) {
+            loop {
+                let start = self.token().span;
+                let splice = self.op("&");
+                if splice {
+                    self.bump();
+                }
+                let value = self.expr(0)?;
+                args.push(Argument {
+                    span: start.through(value.span),
+                    value,
+                    splice,
+                });
+                if !self.at(&Kind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.at(&Kind::Right(')')) {
+                    break;
+                }
+                if splice {
+                    return Err(
+                        self.error("only a single final & list argument is currently supported")
+                    );
+                }
+            }
+        }
+        self.expect(Kind::Right(')'), "expected comma or ) after call argument")?;
+        Ok(args)
     }
     fn arguments(&mut self, closer: char) -> Result<Vec<Expr>, Diagnostic> {
         let mut args = vec![];
