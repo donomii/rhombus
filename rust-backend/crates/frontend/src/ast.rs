@@ -102,10 +102,16 @@ pub struct IterationBinding {
     pub sequence: Expr,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ForReducer {
     Void,
     List,
+    Any,
+    All,
+    Fold {
+        pattern: Pattern,
+        initial: Box<Expr>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -703,10 +703,38 @@ impl Parser {
         let reducer = if self.word("List") {
             self.bump();
             ForReducer::List
+        } else if self.word("any") || self.word("all") {
+            if self.bump().kind == Kind::Ident("any".into()) {
+                ForReducer::Any
+            } else {
+                ForReducer::All
+            }
+        } else if self.word("fold") || self.word("values") {
+            self.bump();
+            self.expect(
+                Kind::Left('('),
+                "expected (pattern = initial) after fold or values",
+            )?;
+            let pattern = self.pattern()?;
+            self.expect(Kind::Op("=".into()), "expected = before a fold initial expression; block initializers are not implemented")?;
+            let initial = Box::new(self.expr(0)?);
+            if self.at(&Kind::Comma) {
+                self.bump();
+                if !self.at(&Kind::Right(')')) {
+                    return Err(
+                        self.error("only a single accumulated value is currently supported")
+                    );
+                }
+            }
+            self.expect(
+                Kind::Right(')'),
+                "expected ) after a single fold initial expression",
+            )?;
+            ForReducer::Fold { pattern, initial }
         } else {
             ForReducer::Void
         };
-        self.expect(Kind::Left('('), "expected parenthesized for bindings; only for (...) and for List (...) are implemented")?;
+        self.expect(Kind::Left('('), "expected parenthesized for bindings after a supported reducer (List, any, all, fold or values)")?;
         let mut bindings = vec![];
         loop {
             if bindings.len() >= 64 {
@@ -729,7 +757,7 @@ impl Parser {
         }
         self.expect(Kind::Right(')'), "expected ) after parallel for bindings")?;
         let body = self.suite()?;
-        if reducer == ForReducer::List
+        if reducer != ForReducer::Void
             && body.last().is_some_and(|stmt| {
                 matches!(
                     stmt.kind,
@@ -742,7 +770,7 @@ impl Parser {
         {
             return Err(Diagnostic::new(
                 body.last().unwrap().span,
-                "for List body must end in an expression",
+                "for reducer body must end in an expression",
             ));
         }
         Ok(Expr {

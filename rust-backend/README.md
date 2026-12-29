@@ -68,7 +68,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   without growing the Rust call stack, including higher-order and module calls.
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
   `contains` and `is_empty`; lazy parenthesized `for` loops over lists and ranges,
-  parallel iteration, and `for List` comprehensions.
+  parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
+  and single-value `fold`/`values` accumulation.
 * Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
   `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
   `println`, `to_string`, `List`,
@@ -259,9 +260,63 @@ This initial subset requires one to 64 parenthesized parallel bindings, with an
 optional trailing comma. Immutable lists and finite ascending integer ranges are
 accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, filters, break/final clauses, `keep_let`, `~into`,
-multiple-valued elements and reducers other than `List` remain unsupported.
+multiple-valued elements and reducers other than `List`, `any`, `all`, and the
+single-value `fold`/`values` subset described below remain unsupported.
 Ordinary nested loops are available, but the full extensible `for` clause and
 reducer protocols remain gaps.
+
+## Boolean and single-value fold reducers
+
+```rhombus
+check (for any (n in 0..10): n == 3 && n) ~is 3
+check (for all (n in [1, 2, 3]): n) ~is 3
+check (for fold(sum = 0) (n in 1..=4): sum + n) ~is 10
+check (for values([sum, product] = [0, 1]) (n in 1..=4):
+         [sum + n, product * n]) ~is [10, 24]
+```
+
+`any` stops at the first body result other than `#false` and returns that actual
+value; an empty loop or an entirely false sequence returns `#false`. `all` stops
+at `#false`, otherwise returns the last result, or `#true` when empty. Values are
+not coerced to booleans: zero, empty lists and `#void` are true values. Later
+bodies and their effects/errors are skipped after a short-circuit result. All
+sequence expressions are still evaluated and validated before iteration begins.
+These are reducer-position forms; the separate `any(...)` and `all(...)`
+expression/repetition protocols are not implemented.
+
+`fold(pattern = initial)` and its `values` alias currently accumulate exactly
+one value. The initializer runs once in the surrounding scope before sequence
+expressions. None of the new accumulator or iteration bindings are visible in
+the initializer or sequence expressions. Each iteration matches its elements,
+then matches the current accumulator against the fold pattern, and creates fresh
+lexical bindings for the body. The body's result is the next accumulator. The
+final accumulator is checked against the pattern before return, including the
+initial value when the loop is empty. Pattern errors keep the pattern's source
+location; the final check creates no further lexical environment.
+
+The supported fold patterns are the same names, mutable names, `_`, scalar
+literals and nested list/rest patterns used by definitions. A single accumulated
+list can hold several fields, as in the example above; this does not implement
+multiple result values. Duplicate names within the fold pattern or shared with
+parallel iteration patterns are errors. Body definitions and sequential `let`
+bindings have their own scope and can shadow accumulator names. Escaping closures
+retain distinct accumulator bindings for each iteration, including mutable cells.
+The whole fold returns the body result, not the binding names or mutated cells
+independently of that result.
+
+Reducers require a final body expression, and body calls must return before the
+reducer can continue or decide whether to stop. Reducer results compose with
+ordinary blocks, functions, defaults, modules and later native tail transfers.
+The implementation lowers these forms directly to Rust state and loop control;
+no reducer AST interpreter or new runtime dependency is introduced. The existing
+environment arena lifetime still applies. `examples/reducers.rhm` covers empty
+results, short-circuit effects, initializer order, patterns, scope, captures,
+modules, 10,000 fold iterations and 10,000 tail transfers.
+
+Multiple accumulated values, block-form initializers, converting annotations,
+`~into`, custom reducers and the full reducer/binding protocols remain gaps.
+Use the parenthesized iteration header supported by the current reader; body-level
+`each`, filtering and break/final clauses are still not implemented.
 
 ## Finite integer ranges
 
@@ -685,7 +740,7 @@ above; assignment; named/anonymous positional functions with trailing
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/range `for` loops and `for List`
-comprehensions; and single
+comprehensions; `any`/`all` and single-value `fold`/`values` reducers; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
@@ -746,6 +801,7 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/for.scrbl`](../rhombus/rhombus/scribblings/reference/for.scrbl),
+[`reference/values.scrbl`](../rhombus/rhombus/scribblings/reference/values.scrbl),
 [`reference/range.scrbl`](../rhombus/rhombus/scribblings/reference/range.scrbl),
 [`reference/def.scrbl`](../rhombus/rhombus/scribblings/reference/def.scrbl),
 [`reference/mutable.scrbl`](../rhombus/rhombus/scribblings/reference/mutable.scrbl),

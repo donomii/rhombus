@@ -883,7 +883,7 @@ fn parallel_for_bindings_have_source_located_patterns_and_distinct_body_scope() 
 fn malformed_for_forms_parallel_scope_and_leaks_are_diagnostics() {
     for (source, expected) in [
         ("for: 1", "parenthesized for bindings"),
-        ("for Map (x in [1]): x", "only for (...) and for List (...)"),
+        ("for Map (x in [1]): x", "supported reducer"),
         ("for (): 1", "expected an identifier"),
         ("for (x = [1]): x", "expected in"),
         ("for (x in [1]) x", "expected :"),
@@ -1006,4 +1006,96 @@ fn imported_range_bounds_are_checked_before_iteration_bindings_shadow_prefixes()
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["data.start", "data.end"]);
+}
+
+#[test]
+fn reducer_ast_records_boolean_modes_and_single_accumulator_pattern_and_initial() {
+    let expr =
+        expression("for values([mutable sum, & tail] = [0, 1]) (n in 1..3): [sum + n, & tail]");
+    let ExprKind::For { reducer, .. } = expr.kind else {
+        panic!("expected for")
+    };
+    let ForReducer::Fold { pattern, initial } = reducer else {
+        panic!("expected fold")
+    };
+    assert_eq!(pattern.span.column, 12);
+    assert_eq!(pattern.bindings()[0].0, "sum");
+    assert!(pattern.bindings()[0].1);
+    assert!(matches!(initial.kind, ExprKind::List(_)));
+    for (source, expected) in [
+        ("for any (n in []): n", ForReducer::Any),
+        ("for all (n in []): n", ForReducer::All),
+    ] {
+        let ExprKind::For { reducer, .. } = expression(source).kind else {
+            panic!("expected for")
+        };
+        assert_eq!(reducer, expected);
+    }
+    check("def acc = [1]\nfor fold(acc = 0) (n in acc): acc + n").unwrap();
+    check("for fold(x = 0) (n in [1]):\n  def x = 9\n  x").unwrap();
+}
+
+#[test]
+fn malformed_reducers_and_invalid_accumulator_scopes_are_diagnostics() {
+    for (source, expected) in [
+        (
+            "for fold(x = 0, y = 1) (n in []): x",
+            "single accumulated value",
+        ),
+        (
+            "for values(x = 0, y = 1) (n in []): x",
+            "single accumulated value",
+        ),
+        (
+            "for fold(x: 0) (n in []): x",
+            "block initializers are not implemented",
+        ),
+        (
+            "for fold(x = missing) (n in []): x",
+            "unbound identifier missing",
+        ),
+        ("for fold(x = x) (n in []): x", "unbound identifier x"),
+        ("for fold(x = 0) (n in [x]): x", "unbound identifier x"),
+        ("for fold(x = 0) (x in [1]): x", "duplicate for binding x"),
+        (
+            "for fold([x, x] = [0, 1]) (n in []): x",
+            "duplicate for binding x",
+        ),
+        (
+            "for fold(x = 0) (n in [1]): x := n",
+            "cannot assign to immutable binding x",
+        ),
+        (
+            "for fold(x = 0) (n in [1]): x + n\nx",
+            "unbound identifier x",
+        ),
+        (
+            "for fold(x = 0) (n in []): def z = x",
+            "must end in an expression",
+        ),
+        ("for any (n in []): def x = n", "must end in an expression"),
+        ("for all (n in []): let x = n", "must end in an expression"),
+        ("for any (n in []): missing", "unbound identifier missing"),
+        (
+            "for fold(x = 0) (n in []): x + missing",
+            "unbound identifier missing",
+        ),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+    check("for fold(mutable x = 0) (n in [1]): x := n").unwrap();
+}
+
+#[test]
+fn imported_reducer_initializers_and_sequences_keep_outer_prefix_metadata() {
+    use std::cell::RefCell;
+    let program = check("import \"data.rhm\" as data\nfor fold([data] = [data.start]) (n in data.items): [data.length() + n]").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.start", "data.items"]);
 }

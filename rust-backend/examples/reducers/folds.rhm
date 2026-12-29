@@ -1,0 +1,9 @@
+#lang rhombus
+fun sum(items, initial = 0):
+  for fold(acc = initial) (n in items): acc + n
+fun first(items):
+  for any (x in items): x
+fun captures(items):
+  for fold([sum, fs] = [0, []]) (n in items):
+    [sum + n, fs.add(fun (): sum)]
+export sum first captures
