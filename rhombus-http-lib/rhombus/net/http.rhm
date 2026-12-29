@@ -194,7 +194,7 @@ class LiteralURL(private _handle):
   private implements Printable
   property handle: _handle
   constructor (s :: String):
-    super(easy.#{string->url/literal})
+    super(easy.#{string->url/literal}(s))
   method to_string() :~ String:
     String.to_string(easy.#{url/literal->string}(_handle))
   private override describe(mode, recur):
@@ -385,6 +385,7 @@ class Session(private _handle):
     _Response(easy.#{session-request}(handle,
                                       match uri
                                       | u :: url.URL: u.to_handle()
+                                      | u :: LiteralURL: u.handle
                                       | ~else: uri,
                                       ~method: method,
                                       ~#{close?}: close,

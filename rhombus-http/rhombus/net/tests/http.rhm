@@ -4,6 +4,10 @@ import:
   net/http open
   rhombus/network
 
+def literal_url_string = "https://example.com/a%2Fb?value=%26"
+check LiteralURL(literal_url_string).to_string() ~is literal_url_string
+check print(LiteralURL(literal_url_string)) ~prints literal_url_string
+
 def lnr = network.TCP.listen()
 def (_, portno) = lnr.addresses()
 
@@ -156,6 +160,9 @@ check: try:
        ~is #'request
 
 check recent_path ~is "/index.html"
+
+check get(LiteralURL(here.to_string() ++ "?value=%2F")).status_code ~is 200
+check recent_path ~is "/index.html?value=%2F"
 
 check get(here, ~params: [url.KeyValue("piano", "C")]).status_code ~is 200
 check recent_path ~is "/index.html?piano=C"
