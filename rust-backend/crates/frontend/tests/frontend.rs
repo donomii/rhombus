@@ -1210,3 +1210,66 @@ fn for_accepts_64_prefix_guards_and_rejects_larger_prefixes() {
     .unwrap_err();
     assert!(error.message.contains("64 guard clauses"), "{error:?}");
 }
+
+#[test]
+fn character_literals_decode_one_scalar_and_preserve_the_complete_source_span() {
+    for (source, expected) in [
+        (r#"Char"a""#, 'a'),
+        (r#"Char "😀""#, '😀'),
+        (r#"Char"\0""#, '\0'),
+        (r#"Char"\n""#, '\n'),
+        (r#"Char"\"""#, '"'),
+        (r#"Char"\\""#, '\\'),
+        (r#"Char"\u0301""#, '\u{301}'),
+        (r#"Char"\U0010FFFF""#, '\u{10ffff}'),
+    ] {
+        let expr = expression(source);
+        assert!(matches!(expr.kind, ExprKind::Char(value) if value == expected));
+        assert_eq!(expr.span.start, 0);
+        assert_eq!(expr.span.end, source.len());
+        assert_eq!(expr.span.column, 1);
+    }
+    assert!(check("Char\"a\".to_int()").is_ok());
+}
+
+#[test]
+fn character_patterns_work_in_definitions_parameters_matches_and_loops() {
+    let program = check("def Char\"😀\" = Char\"😀\"\nlet [Char\"a\", x] = [Char\"a\", 1]\nfun f(Char\"a\", x = Char\"b\"): x\nmatch x | Char\"a\": 1 | _: 2\nfor (Char\"a\" in []): 1").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert!(matches!(
+        pattern.kind,
+        PatternKind::Literal(Literal::Char('😀'))
+    ));
+    assert_eq!(pattern.span.column, 5);
+    assert_eq!(pattern.span.end, "def Char\"😀\"".len());
+}
+
+#[test]
+fn character_literal_errors_reject_empty_multiple_and_nonliteral_strings() {
+    for source in [
+        "Char",
+        "Char(\"a\")",
+        "Char 1",
+        "Char\"\"",
+        "Char\"ab\"",
+        "Char\"é\"",
+        "def Char\"ab\" = 1",
+        "fun f(Char\"\"): 1",
+        "match 1 | Char\"ab\": 1",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains("Char"), "{source}: {error:?}");
+        assert!(
+            error.message.contains("Unicode scalar"),
+            "{source}: {error:?}"
+        );
+    }
+    let error = check("Char\"ab\"").unwrap_err();
+    assert_eq!(error.span.column, 5);
+    assert!(check(r#"Char"\uD800""#)
+        .unwrap_err()
+        .message
+        .contains("invalid Unicode scalar"));
+}

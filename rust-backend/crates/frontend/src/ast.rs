@@ -48,6 +48,7 @@ pub enum PatternKind {
 pub enum Literal {
     Number(String),
     String(String),
+    Char(char),
     Bool(bool),
     Void,
 }
@@ -144,6 +145,7 @@ pub enum ExprKind {
     },
     Number(String),
     String(String),
+    Char(char),
     Bool(bool),
     Void,
     Name(String),

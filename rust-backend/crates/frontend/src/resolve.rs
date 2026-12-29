@@ -30,6 +30,7 @@ pub const METHODS: &[&str] = &[
     "to_list",
     "to_sequence",
     "step_by",
+    "to_int",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {

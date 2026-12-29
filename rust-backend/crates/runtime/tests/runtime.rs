@@ -1148,3 +1148,64 @@ fn range_slice_errors_validate_exact_bounds_types_and_arity_without_wrapping() {
         assert!(index(receiver, op("..", "0", "1"), SITE).is_err());
     }
 }
+
+#[test]
+fn character_order_uses_unicode_scalars_and_rejects_mixed_types_at_the_operator() {
+    for (a, b) in [('a', 'b'), ('\0', 'a'), ('文', '😀'), ('😀', '\u{10ffff}')] {
+        for (operator, expected) in [("<", true), ("<=", true), (">", false), (">=", false)] {
+            assert!(binary(operator, Value::Char(a), Value::Char(b), SITE)
+                .unwrap()
+                .equals(&Value::Bool(expected)));
+        }
+        assert!(binary("<=", Value::Char(a), Value::Char(a), SITE)
+            .unwrap()
+            .equals(&Value::Bool(true)));
+        assert!(binary(">=", Value::Char(b), Value::Char(b), SITE)
+            .unwrap()
+            .equals(&Value::Bool(true)));
+    }
+    for other in [n("1"), Value::string("a"), Value::Bool(false), Value::Void] {
+        for (left, right) in [(Value::Char('a'), other.clone()), (other, Value::Char('a'))] {
+            let error = binary("<", left, right, SITE).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: comparison expected two numbers or two characters"
+            );
+        }
+    }
+    assert!(!Value::Char('a').equals(&Value::string("a")));
+}
+
+#[test]
+fn character_to_int_preserves_unicode_scalar_values_and_validates_receivers_and_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for ch in ['\0', '\n', '\'', '\\', '\u{301}', '文', '😀', '\u{10ffff}'] {
+        assert_eq!(
+            rt.method(Value::Char(ch), "to_int", vec![], SITE)
+                .unwrap()
+                .to_string(),
+            (ch as u32).to_string()
+        );
+    }
+    let error = rt
+        .method(Value::Char('a'), "to_int", vec![n("1")], SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: expected 0 arguments; got 1"
+    );
+    for receiver in [
+        n("1"),
+        Value::string("a"),
+        Value::Bool(false),
+        Value::list(vec![]),
+    ] {
+        let error = rt.method(receiver, "to_int", vec![], SITE).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: to_int expected a character"
+        );
+    }
+}

@@ -100,7 +100,13 @@ fn native_module_graph_shares_live_bindings_and_needs_no_source_at_runtime() {
 fn module_access_never_exposes_private_bindings_or_falls_back_to_methods() {
     let temp = build::Temp::new().unwrap();
     fs::write(temp.0.join("private.rhm"), "def hidden = 42").unwrap();
-    for name in ["hidden", "length()", "to_sequence()", "step_by(2)"] {
+    for name in [
+        "hidden",
+        "length()",
+        "to_sequence()",
+        "step_by(2)",
+        "to_int()",
+    ] {
         let entry = temp.0.join("main.rhm");
         fs::write(&entry, format!("import \"private.rhm\"\nprivate.{name}\n")).unwrap();
         let error = compile_file(&entry).unwrap_err();
