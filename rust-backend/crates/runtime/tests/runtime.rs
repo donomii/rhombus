@@ -409,3 +409,27 @@ fn invalid_list_arguments_report_language_errors_at_the_method_site() {
         );
     }
 }
+
+#[test]
+fn runtime_module_guards_still_reject_private_members_without_method_fallback() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    rt.bind(env, "hidden", n("42"));
+    rt.bind(env, "shown", Value::list(vec![n("1")]));
+    let module = Value::module(env, vec!["shown".to_owned()]);
+    for name in ["hidden", "length"] {
+        let error = rt.module_member(&module, name, SITE).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            format!("unit.rhm:3:7: module does not export {name}")
+        );
+    }
+    let shown = rt.member(module, "shown", SITE).unwrap();
+    assert_eq!(
+        rt.method(shown, "length", vec![], SITE)
+            .unwrap()
+            .to_string(),
+        "1"
+    );
+}

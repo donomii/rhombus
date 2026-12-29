@@ -26,6 +26,23 @@ pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
     Resolver {
         scopes: vec![],
         depth: 0,
+        member_check: None,
+    }
+    .block(&program.body, &[], true)
+}
+
+/// A graph-aware compiler can validate known imported paths while reusing the
+/// frontend's lexical scopes, including parameter/default shadowing rules.
+pub type MemberCheck<'a> = dyn Fn(&[&str], Span) -> Result<(), Diagnostic> + 'a;
+
+pub fn resolve_with_member_check(
+    program: &Program,
+    member_check: &MemberCheck<'_>,
+) -> Result<(), Diagnostic> {
+    Resolver {
+        scopes: vec![],
+        depth: 0,
+        member_check: Some(member_check),
     }
     .block(&program.body, &[], true)
 }
@@ -36,12 +53,13 @@ struct Binding {
     module: bool,
 }
 
-struct Resolver {
+struct Resolver<'a> {
     scopes: Vec<HashMap<String, Binding>>,
     depth: usize,
+    member_check: Option<&'a MemberCheck<'a>>,
 }
 
-impl Resolver {
+impl Resolver<'_> {
     fn block(
         &mut self,
         body: &Block,
@@ -215,17 +233,32 @@ impl Resolver {
         }
         Err(Diagnostic::new(span, format!("unbound identifier {name}")))
     }
-    fn is_module(&self, expr: &Expr) -> bool {
+    fn module_path<'a>(&self, expr: &'a Expr) -> Option<Vec<&'a str>> {
         match &expr.kind {
             ExprKind::Name(name) => self
                 .scopes
                 .iter()
                 .rev()
                 .find_map(|s| s.get(name))
-                .is_some_and(|b| b.module),
-            ExprKind::Member { receiver, .. } => self.is_module(receiver),
-            _ => false,
+                .filter(|b| b.module)
+                .map(|_| vec![name.as_str()]),
+            ExprKind::Member { receiver, name } => {
+                let mut path = self.module_path(receiver)?;
+                path.push(name);
+                Some(path)
+            }
+            _ => None,
         }
+    }
+    fn imported_member(&self, receiver: &Expr, name: &str, span: Span) -> Result<bool, Diagnostic> {
+        let Some(mut path) = self.module_path(receiver) else {
+            return Ok(false);
+        };
+        if let Some(check) = self.member_check {
+            path.push(name);
+            check(&path, span)?;
+        }
+        Ok(true)
     }
     fn expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         if self.depth >= 128 {
@@ -236,8 +269,8 @@ impl Resolver {
         }
         self.depth += 1;
         match &expr.kind {
-            ExprKind::Member { receiver, .. } => {
-                if !self.is_module(receiver) {
+            ExprKind::Member { receiver, name } => {
+                if !self.imported_member(receiver, name, expr.span)? {
                     return Err(Diagnostic::new(
                         expr.span,
                         "field access is currently supported only on imported module prefixes",
@@ -269,7 +302,9 @@ impl Resolver {
                 name,
                 args,
             } => {
-                if !METHODS.contains(&name.as_str()) && !self.is_module(receiver) {
+                if !self.imported_member(receiver, name, expr.span)?
+                    && !METHODS.contains(&name.as_str())
+                {
                     return Err(Diagnostic::new(
                         expr.span,
                         format!("method {name} is not implemented by the Rust backend yet"),

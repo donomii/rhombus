@@ -103,20 +103,11 @@ fn module_access_never_exposes_private_bindings_or_falls_back_to_methods() {
     for name in ["hidden", "length()"] {
         let entry = temp.0.join("main.rhm");
         fs::write(&entry, format!("import \"private.rhm\"\nprivate.{name}\n")).unwrap();
-        let binary = temp.0.join(format!(
-            "native-{}{}",
-            name.len(),
-            std::env::consts::EXE_SUFFIX
-        ));
-        build::build(&compile_file(&entry).unwrap(), &binary, true).unwrap();
-        let result = Command::new(binary).output().unwrap();
-        assert!(!result.status.success());
-        let error = String::from_utf8_lossy(&result.stderr);
+        let error = compile_file(&entry).unwrap_err();
         assert!(
-            error.contains("main.rhm:2:1: module does not export"),
+            error.contains("main.rhm:2:1: error: module does not export"),
             "{error}"
         );
-        assert!(!error.contains("panicked"));
     }
 }
 
@@ -133,6 +124,68 @@ fn excessive_dependency_depth_is_a_diagnostic() {
     let error = modules::load(&temp.0.join("m0.rhm")).err().unwrap();
     assert!(
         error.contains("module graph exceeds the current limit"),
+        "{error}"
+    );
+}
+
+#[test]
+fn linking_follows_reexported_aliases_and_reports_the_first_missing_component() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(
+        temp.0.join("state.rhm"),
+        "def shown = 42\ndef hidden = 1\nexport shown",
+    )
+    .unwrap();
+    fs::write(
+        temp.0.join("facade.rhm"),
+        "import \"state.rhm\" as data\nexport data",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    for (access, missing, prefix) in [
+        ("pkg.data.hidden", "hidden", "pkg.data"),
+        ("pkg.data.length()", "length", "pkg.data"),
+        ("pkg.private.shown", "private", "pkg"),
+        ("pkg.data.absent()", "absent", "pkg.data"),
+    ] {
+        fs::write(
+            &entry,
+            format!("import \"facade.rhm\" as pkg\nfun unused(): {access}\n"),
+        )
+        .unwrap();
+        let error = modules::load(&entry).err().unwrap();
+        assert!(
+            error.contains(&format!(
+                "module does not export {missing} (prefix {prefix})"
+            )),
+            "{error}"
+        );
+        assert!(error.contains("main.rhm:2:15: error:"), "{error}");
+    }
+    fs::write(
+        &entry,
+        "import \"facade.rhm\" as pkg\ncheck pkg.data.shown ~is 42",
+    )
+    .unwrap();
+    let graph = modules::load(&entry).unwrap();
+    assert_eq!(graph.units[0].exports["shown"], modules::Export::Value);
+    assert_eq!(graph.units[1].exports["data"], modules::Export::Module(0));
+}
+
+#[test]
+fn linking_checks_dependencies_even_when_the_importer_uses_no_members() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("state.rhm"), "def hidden = 42").unwrap();
+    fs::write(
+        temp.0.join("facade.rhm"),
+        "import \"state.rhm\"\nfun unused(): state.hidden",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(&entry, "import \"facade.rhm\"\nprintln(1)").unwrap();
+    let error = compile_file(&entry).unwrap_err();
+    assert!(
+        error.contains("facade.rhm:2:15: error: module does not export hidden"),
         "{error}"
     );
 }

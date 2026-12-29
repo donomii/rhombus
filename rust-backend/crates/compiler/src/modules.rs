@@ -1,7 +1,8 @@
 //! Load a closed graph of local Rhombus files at compile time.
 use rhombus_rust_frontend::{
     ast::{Program, StmtKind},
-    diagnostic::Diagnostic,
+    diagnostic::{Diagnostic, Span},
+    resolve::resolve_with_member_check,
 };
 use std::{
     collections::HashMap,
@@ -13,6 +14,15 @@ pub struct Unit {
     pub file: PathBuf,
     pub program: Program,
     pub imports: HashMap<String, usize>,
+    pub exports: HashMap<String, Export>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Export {
+    /// An ordinary binding; its runtime value is not statically inferred.
+    Value,
+    /// A directly exported import prefix, including further prefix re-exports.
+    Module(usize),
 }
 
 /// Units are in dependency order. Every canonical file occurs exactly once.
@@ -83,6 +93,30 @@ impl Loader {
                 }
             }
         }
+        // Dependencies have already been loaded and linked. Reuse the lexical
+        // resolver so local bindings can shadow import aliases correctly.
+        resolve_with_member_check(&program, &|path, span| {
+            check_member(&self.units, &imports, path, span)
+        })
+        .map_err(|e| e.render(&file.to_string_lossy(), &source))?;
+        let exports = program
+            .body
+            .iter()
+            .filter_map(|stmt| {
+                if let StmtKind::Export(names) = &stmt.kind {
+                    Some(names)
+                } else {
+                    None
+                }
+            })
+            .flatten()
+            .map(|(name, _)| {
+                let export = imports
+                    .get(name)
+                    .map_or(Export::Value, |id| Export::Module(*id));
+                (name.clone(), export)
+            })
+            .collect();
         self.active.pop();
         let id = self.units.len();
         self.done.insert(file.clone(), id);
@@ -90,7 +124,37 @@ impl Loader {
             file,
             program,
             imports,
+            exports,
         });
         Ok(id)
     }
+}
+
+/// Follow only statically known namespaces. Once a path reaches an ordinary
+/// exported binding, further operations belong to the existing dynamic runtime.
+fn check_member(
+    units: &[Unit],
+    imports: &HashMap<String, usize>,
+    path: &[&str],
+    span: Span,
+) -> Result<(), Diagnostic> {
+    let Some(mut id) = path.first().and_then(|root| imports.get(*root)).copied() else {
+        return Err(Diagnostic::new(span, "unknown imported module prefix"));
+    };
+    for (position, name) in path.iter().enumerate().skip(1) {
+        match units[id].exports.get(*name) {
+            Some(Export::Module(next)) => id = *next,
+            Some(Export::Value) => return Ok(()),
+            None => {
+                return Err(Diagnostic::new(
+                    span,
+                    format!(
+                        "module does not export {name} (prefix {})",
+                        path[..position].join(".")
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(())
 }

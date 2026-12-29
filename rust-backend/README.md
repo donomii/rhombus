@@ -29,8 +29,8 @@ empty compiler/runtime search path.
 Commands:
 
 * `rhombusc check FILE.rhm`: load local dependencies and check syntax and lexical
-  bindings throughout the graph. Exported-member existence is currently checked
-  at runtime.
+  bindings throughout the graph. Qualified members of known imported/re-exported
+  prefixes are checked against the graph's exports before code generation.
 * `rhombusc emit-rust FILE.rhm [-o NEW_FILE.rs]`: inspect generated Rust source.
 * `rhombusc emit-project FILE.rhm -o NEW_DIRECTORY`: export a self-contained
   Cargo project including runtime source, lockfile and dependency license notices.
@@ -284,10 +284,29 @@ and `export def`/`export fun` are not implemented. Cycles are rejected with an
 import-chain diagnostic; graphs are limited to 64 levels and 1,024 files.
 Default prefixes must be supported identifiers; otherwise use `as`. Namespace
 declarations and the full static namespace protocol are not implemented; prefixes
-are currently represented by internal runtime values. Missing/private exported
-members currently produce runtime diagnostics,
-while missing files, syntax errors, duplicate aliases/exports and unbound exports
-are diagnosed before native code generation.
+are currently represented by internal runtime values. Missing files, syntax
+errors, duplicate aliases/exports, unbound exports and missing/private members of
+known imported prefixes are diagnosed before native code generation.
+
+The graph loader records each module's exported bindings and directly re-exported
+import prefixes. A lexical resolver pass checks qualified accesses and calls
+against that metadata, following aliases and chains such as `facade.state.count`.
+Every loaded dependency is checked, including accesses in uncalled functions,
+unselected branches and default expressions. Diagnostics identify the source
+file, location, first missing component and its prefix. All compiler commands
+that load a file graph perform this check before emitting output or invoking
+Cargo. Runtime export guards are retained as well.
+
+Checking stops at an ordinary exported value, so methods such as
+`facade.state.items.length()` continue to work. Value types, method availability,
+callability, arity and initialization remain dynamic checks. The linker does not
+infer namespace values through definitions, parameters or returned values; only
+direct import-prefix re-exports are statically followed. It reuses the native
+frontend's existing lexical scopes, including default/parameter/block shadowing,
+without implementing Rhombus's separate binding spaces or complete namespace
+protocol. In particular, import-prefix/parameter name collisions in defaults can
+still differ from the public implementation's binding-space rules. See
+`examples/linking.rhm` for supported prefix chains, value methods and shadowing.
 
 ## Frontend
 

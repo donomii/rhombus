@@ -19,6 +19,7 @@ fn native_output_matches_the_public_reference() {
         "conditionals",
         "rest",
         "lists",
+        "linking",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
