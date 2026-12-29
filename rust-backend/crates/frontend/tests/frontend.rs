@@ -1,0 +1,141 @@
+use rhombus_rust_frontend::{
+    ast::*,
+    check,
+    lexer::{lex, Kind},
+};
+
+fn expression(source: &str) -> Expr {
+    let mut p = check(source).unwrap();
+    match p.body.remove(0).kind {
+        StmtKind::Expr(e) => e,
+        _ => panic!("expected expression"),
+    }
+}
+
+#[test]
+fn arithmetic_precedence_and_associativity() {
+    let e = expression("1 + 2 * 3 ** 4 ** 5");
+    let ExprKind::Binary { op, right, .. } = e.kind else {
+        panic!()
+    };
+    assert_eq!(op, "+");
+    let ExprKind::Binary { op, right, .. } = right.kind else {
+        panic!()
+    };
+    assert_eq!(op, "*");
+    let ExprKind::Binary { op, right, .. } = right.kind else {
+        panic!()
+    };
+    assert_eq!(op, "**");
+    assert!(matches!(right.kind, ExprKind::Binary { ref op, .. } if op == "**"));
+    let ExprKind::Binary { op, left, .. } = expression("10 - 3 - 2").kind else {
+        panic!()
+    };
+    assert_eq!(op, "-");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "-"));
+    let ExprKind::Binary { op, left, .. } = expression("-1 mod 7").kind else {
+        panic!()
+    };
+    assert_eq!(op, "mod");
+    assert!(matches!(left.kind, ExprKind::Unary { .. }));
+}
+
+#[test]
+fn functions_closures_mutation_and_if_layout() {
+    check("#lang rhombus\nfun fact(n):\n  if n == 0\n  | 1\n  | n * fact(n - 1)\ndef mutable count = 0\ndef make:\n  fun (x):\n    fun (y):\n      count := count + 1\n      x + y\ncheck fact(6) ~is 720\nprintln(make(1)(2))\n").unwrap();
+}
+
+#[test]
+fn mutual_recursion_and_forward_references_resolve() {
+    check("fun even(n): if n == 0 | #true | odd(n-1)\nfun odd(n): if n == 0 | #false | even(n-1)\neven(8)").unwrap();
+}
+
+#[test]
+fn lex_unicode_crlf_comments_and_delimiter_continuation() {
+    let tokens = lex(
+        "#lang rhombus\r\ndef 名前 = [\r\n  0xff, // hex\r\n  \"\\u0041\\U0001F600\",\r\n]\r\n",
+    )
+    .unwrap();
+    assert!(tokens.iter().any(|t| t.kind == Kind::Ident("名前".into())));
+    assert!(tokens.iter().any(|t| t.kind == Kind::String("A😀".into())));
+    assert!(!tokens.iter().any(|t| t.kind == Kind::Indent));
+    check("/* outer /* inner */ end */\ndef x = 1 /* note */ + 2\nx").unwrap();
+}
+
+#[test]
+fn source_locations_use_character_columns_and_byte_offsets() {
+    let tokens = lex("def café = \"é\"\n  missing").unwrap();
+    let t = tokens
+        .iter()
+        .find(|t| t.kind == Kind::Ident("missing".into()))
+        .unwrap();
+    assert_eq!((t.span.line, t.span.column), (2, 3));
+    assert_eq!(
+        &"def café = \"é\"\n  missing"[t.span.start..t.span.end],
+        "missing"
+    );
+    let error = check("def café = 1\nmissing").unwrap_err();
+    assert!(error
+        .render("test.rhm", "def café = 1\nmissing")
+        .contains("test.rhm:2:1: error: unbound identifier missing"));
+}
+
+#[test]
+fn rejects_non_associative_comparisons() {
+    for s in ["1 < 2 < 3", "1 == 2 != 3"] {
+        assert!(check(s).unwrap_err().message.contains("non-associative"));
+    }
+    check("(1 < 2) && (2 < 3)").unwrap();
+}
+
+#[test]
+fn rejects_invalid_scope_and_assignment() {
+    for (s, expected) in [
+        ("def x = 1\nx := 2", "immutable"),
+        ("def x = 1\ndef x = 2", "duplicate definition"),
+        ("fun f(x, x): x", "duplicate parameter"),
+        ("unknown(1)", "unbound identifier"),
+        (
+            "def x:\n  def hidden = 1\n  hidden\nhidden",
+            "unbound identifier",
+        ),
+    ] {
+        assert!(check(s).unwrap_err().message.contains(expected), "{s}");
+    }
+}
+
+#[test]
+fn rejects_incorrect_lexemes_and_unimplemented_forms() {
+    for s in [
+        "\"unterminated",
+        "\"\\uD800\"",
+        "0x",
+        "1__2",
+        "#falsehood",
+        "[1)",
+        "(1",
+        "/* never closed",
+        "def x =\n  1\n x",
+        "\t1",
+        "import rhombus/date",
+        "class Posn(x, y)",
+        "expr.macro 'x': '1'",
+        "#lang racket",
+        "1.unknown()",
+    ] {
+        assert!(check(s).is_err(), "unexpectedly accepted {s:?}");
+    }
+}
+
+#[test]
+fn empty_file_and_trailing_comments_are_valid() {
+    assert!(check("").unwrap().body.is_empty());
+    check("def x = 1\n// trailing comment with no newline").unwrap();
+    check("def x = 1; x + 2;").unwrap();
+}
+
+#[test]
+fn excessive_expression_nesting_is_a_diagnostic() {
+    let source = format!("{}1{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
