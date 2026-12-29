@@ -226,7 +226,7 @@ impl Parser {
                 span: start,
             },
             Kind::Op(op) if matches!(op.as_str(), "-" | "+" | "!") => {
-                let value = Box::new(self.expr(if op == "!" { 25 } else { 51 })?);
+                let value = Box::new(self.expr(if op == "!" { 35 } else { 51 })?);
                 Expr {
                     span: start.through(value.span),
                     kind: ExprKind::Unary { op, value },
@@ -437,8 +437,10 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "||" => (10, false, false),
         "&&" => (20, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),
-        "+" | "-" | "++" | "+&" => (40, false, false),
-        "*" | "/" | "div" | "mod" | "rem" => (50, false, false),
+        "++" | "+&" => (25, false, false),
+        "+" | "-" => (40, false, false),
+        "div" | "mod" | "rem" => (45, false, false),
+        "*" | "/" => (50, false, false),
         "**" => (60, true, false),
         _ => return None,
     })

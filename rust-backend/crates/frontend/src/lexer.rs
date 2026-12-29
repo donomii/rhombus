@@ -259,7 +259,17 @@ impl Lexer<'_> {
                     let value = self.string()?;
                     self.emit(Kind::String(value), span);
                 }
-                '0'..='9' => {
+                c if c.is_ascii_digit()
+                    || matches!(c, '+' | '-')
+                        && self.source[self.pos + 1..]
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_digit())
+                        && self.source[..self.pos]
+                            .chars()
+                            .next_back()
+                            .is_none_or(|c| c.is_whitespace() || "([{,;:".contains(c)) =>
+                {
                     self.number()?;
                     let value = self.source[span.start..self.pos].to_owned();
                     self.emit(Kind::Number(value), span);
@@ -325,6 +335,12 @@ impl Lexer<'_> {
                     for _ in op.chars() {
                         self.advance();
                     }
+                    if self.peek().is_some_and(|c| "+-*/!<>=&|".contains(c)) {
+                        return Err(Diagnostic::new(
+                            span,
+                            "unsupported adjacent operator sequence; use spaces or parentheses",
+                        ));
+                    }
                     self.emit(Kind::Op(op.to_owned()), span);
                 }
             }
@@ -344,6 +360,9 @@ impl Lexer<'_> {
 
     fn number(&mut self) -> Result<(), Diagnostic> {
         let start = self.span();
+        if matches!(self.peek(), Some('+' | '-')) {
+            self.advance();
+        }
         let radix = if self.starts("0x") {
             16
         } else if self.starts("0o") {
@@ -368,6 +387,28 @@ impl Lexer<'_> {
                 self.advance();
             }
             self.digits(10, start)?;
+        }
+        let literal = &self.source[start.start..self.pos];
+        if radix == 10
+            && !literal.contains(['.', 'e', 'E'])
+            && self.starts("/")
+            && self.source[self.pos + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+        {
+            self.advance();
+            let denominator = self.pos;
+            self.digits(10, start)?;
+            if self.source[denominator..self.pos]
+                .chars()
+                .all(|c| c == '0' || c == '_')
+            {
+                return Err(Diagnostic::new(
+                    start,
+                    "zero denominator in rational literal",
+                ));
+            }
         }
         if self.peek().is_some_and(ident_continue) {
             return Err(Diagnostic::new(start, "invalid numeric literal"));

@@ -37,7 +37,33 @@ fn arithmetic_precedence_and_associativity() {
         panic!()
     };
     assert_eq!(op, "mod");
-    assert!(matches!(left.kind, ExprKind::Unary { .. }));
+    assert!(matches!(left.kind, ExprKind::Number(ref n) if n == "-1"));
+}
+
+#[test]
+fn signed_and_rational_literals_preserve_shrubbery_boundaries() {
+    assert!(matches!(expression("-2").kind, ExprKind::Number(ref n) if n == "-2"));
+    assert!(matches!(expression("- 2").kind, ExprKind::Unary { .. }));
+    let ExprKind::Binary { left, .. } = expression("-2 ** 2").kind else {
+        panic!()
+    };
+    assert!(matches!(left.kind, ExprKind::Number(ref n) if n == "-2"));
+    let ExprKind::Unary { value, .. } = expression("- 2 ** 2").kind else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::Binary { .. }));
+    let ExprKind::Binary { right, .. } = expression("2 ** 1/2").kind else {
+        panic!()
+    };
+    assert!(matches!(right.kind, ExprKind::Number(ref n) if n == "1/2"));
+    let ExprKind::Binary { op, right, .. } = expression("8 div 2 * 2").kind else {
+        panic!()
+    };
+    assert_eq!(op, "div");
+    assert!(matches!(right.kind, ExprKind::Binary { ref op, .. } if op == "*"));
+    for s in ["5 -2", "2*-2", "1/0", "1/00"] {
+        assert!(check(s).is_err(), "{s}");
+    }
 }
 
 #[test]
