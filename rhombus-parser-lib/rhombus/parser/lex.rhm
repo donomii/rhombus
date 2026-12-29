@@ -198,7 +198,7 @@ lex_pattern.macro '..=':
   syntax_meta.error("misuse outside of a repetition pattern", self)
 
 lex_pattern.macro 'any':
-   lex_pattern_meta.pack(['#{char-range}', '#{#\u0000}', '#{#\U1FFFF}'])
+   lex_pattern_meta.pack(['#{char-range}', '#{#\u0000}', '#{#\U10FFFF}'])
 
 meta:
   fun pack_charset(cs):

@@ -3,6 +3,16 @@ import:
   parser/lex open
   rhombus/version_meta
 
+block:
+  def one:
+    lexer
+    | any: lexeme
+  for (codepoint in [0, 0xD7FF, 0xE000, 0x1FFFF, 0x20000, 0x30000, 0x10FFFF]):
+    let s = to_string(Char.from_int(codepoint))
+    let i = Port.Input.open_string(s)
+    check one(i) ~is s
+    check one(i) ~is Port.eof
+
 version_meta.when_racket_at_least "8.18.0.13":
   check:
     ~eval
