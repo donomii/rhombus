@@ -253,6 +253,15 @@ impl Resolver {
             }
             ExprKind::Function { params, body } => self.function(params, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
+            ExprKind::Cond { clauses, otherwise } => {
+                for (test, body) in clauses {
+                    self.expr(test)?;
+                    self.block(body, &[], false)?;
+                }
+                if let Some(body) = otherwise {
+                    self.block(body, &[], false)?;
+                }
+            }
             ExprKind::If { condition, yes, no } => {
                 self.expr(condition)?;
                 self.block(yes, &[], false)?;

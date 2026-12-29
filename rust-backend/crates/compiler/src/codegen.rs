@@ -181,6 +181,37 @@ impl Generator {
         writeln!(code, "{last}\n}}").unwrap();
         code
     }
+    fn cond(
+        &mut self,
+        clauses: &[(Expr, Block)],
+        otherwise: Option<&Block>,
+        site: &str,
+        tail: bool,
+    ) -> String {
+        let mut alternate = if let Some(body) = otherwise {
+            if tail {
+                self.tail_scoped(body)
+            } else {
+                self.scoped(body)
+            }
+        } else {
+            let result = if tail { "Step" } else { "Value" };
+            format!(
+                "{{ Err::<{result}, _>(Error::new(\"cond: no matching clause\").at({site}))? }}"
+            )
+        };
+        for (test, body) in clauses.iter().rev() {
+            let mut test_code = String::new();
+            let test = self.expr(test, &mut test_code);
+            let branch = if tail {
+                self.tail_scoped(body)
+            } else {
+                self.scoped(body)
+            };
+            alternate = format!("{{ {test_code} if {test}.truthy() {branch} else {alternate} }}");
+        }
+        alternate
+    }
     fn tail_expr(&mut self, expr: &Expr, out: &mut String) -> String {
         let site = self.site(expr.span);
         match &expr.kind {
@@ -205,6 +236,9 @@ impl Generator {
                 .unwrap();
                 let args = self.args(args, out);
                 format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: vec![{args}], site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, vec![{args}], {site})?) }}")
+            }
+            ExprKind::Cond { clauses, otherwise } => {
+                self.cond(clauses, otherwise.as_ref(), &site, true)
             }
             ExprKind::If { condition, yes, no } => {
                 let condition = self.expr(condition, out);
@@ -300,6 +334,9 @@ impl Generator {
                 format!("index({receiver}, {index}, {site})?")
             }
             ExprKind::Block(body) => self.scoped(body),
+            ExprKind::Cond { clauses, otherwise } => {
+                self.cond(clauses, otherwise.as_ref(), &site, false)
+            }
             ExprKind::If { condition, yes, no } => {
                 let condition = self.expr(condition, out);
                 let yes = self.scoped(yes);

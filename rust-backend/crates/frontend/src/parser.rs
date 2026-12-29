@@ -340,6 +340,10 @@ impl Parser {
                 }
             }
             Kind::Ident(ref name) if name == "if" => self.conditional(start)?,
+            Kind::Ident(ref name) if name == "cond" => self.cond(start)?,
+            Kind::Ident(ref name) if name == "when" || name == "unless" => {
+                self.guarded(start, name == "unless")?
+            }
             Kind::Ident(name) if !reserved(&name) => Expr {
                 kind: ExprKind::Name(name),
                 span: start,
@@ -476,18 +480,107 @@ impl Parser {
     }
     fn bar(&mut self) -> Result<(), Diagnostic> {
         self.newlines();
-        self.expect(Kind::Bar, "expected | in if expression")?;
+        self.expect(Kind::Bar, "expected | in conditional expression")?;
         Ok(())
     }
     fn branch(&mut self) -> Result<Block, Diagnostic> {
-        if self.at(&Kind::Colon) {
-            self.suite()
-        } else {
-            Ok(vec![Stmt {
-                kind: StmtKind::Expr(self.expr(0)?),
-                span: self.previous_span(),
-            }])
+        let first = self.statement()?;
+        let column = first.span.column;
+        let mut body = vec![first];
+        let mut next = self.pos;
+        while self.tokens[next].kind == Kind::Newline {
+            next += 1;
         }
+        if self.tokens[next].kind == Kind::Indent {
+            if self.tokens[next + 1].span.column != column {
+                return Err(Diagnostic::new(
+                    self.tokens[next + 1].span,
+                    "align alternative body statements with the first statement",
+                ));
+            }
+            self.pos = next + 1;
+            body.extend(self.statements(true)?);
+            self.expect(Kind::Dedent, "expected end of alternative body")?;
+        }
+        Ok(body)
+    }
+    fn guarded(&mut self, start: Span, unless: bool) -> Result<Expr, Diagnostic> {
+        let condition = Box::new(self.expr(0)?);
+        self.bar()?;
+        let body = self.branch()?;
+        let span = start.through(self.previous_span());
+        let skipped = vec![Stmt {
+            kind: StmtKind::Expr(Expr {
+                kind: ExprKind::Void,
+                span: start,
+            }),
+            span: start,
+        }];
+        let (yes, no) = if unless {
+            (skipped, body)
+        } else {
+            (body, skipped)
+        };
+        Ok(Expr {
+            kind: ExprKind::If { condition, yes, no },
+            span,
+        })
+    }
+    /// Look ahead without consuming the following statement's newline.
+    fn cond_bar(&mut self, first: Span) -> bool {
+        let mut next = self.pos;
+        while self.tokens[next].kind == Kind::Newline {
+            next += 1;
+        }
+        let token = &self.tokens[next];
+        if token.kind == Kind::Bar
+            && (token.span.line == first.line || token.span.column == first.column)
+        {
+            self.pos = next;
+            true
+        } else {
+            false
+        }
+    }
+    fn cond(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        self.newlines();
+        let first = self.token().span;
+        self.expect(Kind::Bar, "expected at least one | clause after cond")?;
+        let mut clauses = vec![];
+        let mut otherwise = None;
+        loop {
+            if self.at(&Kind::Keyword("else".into())) {
+                self.bump();
+                otherwise = Some(if self.at(&Kind::Colon) {
+                    self.suite()?
+                } else {
+                    let expr = self.expr(0)?;
+                    let span = expr.span;
+                    vec![Stmt {
+                        kind: StmtKind::Expr(expr),
+                        span,
+                    }]
+                });
+            } else {
+                if clauses.len() >= 64 {
+                    return Err(self.error("cond exceeds the current limit (64 test clauses)"));
+                }
+                let test = self.expr(0)?;
+                let body = self.suite()?;
+                clauses.push((test, body));
+            }
+            if !self.cond_bar(first) {
+                break;
+            }
+            if otherwise.is_some() {
+                return Err(self.error("~else must be the last cond clause"));
+            }
+            self.bump();
+        }
+        Ok(Expr {
+            kind: ExprKind::Cond { clauses, otherwise },
+            span: start.through(self.previous_span()),
+        })
     }
     fn conditional(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let condition = Box::new(self.expr(0)?);

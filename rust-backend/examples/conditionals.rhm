@@ -1,0 +1,62 @@
+#lang rhombus
+
+def mutable tested = []
+fun test(n, answer):
+  tested := tested.add(n)
+  answer
+
+def result = cond
+| test(1, #false): error("unselected clause")
+| test(2, 0):
+    def local = 7
+    local + 1
+| test(3, #true): error("late test")
+| ~else: error("unselected else")
+check result ~is 8
+check tested ~is [1, 2]
+check (cond | #false: 1 | ~else 2) ~is 2
+check (cond | ~else: 3) ~is 3
+check (cond | #void: 4 | ~else: 5) ~is 4
+
+check (when test(4, #true) | 42) ~is 42
+check (unless test(5, #false) | 17) ~is 17
+check tested ~is [1, 2, 4, 5]
+check (when #false | error("skipped when")) ~is #void
+check (unless 0 | error("skipped unless")) ~is #void
+
+// Bar bodies can contain definitions followed by aligned statements.
+def mutable effects = 0
+when #true
+| def local = 5
+  effects := effects + local
+unless #false
+| effects := effects + 1
+check effects ~is 6
+
+def choice = if #true
+| def local = 40
+  local + 2
+| error("skipped if")
+check choice ~is 42
+
+// Conditional branch results remain in tail position.
+fun sum(n, acc = 0):
+  cond
+  | n == 0: acc
+  | ~else:
+      def next = acc + n
+      sum(n - 1, next)
+check sum(20000) ~is 200010000
+fun when_loop(n):
+  when n > 0
+  | when_loop(n - 1)
+fun unless_loop(n):
+  unless n == 0
+  | unless_loop(n - 1)
+check when_loop(20000) ~is #void
+check unless_loop(20000) ~is #void
+
+// Tests and branch bodies retain separate lexical scopes.
+def outer = #true
+check (cond | outer: block: #false | ~else: #true) ~is #false
+println("native conditional checks passed")

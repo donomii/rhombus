@@ -58,7 +58,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
-* `if`, short-circuit `&&`/`||`, blocks, `print`, `println`, `to_string`, `List`,
+* `if`, `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
+  `println`, `to_string`, `List`,
   `error`, and `check actual ~is expected`. Module expression results are printed
   in expression mode, with void results suppressed.
 * Local file imports with default prefixes or `as`, plain-name exports, qualified
@@ -76,6 +77,42 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Conditional forms
+
+```rhombus
+fun classify(n):
+  cond
+  | n < 0: "negative"
+  | n == 0: "zero"
+  | ~else: "positive"
+check classify(0) ~is "zero"
+
+when #true
+| def message = "ready"
+  println(message)
+```
+
+`cond` tests clauses in order and evaluates only the first body whose test is
+not `#false`. A final `~else: body` or `~else expression` supplies a default.
+Without a matching clause or default, execution reports a source-located language
+error. `when` evaluates its body when the test is not `#false`; `unless` evaluates
+its body only when the test is `#false`. Both return the selected body's result,
+or `#void` when skipped. Each `when`/`unless` test is evaluated once. `cond`
+skips all tests after its first match, and each form skips unselected bodies.
+
+Clause bodies have local lexical scopes, and their final expressions inherit
+tail position. This includes calls through `cond`, `when` and `unless` in native
+functions. `if`, `when` and `unless` bar bodies accept a first inline statement
+followed by aligned indented statements, including definitions. `cond` test
+clauses use `test: body`, with inline bodies or indented blocks after the colon.
+
+The bounded reader supports inline alternatives or vertically aligned bars, with
+up to 64 test clauses plus an optional final `~else` per `cond`. General nested
+Shrubbery layout and repetition/binding uses of these forms remain unsupported;
+use explicit `block:` expressions or parentheses to group nested alternatives.
+See `examples/conditionals.rhm` for ordering, truthiness, scope, effect-skipping
+and 20,000-call tail-recursion checks.
 
 ## Optional positional arguments
 
@@ -121,7 +158,7 @@ the already-evaluated callee, arguments and source location. The Rust runtime
 executes transfers in a loop. Self calls, mutual recursion, closures, module
 functions and calls through function parameters use the same path. Evaluation
 order and arity/error diagnostics are preserved. The final expression of a body,
-selected `if` branch, nested block, or evaluated right operand of `&&`/`||`
+selected conditional branch, nested block, or evaluated right operand of `&&`/`||`
 inherits tail position. Conditions, arguments, definition values and expressions
 with work remaining after a call use ordinary calls.
 
@@ -197,7 +234,8 @@ numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#voi
 lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; assignment; named/anonymous positional functions with trailing
 `= expression` defaults; inline and
-indented blocks; inline and vertically aligned `if` alternatives; and single
+indented blocks; inline and vertically aligned `if`/`cond` alternatives;
+`when`/`unless` bodies; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
@@ -260,6 +298,8 @@ The specification sources are the public files in this repository, especially
 [`reference/form.scrbl`](../rhombus/rhombus/scribblings/reference/form.scrbl),
 [`reference/block.scrbl`](../rhombus/rhombus/scribblings/reference/block.scrbl),
 [`reference/boolean.scrbl`](../rhombus/rhombus/scribblings/reference/boolean.scrbl),
+[`guide/conditional.scrbl`](../rhombus/rhombus/scribblings/guide/conditional.scrbl),
+[`reference/cond.scrbl`](../rhombus/rhombus/scribblings/reference/cond.scrbl),
 and the [public Rhombus reference](https://docs.racket-lang.org/rhombus-reference/).
 The new Rust code is original code under the repository's MIT OR Apache-2.0
 license. Private or unpublished third-party works are not technical inputs.

@@ -250,3 +250,64 @@ fn invalid_optional_parameter_order_duplicates_and_scope_are_diagnostics() {
         );
     }
 }
+
+#[test]
+fn conditionals_accept_ordered_clauses_guards_and_aligned_body_statements() {
+    let program = check("cond\n| #false: 1\n| ~else 2\ndef next = 3\nnext").unwrap();
+    assert_eq!(
+        program.body.len(),
+        3,
+        "cond must preserve the following newline"
+    );
+    let StmtKind::Expr(Expr {
+        kind: ExprKind::Cond { clauses, otherwise },
+        ..
+    }) = &program.body[0].kind
+    else {
+        panic!()
+    };
+    assert_eq!(clauses.len(), 1);
+    assert!(otherwise.is_some());
+    check("when #true\n| def local = 1\n  local + 1\nunless #false | 3").unwrap();
+    check("if #true\n| def local = 1\n  local\n| 0").unwrap();
+    check("check (cond | #true: 1 | ~else: 2) ~is 1").unwrap();
+    let tokens = lex("~else ~elsewhere ~is").unwrap();
+    assert!(matches!(&tokens[0].kind, Kind::Keyword(s) if s == "else"));
+    assert!(matches!(&tokens[1].kind, Kind::Keyword(s) if s == "elsewhere"));
+    assert_eq!(tokens[2].kind, Kind::Op("~is".into()));
+}
+
+#[test]
+fn malformed_conditional_clauses_and_branch_scope_are_diagnostics() {
+    for (source, expected) in [
+        ("cond", "expected at least one"),
+        ("cond | #true 1", "expected :"),
+        ("cond | ~else: 1 | #true: 2", "~else must be the last"),
+        ("cond | ~else: 1 | ~else: 2", "~else must be the last"),
+        ("cond | ~elsewhere: 1", "expected an expression"),
+        ("when #true", "expected |"),
+        ("unless #false |", "expected an expression"),
+        ("when #true |: 1", "expected an expression"),
+        ("if #true |: 1 | 2", "expected an expression"),
+        (
+            "when #true\n| def hidden = 1\n  hidden\nhidden",
+            "unbound identifier hidden",
+        ),
+        (
+            "cond\n| #true:\n    def hidden = 1\n    hidden\n| ~else: hidden",
+            "unbound identifier hidden",
+        ),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains(expected),
+            "{source}: {}",
+            error.message
+        );
+    }
+    let source = format!("cond\n{}", "| #false: 0\n".repeat(65));
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("64 test clauses"));
+}
