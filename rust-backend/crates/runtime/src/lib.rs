@@ -75,7 +75,8 @@ pub struct Module {
 }
 
 pub struct Function {
-    pub arity: usize,
+    /// Maximum positional arity; None means unbounded for a rest function.
+    pub arity: Option<usize>,
     pub required: usize,
     pub captured: EnvId,
     pub code: Code,
@@ -102,7 +103,16 @@ impl Value {
         code: Code,
     ) -> Self {
         Self::Function(Rc::new(Function {
-            arity,
+            arity: Some(arity),
+            required,
+            captured,
+            code,
+        }))
+    }
+    /// A rest function has a minimum arity but no positional upper bound.
+    pub fn function_with_rest(required: usize, captured: EnvId, code: Code) -> Self {
+        Self::Function(Rc::new(Function {
+            arity: None,
             required,
             captured,
             code,
@@ -327,7 +337,7 @@ impl<'a> Runtime<'a> {
         loop {
             let step = match function {
                 Value::Function(f) => {
-                    arity_range(&args, f.required, f.arity).map_err(|e| e.at(site))?;
+                    check_arity(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
                 }
                 Value::Builtin(name) => return self.builtin(name, args).map_err(|e| e.at(site)),
@@ -455,19 +465,29 @@ fn arity(args: &[Value], expected: usize) -> Result<()> {
     arity_range(args, expected, expected)
 }
 fn arity_range(args: &[Value], minimum: usize, maximum: usize) -> Result<()> {
-    if (minimum..=maximum).contains(&args.len()) {
+    check_arity(args, minimum, Some(maximum))
+}
+fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result<()> {
+    if args.len() >= minimum && maximum.is_none_or(|max| args.len() <= max) {
         Ok(())
     } else {
-        let expected = if minimum == maximum {
-            minimum.to_string()
-        } else {
-            format!("{minimum} to {maximum}")
+        let expected = match maximum {
+            Some(maximum) if minimum == maximum => minimum.to_string(),
+            Some(maximum) => format!("{minimum} to {maximum}"),
+            None => format!("at least {minimum}"),
         };
         Err(Error::new(format!(
             "expected {expected} arguments; got {}",
             args.len()
         )))
     }
+}
+
+/// Append one positional splice, reporting failure at its & source location.
+pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Result<()> {
+    let values = value.as_list().map_err(|e| e.at(site))?;
+    args.extend(values.iter().cloned());
+    Ok(())
 }
 
 pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {

@@ -231,3 +231,50 @@ fn cond_supports_the_documented_test_clause_limit_and_a_final_else() {
     );
     assert!(result.stdout.is_empty());
 }
+
+#[test]
+fn rest_and_splicing_work_with_defaults_modules_closures_and_native_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rest.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native rest-argument checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn invalid_splices_and_rest_arity_fail_before_function_bodies_or_defaults() {
+    for (source, expected, output) in [
+        ("fun f(x, y = error(\"default evaluated\"), & rest): x\nf(& [])", "case.rhm:2:1: expected at least 1 arguments; got 0", ""),
+        ("fun f(& rest): error(\"body evaluated\")\nprint(\"before\")\nf(print(\"arg\"), & 0)", "case.rhm:3:17: expected a list", "beforearg"),
+        ("[1].get(& #false)", "case.rhm:1:9: expected a list", ""),
+        ("fun loop(n):\n  if n == 0\n  | List(& #void)\n  | loop(n - 1)\nprint(\"before\")\nloop(10000)", "case.rhm:3:10: expected a list", "before"),
+        ("fun f(x): x\nf(& [1, 2])", "expected 1 arguments; got 2", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        for skipped in ["default evaluated", "body evaluated", "panicked"] {
+            assert!(!error.contains(skipped), "{source}: {error}");
+        }
+    }
+}

@@ -212,3 +212,31 @@ fn optional_function_arity_checks_the_full_range_before_entering_code() {
         }
     }
 }
+
+#[test]
+fn rest_arity_has_only_a_lower_bound_and_splices_validate_before_appending() {
+    fn collect(_: &mut Runtime<'_>, _: EnvId, args: Vec<Value>) -> Result<Step> {
+        Ok(Step::Return(Value::list(args)))
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let function = Value::function_with_rest(2, env, collect);
+    for count in [0, 1, 2, 3, 1024] {
+        let result = rt.call(function.clone(), vec![n("1"); count], SITE);
+        if count < 2 {
+            assert_eq!(
+                result.err().unwrap().to_string(),
+                format!("unit.rhm:3:7: expected at least 2 arguments; got {count}")
+            );
+        } else {
+            assert!(matches!(result.unwrap(), Value::List(xs) if xs.len() == count));
+        }
+    }
+    let mut args = vec![n("1")];
+    splice_arguments(&mut args, Value::list(vec![n("2"), n("3")]), SITE).unwrap();
+    splice_arguments(&mut args, Value::list(vec![]), SITE).unwrap();
+    let error = splice_arguments(&mut args, Value::Bool(false), SITE).unwrap_err();
+    assert_eq!(error.to_string(), "unit.rhm:3:7: expected a list");
+    assert_eq!(Value::list(args).to_string(), "[1, 2, 3]");
+}

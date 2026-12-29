@@ -311,3 +311,57 @@ fn malformed_conditional_clauses_and_branch_scope_are_diagnostics() {
         .message
         .contains("64 test clauses"));
 }
+
+#[test]
+fn rest_parameters_and_call_splices_have_explicit_ast_and_scope() {
+    let program = check("fun f(x, y = x, & rest): rest\nf(1, & [2, 3])").unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let ExprKind::Function { params, rest, .. } = &value.kind else {
+        panic!()
+    };
+    assert_eq!(params.len(), 2);
+    assert_eq!(rest.as_ref().unwrap().0, "rest");
+    let StmtKind::Expr(Expr {
+        kind: ExprKind::Call { args, .. },
+        ..
+    }) = &program.body[1].kind
+    else {
+        panic!()
+    };
+    assert_eq!(
+        args.iter().map(|a| a.splice).collect::<Vec<_>>(),
+        [false, true]
+    );
+    assert_eq!((args[1].span.line, args[1].span.column), (2, 6));
+    check("def f = fun (& xs,): xs\nf(& [],)").unwrap();
+    check("def xs = 9\nfun f(x = fun (): xs, & xs): x()").unwrap();
+    check("fun f(& xs): xs.length()\nf(& [1, 2])").unwrap();
+}
+
+#[test]
+fn malformed_rest_syntax_and_out_of_scope_splices_are_rejected() {
+    for (source, expected) in [
+        ("fun f(& xs, y): y", "rest parameter must be last"),
+        ("fun f(& xs, & ys): xs", "rest parameter must be last"),
+        ("fun f(& xs = []): xs", "rest parameter must be last"),
+        ("fun f(x, & x): x", "duplicate parameter x"),
+        (
+            "fun f(& xs):\n  def xs = []\n  xs",
+            "duplicate definition xs",
+        ),
+        ("fun f(x = xs, & xs): x", "unbound identifier xs"),
+        ("fun f(& xs): xs\nxs", "unbound identifier xs"),
+        ("println(& missing)", "unbound identifier missing"),
+        ("List(& [], 1)", "single final & list argument"),
+        ("List(& [], & [])", "single final & list argument"),
+        ("fun f(&): 1", "expected an identifier"),
+        ("println(&)", "expected an expression"),
+        ("& []", "expected an expression"),
+        ("[& []]", "expected an expression"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}

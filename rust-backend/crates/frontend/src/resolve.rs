@@ -139,13 +139,26 @@ impl Resolver {
         self.depth -= 1;
         Ok(())
     }
-    fn function(&mut self, params: &[Parameter], body: &Block) -> Result<(), Diagnostic> {
+    fn function(
+        &mut self,
+        params: &[Parameter],
+        rest: &Option<(String, Span)>,
+        body: &Block,
+    ) -> Result<(), Diagnostic> {
         let mut seen = HashSet::new();
         for param in params {
             if !seen.insert(&param.name) {
                 return Err(Diagnostic::new(
                     param.span,
                     format!("duplicate parameter {}", param.name),
+                ));
+            }
+        }
+        if let Some((name, span)) = rest {
+            if !seen.insert(name) {
+                return Err(Diagnostic::new(
+                    *span,
+                    format!("duplicate parameter {name}"),
                 ));
             }
         }
@@ -165,10 +178,13 @@ impl Resolver {
             );
         }
         self.scopes.pop();
-        let bindings = params
+        let mut bindings = params
             .iter()
             .map(|p| (p.name.clone(), p.span))
             .collect::<Vec<_>>();
+        if let Some(rest) = rest {
+            bindings.push(rest.clone());
+        }
         self.block(body, &bindings, false)
     }
     fn lookup(&self, name: &str, span: Span) -> Result<bool, Diagnostic> {
@@ -228,7 +244,7 @@ impl Resolver {
             ExprKind::Call { function, args } => {
                 self.expr(function)?;
                 for a in args {
-                    self.expr(a)?;
+                    self.expr(&a.value)?;
                 }
             }
             ExprKind::Method {
@@ -244,14 +260,14 @@ impl Resolver {
                 }
                 self.expr(receiver)?;
                 for a in args {
-                    self.expr(a)?;
+                    self.expr(&a.value)?;
                 }
             }
             ExprKind::Index { receiver, index } => {
                 self.expr(receiver)?;
                 self.expr(index)?;
             }
-            ExprKind::Function { params, body } => self.function(params, body)?,
+            ExprKind::Function { params, rest, body } => self.function(params, rest, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
             ExprKind::Cond { clauses, otherwise } => {
                 for (test, body) in clauses {

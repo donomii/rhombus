@@ -217,10 +217,8 @@ impl Generator {
         match &expr.kind {
             ExprKind::Call { function, args } => {
                 let function = self.expr(function, out);
-                let args = self.args(args, out);
-                format!(
-                    "Step::TailCall {{ function: {function}, args: vec![{args}], site: {site} }}"
-                )
+                let args = self.call_args(args, out);
+                format!("Step::TailCall {{ function: {function}, args: {args}, site: {site} }}")
             }
             ExprKind::Method {
                 receiver,
@@ -234,8 +232,8 @@ impl Generator {
                     "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
                 )
                 .unwrap();
-                let args = self.args(args, out);
-                format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: vec![{args}], site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, vec![{args}], {site})?) }}")
+                let args = self.call_args(args, out);
+                format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
             }
             ExprKind::Cond { clauses, otherwise } => {
                 self.cond(clauses, otherwise.as_ref(), &site, true)
@@ -310,8 +308,8 @@ impl Generator {
             }
             ExprKind::Call { function, args } => {
                 let function = self.expr(function, out);
-                let args = self.args(args, out);
-                format!("rt.call({function}, vec![{args}], {site})?")
+                let args = self.call_args(args, out);
+                format!("rt.call({function}, {args}, {site})?")
             }
             ExprKind::Method {
                 receiver,
@@ -325,8 +323,8 @@ impl Generator {
                     "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
                 )
                 .unwrap();
-                let args = self.args(args, out);
-                format!("if let Some(function) = {member} {{ rt.call(function, vec![{args}], {site})? }} else {{ rt.method({receiver}, {name:?}, vec![{args}], {site})? }}")
+                let args = self.call_args(args, out);
+                format!("if let Some(function) = {member} {{ rt.call(function, {args}, {site})? }} else {{ rt.method({receiver}, {name:?}, {args}, {site})? }}")
             }
             ExprKind::Index { receiver, index } => {
                 let receiver = self.expr(receiver, out);
@@ -343,7 +341,7 @@ impl Generator {
                 let no = self.scoped(no);
                 format!("if {condition}.truthy() {yes} else {no}")
             }
-            ExprKind::Function { params, body } => {
+            ExprKind::Function { params, rest, body } => {
                 let function = format!("function_{}", self.temp());
                 let required = params.iter().filter(|p| p.default.is_none()).count();
                 let optional = required != params.len();
@@ -371,21 +369,60 @@ impl Generator {
                         writeln!(code, "rt.bind(env, {name:?}, {value});").unwrap();
                     }
                 }
+                if let Some((name, _)) = rest {
+                    if optional {
+                        code.push_str("let env = rt.scope(Some(env));\n");
+                    }
+                    writeln!(code, "rt.bind(env, {name:?}, Value::list(args.get({}..).unwrap_or_default().to_vec()));", params.len()).unwrap();
+                }
                 if optional {
                     code.push_str("let env = rt.scope(Some(env));\n");
                 }
                 let last = self.tail_block(body, &mut code);
                 writeln!(code, "Ok({last})\n}}").unwrap();
                 self.functions.push(code);
-                format!(
-                    "Value::function_with_defaults({required}, {}, env, {function})",
-                    params.len()
-                )
+                if rest.is_some() {
+                    format!("Value::function_with_rest({required}, env, {function})")
+                } else {
+                    format!(
+                        "Value::function_with_defaults({required}, {}, env, {function})",
+                        params.len()
+                    )
+                }
             }
         };
         let variable = self.temp();
         writeln!(out, "let {variable} = {value};").unwrap();
         variable
+    }
+    fn call_args(&mut self, args: &[Argument], out: &mut String) -> String {
+        // The callee is already evaluated. Preserve textual argument order,
+        // validating the final splice before entering the function body.
+        let values = self.temp();
+        if args.iter().any(|a| a.splice) {
+            writeln!(out, "let mut {values} = Vec::new();").unwrap();
+            for arg in args {
+                let value = self.expr(&arg.value, out);
+                if arg.splice {
+                    writeln!(
+                        out,
+                        "splice_arguments(&mut {values}, {value}, {})?;",
+                        self.site(arg.span)
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(out, "{values}.push({value});").unwrap();
+                }
+            }
+        } else {
+            let args = args
+                .iter()
+                .map(|arg| self.expr(&arg.value, out))
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(out, "let {values} = vec![{args}];").unwrap();
+        }
+        values
     }
     fn args(&mut self, args: &[Expr], out: &mut String) -> String {
         args.iter()

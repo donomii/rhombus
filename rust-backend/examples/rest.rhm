@@ -1,0 +1,51 @@
+#lang rhombus
+import "rest/support.rhm" as support
+
+fun collect(& xs): xs
+check collect() ~is []
+check collect(1, #false, #void, [2]) ~is [1, #false, #void, [2]]
+check collect(1, & [2, 3, 4]) ~is [1, 2, 3, 4]
+check collect(& []) ~is []
+check List(1, & [2, 3]) ~is [1, 2, 3]
+check [10, 20].get(& [1]) ~is 20
+check [1, 2].map(& [fun (x): x + 1]) ~is [2, 3]
+
+check support.pair(1) ~is [1, 2, []]
+check support.pair(& [1, 9, 10, 11]) ~is [1, 9, [10, 11]]
+fun apply(f, & xs): f(& xs)
+check apply(support.collect, & [1, 2, 3]) ~is [1, 2, 3]
+check apply(fun (& xs): xs.reverse(), 1, 2) ~is [2, 1]
+
+// Defaults run before binding the rest parameter, including captured closures.
+def extra = 9
+fun scope(get = fun (): extra, & extra): [get(), extra]
+check scope() ~is [9, []]
+check scope(fun (): 8, 1, 2) ~is [8, [1, 2]]
+fun capture(& xs): fun (): xs
+def saved = capture(1, 2)
+check capture(3)() ~is [3]
+check saved() ~is [1, 2]
+
+// Callee and arguments run once in textual order.
+def mutable events = []
+fun mark(value):
+  events := events.add(value)
+  value
+fun choose():
+  events := events.add("callee")
+  collect
+check choose()(mark(1), & mark([2, 3])) ~is [1, 2, 3]
+check events ~is ["callee", 1, [2, 3]]
+
+// Forwarding preserves tail position through closures and module members.
+fun walk(n, & xs):
+  if n == 0
+  | support.collect(& xs)
+  | walk(n - 1, & xs)
+check walk(20000, 1, 2, 3) ~is [1, 2, 3]
+fun bounce(n, value = 42, & xs):
+  if n == 0
+  | [value, xs]
+  | bounce(n - 1, & [])
+check bounce(10000) ~is [42, []]
+println("native rest-argument checks passed")
