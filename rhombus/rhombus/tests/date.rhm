@@ -116,6 +116,12 @@ check:
   dt.week_day ~is 4
   dt.year_day ~is 141
   DateTime.now() > dt ~is #true
+  dt < (dt with (day = 23)) ~is #true
+  dt > (dt with (day = 21)) ~is #true
+  dt < (dt with (day = 23, hour = 0)) ~is #true
+  dt > (dt with (day = 21, hour = 23)) ~is #true
+  dt >= (dt with (day = 23)) ~is #false
+  dt <= (dt with (day = 21)) ~is #false
   DateTime.now() >= DateTime.from_seconds(now) ~is #true
   DateTime.from_seconds(now).to_seconds() ~is now
   DateTime.from_seconds(now, ~local: #false).to_seconds(~local: #false) ~is now

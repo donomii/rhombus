@@ -259,7 +259,7 @@ class DateTime(~year: year :: Int,
               | second - other.second
             | minute - other.minute
           | hour - other.hour
-        | hour - other.hour
+        | day - other.day
       | month - other.month
     | year - other.year
 
