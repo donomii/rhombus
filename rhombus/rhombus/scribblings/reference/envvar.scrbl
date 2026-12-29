@@ -24,10 +24,10 @@
 @doc(
   fun envvar.getenv(
     name :: StringEnvVarName
-  ) :: StringNoNull
+  ) :: maybe(StringNoNull)
   fun envvar.putenv(
     name :: StringEnvVarName,
-    value :: StringNoNull
+    value :: maybe(StringNoNull)
   ) :: Boolean
 ){
 
@@ -39,10 +39,14 @@
  locale’s default encoding, using @rhombus(Char"?") as the replacement
  character for encoding errors.
 
- The @rhombus(gettenv) and @rhombus(putenv) functions use
+ The @rhombus(getenv) and @rhombus(putenv) functions use
  @rhombus(EnvVars.current) to get the current environment variables, and
  then use @rhombus(EnvVars.get) or @rhombus(EnvVars.set) to get or set
  the byte-string encoding of @rhombus(name).
+
+ The @rhombus(getenv) function returns @rhombus(#false) when the variable
+ is not set. Passing @rhombus(#false) to @rhombus(putenv) removes the
+ variable.
 
  The @rhombus(putenv) function returns @rhombus(#true) for success and
  @rhombus(#false) for failure, where failure is only possible when

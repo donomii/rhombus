@@ -18,7 +18,7 @@ annot.macro 'StringEnvVarName':
 annot.macro 'BytesEnvVarName':
   'satisfying(rkt.#{bytes-environment-variable-name?}) && assuming(Bytes)'
 
-fun getenv(name :: StringEnvVarName) :~ String:
+fun getenv(name :: StringEnvVarName) :~ maybe(String):
   let s = rkt.getenv(name)
   s && to_string(s)
 

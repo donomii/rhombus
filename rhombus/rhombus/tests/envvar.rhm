@@ -46,3 +46,17 @@ check:
 
 check:
   EnvVars.from_handle(EnvVars.current().handle) === EnvVars.current() ~is #true
+
+parameterize { EnvVars.current: EnvVars({ #"PRESENT": #"value" }) }:
+  check:
+    getenv("PRESENT")?.length() ~is 5
+    getenv("ABSENT")?.length() ~is #false
+    getenv("PRESENT")!!.length() ~is 5
+
+check:
+  ~eval
+  import rhombus/envvar open
+  use_static
+  parameterize { EnvVars.current: EnvVars({ #"PRESENT": #"value" }) }:
+    getenv("PRESENT").length()
+  ~throws values("no such field or method", "based on static information")
