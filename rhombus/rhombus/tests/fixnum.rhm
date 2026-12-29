@@ -121,3 +121,9 @@ check:
   fixnum.from_flonum(-3.0) ~is -3
   fixnum.to_flonum(3) ~is 3.0
   fixnum.to_flonum(-3) ~is -3.0
+
+check:
+  fixnum.from_flonum("oops") ~throws "from_flonum:"
+  fixnum.from_flonum(#inf) ~throws "from_flonum:"
+  fixnum.to_flonum("oops") ~throws "to_flonum:"
+  fixnum.to_flonum(3.0) ~throws "to_flonum:"
