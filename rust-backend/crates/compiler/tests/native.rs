@@ -1269,3 +1269,34 @@ fn native_string_sequence_errors_keep_arity_pattern_sites_and_nonlistable_rules(
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_numeric_reducers_preserve_exactness_order_guards_and_tail_transfers() {
+    let (_temp, binary) = native(include_str!("../../../examples/numeric-reducers.rhm"));
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native numeric reducer checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_reducers_report_bad_results_after_prior_effects_even_after_zero() {
+    for reducer in ["math.sum", "math.product"] {
+        let source =
+            format!("for {reducer} (n in [0, 1, 2]):\n  print(n)\n  if n == 1 | \"bad\" | n");
+        let (_temp, binary) = native(&source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"01");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains("case.rhm:3:3: expected a number"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -69,7 +69,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
   `contains`, `is_empty`, `to_list`, `to_sequence` and `step_by`, plus
   list/call range splices and range-based `substring`/`sublist`; lazy parenthesized `for` loops over lists, strings and ranges,
-  parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
+  parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers, `math.sum`/`math.product` numeric reducers,
   single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
   `break_when`, `final_when` clauses.
 * Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
@@ -263,7 +263,7 @@ optional trailing comma. Immutable lists, strings, finite ascending integer rang
 string/range `to_sequence()` values and range `step_by(step)` values are accepted
 as sequences. Arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, guards interleaved with body statements, `keep_let`, `~into`,
-multiple-valued elements and reducers other than `List`, `any`, `all`, and the
+multiple-valued elements and reducers other than `List`, `any`, `all`, `math.sum`, `math.product`, and the
 single-value `fold`/`values` subset described below remain unsupported.
 Ordinary nested loops are available, but the full extensible `for` clause and
 reducer protocols remain gaps.
@@ -318,6 +318,32 @@ body expression. Guards after ordinary statements, body-level `each`, `keep_let`
 and custom clause expansion remain unsupported. Nested `for` parsing consumes
 additional units of the shared reader nesting budget so excessive nesting is
 rejected with a diagnostic instead of exhausting the native reader stack.
+
+## Numeric loop reducers
+
+```rhombus
+check (for math.sum (n in 1..=100): n) ~is 5050
+check (for math.product (n in 1..=5): n) ~is 120
+```
+
+`for math.sum` and `for math.product` accumulate body results in iteration order,
+starting with exact `0` and `1`, respectively. Empty or entirely filtered loops
+return those identities. Both accept all supported sequence types, parallel
+bindings, patterns and prefix guards. Multiplication does not short-circuit at
+zero: later bodies still execute and nonnumeric results still fail, with the
+body result's source location. Accumulation uses native arbitrary-precision
+integer/rational arithmetic or inexact numbers as appropriate. Exact zero is
+an additive identity (preserving inexact negative zero) and a multiplicative
+absorber, including when the other operand is infinite or NaN.
+
+These are fixed reducer forms, following the public
+[Rhombus number reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+The `math` namespace is not a first-class runtime value: standalone `math.sum(...)`
+and `math.product(...)` calls, namespace aliases, and custom reducer bindings
+remain unsupported. Existing environment arena limits still apply.
+`examples/numeric-reducers.rhm` covers empty, exact, inexact and ordered reductions,
+guards, Unicode string and stepped range sequences, nested loops, effects and
+10,000 native tail transfers; it also runs in the optional public-reference test.
 
 ## Boolean and single-value fold reducers
 
@@ -946,7 +972,7 @@ list/range splices in calls; inline and indented blocks; inline and vertically a
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/string/range `for` loops and `for List`
 comprehensions; prefix loop guard clauses; `any`/`all` and single-value
-`fold`/`values` reducers; and single
+`fold`/`values` and `math.sum`/`math.product` reducers; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 

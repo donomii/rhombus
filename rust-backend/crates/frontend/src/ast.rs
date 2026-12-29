@@ -124,6 +124,8 @@ pub enum ForReducer {
     List,
     Any,
     All,
+    Sum,
+    Product,
     Fold {
         // Keep expression variants small enough for the bounded reader stack.
         pattern: Box<Pattern>,
