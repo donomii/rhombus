@@ -189,6 +189,22 @@ check:
   ZonedDateTime.from_seconds(now) ~is ZonedDateTime.from_seconds(now)
   deserialize(serialize(zdt)) ~is zdt
 
+def epoch_east = ZonedDateTime(~year: 1970, ~hour: 9,
+                               ~time_zone_offset: 9*60*60)
+def epoch_west = ZonedDateTime(~year: 1969, ~month: 12, ~day: 31, ~hour: 19,
+                               ~time_zone_offset: -5*60*60)
+
+check:
+  ZonedDateTime(~year: 1970).to_seconds() ~is 0
+  epoch_east.to_seconds() ~is 0
+  epoch_west.to_seconds() ~is 0
+  ZonedDateTime.from_handle(epoch_east.handle).to_seconds() ~is 0
+  ZonedDateTime(~year: 1970, ~hour: 5, ~minute: 30,
+                ~nanosecond: 500_000_000,
+                ~time_zone_offset: 19800).to_seconds() ~is 0.5
+  epoch_east <= epoch_west ~is #true
+  epoch_west <= epoch_east ~is #true
+
 check:
   is_leap_year(2000) ~is #true
   is_leap_year(2001) ~is #false

@@ -174,7 +174,7 @@ class ZonedDateTime(~year: year :: Int,
                            ~month: month,
                            ~year: year,
                            ~local: #false)
-      let s = s + time_zone_offset
+      let s = s - time_zone_offset
       let s: if nanosecond .= 0
              | s
              | s + nanosecond / 1e9
