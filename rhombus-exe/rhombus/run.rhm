@@ -63,7 +63,7 @@ def args :~ Map:
         ~alias "--lib"
         ~help (@str{Loads the collection-based module <mod_path>, where `!` can
                     be used in <mod_path> as a submodule separator.})
-        when state[S.evals] == []
+        when is_no_lib_state(state)
         | state[S.no_lib] := #true
         state[S.evals] := (state[S.evals] :~ List) ++ [mod_path]
         state[S.action] := #true
