@@ -241,7 +241,7 @@ impl Generator {
         match &expr.kind {
             ExprKind::Call { function, args } => {
                 let function = self.expr(function, out);
-                let args = self.call_args(args, out);
+                let args = self.elements(args, out);
                 format!("Step::TailCall {{ function: {function}, args: {args}, site: {site} }}")
             }
             ExprKind::Method {
@@ -256,7 +256,7 @@ impl Generator {
                     "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
                 )
                 .unwrap();
-                let args = self.call_args(args, out);
+                let args = self.elements(args, out);
                 format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
             }
             ExprKind::Cond { clauses, otherwise } => {
@@ -308,8 +308,8 @@ impl Generator {
             ExprKind::Void => "Value::Void".into(),
             ExprKind::Name(s) => format!("rt.get(env, {s:?}, {site})?"),
             ExprKind::List(xs) => {
-                let xs = self.args(xs, out);
-                format!("Value::list(vec![{xs}])")
+                let values = self.elements(xs, out);
+                format!("Value::list({values})")
             }
             ExprKind::Unary { op, value } => {
                 let value = self.expr(value, out);
@@ -332,7 +332,7 @@ impl Generator {
             }
             ExprKind::Call { function, args } => {
                 let function = self.expr(function, out);
-                let args = self.call_args(args, out);
+                let args = self.elements(args, out);
                 format!("rt.call({function}, {args}, {site})?")
             }
             ExprKind::Method {
@@ -347,7 +347,7 @@ impl Generator {
                     "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
                 )
                 .unwrap();
-                let args = self.call_args(args, out);
+                let args = self.elements(args, out);
                 format!("if let Some(function) = {member} {{ rt.call(function, {args}, {site})? }} else {{ rt.method({receiver}, {name:?}, {args}, {site})? }}")
             }
             ExprKind::Index { receiver, index } => {
@@ -419,9 +419,9 @@ impl Generator {
         writeln!(out, "let {variable} = {value};").unwrap();
         variable
     }
-    fn call_args(&mut self, args: &[Argument], out: &mut String) -> String {
-        // The callee is already evaluated. Preserve textual argument order,
-        // validating the final splice before entering the function body.
+    fn elements(&mut self, args: &[Argument], out: &mut String) -> String {
+        // Calls evaluate the callee first. Calls and list constructions then
+        // evaluate each element once and validate splices before later elements.
         let values = self.temp();
         if args.iter().any(|a| a.splice) {
             writeln!(out, "let mut {values} = Vec::new();").unwrap();
@@ -447,11 +447,5 @@ impl Generator {
             writeln!(out, "let {values} = vec![{args}];").unwrap();
         }
         values
-    }
-    fn args(&mut self, args: &[Expr], out: &mut String) -> String {
-        args.iter()
-            .map(|e| self.expr(e, out))
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }

@@ -359,7 +359,6 @@ fn malformed_rest_syntax_and_out_of_scope_splices_are_rejected() {
         ("fun f(&): 1", "expected an identifier"),
         ("println(&)", "expected an expression"),
         ("& []", "expected an expression"),
-        ("[& []]", "expected an expression"),
     ] {
         let error = check(source).unwrap_err();
         assert!(error.message.contains(expected), "{source}: {error:?}");
@@ -509,4 +508,56 @@ fn module_member_link_checks_follow_sequential_shadowing() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["lib.items"]);
+}
+
+#[test]
+fn list_splices_preserve_element_structure_and_source_spans() {
+    let ExprKind::List(elements) = expression("[1, & [2, 3], 4, & [],]").kind else {
+        panic!("expected a list construction")
+    };
+    assert_eq!(
+        elements.iter().map(|e| e.splice).collect::<Vec<_>>(),
+        [false, true, false, true]
+    );
+    assert_eq!(elements[1].span.column, 5);
+    assert_eq!(elements[1].value.span.column, 7);
+    assert_eq!(elements[3].span.column, 18);
+    check(include_str!("../../../examples/list-splices.rhm")).unwrap();
+    check("def xs = [1]\n[\n  & xs,\n  2,\n  & [],\n]").unwrap();
+}
+
+#[test]
+fn malformed_list_splices_and_unbound_operands_are_diagnostics() {
+    for (source, expected) in [
+        ("[& missing]", "unbound identifier missing"),
+        ("[&]", "expected an expression"),
+        ("[1, &, 2]", "expected an expression"),
+        ("[& & []]", "expected an expression"),
+        ("[& [] & []]", "expected comma or ]"),
+        ("[& [] 1]", "expected comma or ]"),
+        ("[1, ...]", "unsupported character"),
+        ("[& [], ...]", "unsupported character"),
+        ("& []", "expected an expression"),
+        ("List(& [], 1)", "single final & list argument"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn imported_member_checks_visit_every_list_splice_operand() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"data.rhm\" as data\n[& data.items, data.other, & data.more]").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["data.items", "data.other", "data.more"]
+    );
 }

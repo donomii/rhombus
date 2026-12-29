@@ -568,7 +568,7 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
     }
 }
 
-/// Append one positional splice, reporting failure at its & source location.
+/// Append one call/list splice, reporting failure at its & source location.
 pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Result<()> {
     let values = value.as_list().map_err(|e| e.at(site))?;
     args.extend(values.iter().cloned());

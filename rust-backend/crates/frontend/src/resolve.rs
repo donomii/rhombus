@@ -324,7 +324,7 @@ impl Resolver<'_> {
             }
             ExprKind::List(xs) => {
                 for x in xs {
-                    self.expr(x)?;
+                    self.expr(&x.value)?;
                 }
             }
             ExprKind::Unary { value, .. } => self.expr(value)?,

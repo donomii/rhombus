@@ -54,7 +54,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Strings with Unicode scalar indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
   `utf8_length` methods.
-* Immutable lists, indexing and
+* Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
+  indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions, sequential `let`/`let mutable` bindings, closures,
@@ -195,6 +196,37 @@ and the two-index `sublist` overload; `List.method(...)` namespace forms, range
 values/overloads, mutable collections and the remaining list API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
+## List construction splices
+
+```rhombus
+def xs = [2, 3]
+check [1, & xs, 4, & [5, 6]] ~is [1, 2, 3, 4, 5, 6]
+check [& [], & xs, & []] ~is xs
+fun prepend(x, & tail): [x, & tail]
+check prepend(1, 2, 3) ~is [1, 2, 3]
+```
+
+Bracket list constructions accept `& list_expression` at any element position,
+including multiple splices and an optional trailing comma. Ordinary elements
+contribute one value; each splice contributes its list's elements in order.
+Expressions are evaluated once, from left to right. A splice is checked before
+later elements are evaluated, so an invalid operand stops subsequent effects and
+reports a language error at its `&` source location. The result is a new immutable
+list; source lists and their aliases remain unchanged. Nested lists remain
+single elements unless explicitly spliced, and closures retain their captures.
+
+These constructions work in defaults, local bindings and function bodies, with
+imported values and with the existing final call-splice forwarding path. Native
+code shares the ordered value-assembly path with calls. See
+`examples/list-splices.rhm` for source-order effects, empty and nested splices,
+closures, exports and 10,000 native tail transfers.
+
+This increment implements bracket constructions with immutable list operands.
+Other public `Listable` types, repetition splices (`...`), named `List[...]`
+syntax, and binding-pattern splices remain unsupported. Lists still use copied
+Rust vectors rather than persistent tree lists. Function calls continue to accept
+only one final splice; bracket constructions have no such position/count limit.
+
 ## Conditional forms
 
 ```rhombus
@@ -294,8 +326,9 @@ This initial subset accepts **only a single final call splice**, optionally
 followed by a trailing comma. Multiple splices and non-final splices are rejected
 explicitly, leaving their more general evaluation rules for a later increment.
 Splice operands currently support immutable lists; other public `Listable` types
-are not yet implemented. List-construction splices, repetition rest parameters,
-keyword rest arguments and binding patterns remain unsupported.
+are not yet implemented. Repetition rest parameters, keyword rest arguments and
+binding patterns remain unsupported. Bracket list-construction splices are
+supported separately, as described above.
 
 ## Tail calls
 
@@ -404,7 +437,8 @@ No third-party dependencies are used in this frontend.
 
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
-lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
+lists with `&` construction splices; indexing and selected method calls;
+arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; assignment; named/anonymous
 positional functions with trailing
 `= expression` defaults and final `& identifier` rest parameters; final
@@ -416,8 +450,9 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, annotations, binding patterns, repetitions, the full module system,
-classes/interfaces, keyword arguments, repetition rest patterns, general call/list
-splicing, block-form defaults, exceptions, or the standard library. Multiline blocks inside delimiters are also not implemented. A successful
+classes/interfaces, keyword arguments, repetition rest patterns, general call
+splicing, repetition list splicing, block-form defaults, exceptions, or the standard
+library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
 
 ## Architecture and next increments

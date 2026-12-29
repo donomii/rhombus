@@ -1,0 +1,45 @@
+#lang rhombus
+import "list-splices/data.rhm" as data
+check [& []] ~is []
+check [& [], & [],] ~is []
+def xs = [2, 3]
+check [1, & xs, 4] ~is [1, 2, 3, 4]
+check [& xs, & xs] ~is [2, 3, 2, 3]
+check [& [], 1, & xs, & [], 4, & [5],] ~is [1, 2, 3, 4, 5]
+check [0, & [& xs], [1, & xs]] ~is [0, 2, 3, [1, 2, 3]]
+check [& data.items, & data.pair(9)] ~is [7, 8, 9, 10]
+check xs ~is [2, 3]
+check data.items ~is [7, 8]
+
+// Effects are evaluated once in textual order, including empty splices.
+def mutable trace = []
+fun note(value):
+  trace := trace ++ [value]
+  value
+check [note(1), & note([2, 3]), note(4), & note([]), & note([5]), note(6)] ~is [1, 2, 3, 4, 5, 6]
+check trace ~is [1, [2, 3], 4, [], [5], 6]
+
+// Spliced values preserve their type, identity and lexical captures.
+let value = 20
+let functions = [fun (): value, & [fun (): value + 1]]
+let value = 100
+check functions[0]() ~is 20
+check functions[1]() ~is 21
+check [#false, & ["文😀", #void], xs] ~is [#false, "文😀", #void, [2, 3]]
+let sequence = [1]
+let sequence = [& sequence, 2]
+check sequence ~is [1, 2]
+fun prepend(x, & tail): [x, & tail]
+check prepend(1, 2, 3) ~is [1, 2, 3]
+fun defaulted(x = [& xs, 4]): x
+check defaulted() ~is [2, 3, 4]
+check defaulted([]) ~is []
+check [1, & xs].length() ~is 3
+
+// List construction inside call forwarding preserves native tail transfers.
+fun forward(n, & items):
+  if n == 0
+  | [& items]
+  | forward(n - 1, & [& items])
+check forward(10000, 1, 2, 3) ~is [1, 2, 3]
+println("native list-splicing checks passed")

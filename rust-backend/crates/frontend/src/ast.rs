@@ -52,6 +52,7 @@ pub struct Parameter {
     pub default: Option<Expr>,
 }
 
+/// An ordered value or list splice in a call or list construction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
     pub value: Expr,
@@ -76,7 +77,7 @@ pub enum ExprKind {
     Bool(bool),
     Void,
     Name(String),
-    List(Vec<Expr>),
+    List(Vec<Argument>),
     Unary {
         op: String,
         value: Box<Expr>,
