@@ -240,3 +240,172 @@ fn rest_arity_has_only_a_lower_bound_and_splices_validate_before_appending() {
     assert_eq!(error.to_string(), "unit.rhm:3:7: expected a list");
     assert_eq!(Value::list(args).to_string(), "[1, 2, 3]");
 }
+
+#[test]
+fn immutable_list_edits_and_splits_preserve_originals_and_boundaries() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for len in 0..=6 {
+        let original = Value::list((0..len).map(|i| n(&i.to_string())).collect());
+        let snapshot = original.to_string();
+        for cut in 0..=len {
+            let count = n(&cut.to_string());
+            let left = rt
+                .method(original.clone(), "take", vec![count.clone()], SITE)
+                .unwrap();
+            let right = rt
+                .method(original.clone(), "drop", vec![count.clone()], SITE)
+                .unwrap();
+            let rebuilt = rt
+                .method(left, "append", vec![Value::list(vec![]), right], SITE)
+                .unwrap();
+            assert!(rebuilt.equals(&original), "split at {cut} of {len}");
+            let tail = rt
+                .method(original.clone(), "take_last", vec![count.clone()], SITE)
+                .unwrap();
+            let head = rt
+                .method(original.clone(), "drop_last", vec![count.clone()], SITE)
+                .unwrap();
+            assert!(rt
+                .method(head, "append", vec![tail], SITE)
+                .unwrap()
+                .equals(&original));
+            let inserted = rt
+                .method(
+                    original.clone(),
+                    "insert",
+                    vec![count.clone(), Value::string("new")],
+                    SITE,
+                )
+                .unwrap();
+            assert!(rt
+                .method(inserted, "delete", vec![count], SITE)
+                .unwrap()
+                .equals(&original));
+        }
+        assert_eq!(original.to_string(), snapshot);
+    }
+}
+
+#[test]
+fn signed_slice_bounds_use_exact_arbitrary_integers_without_wrapping() {
+    use rhombus_rust_runtime::number::Number;
+    for (bound, expected) in [("-3", 0), ("-1", 2), ("0", 0), ("3", 3)] {
+        assert_eq!(
+            Number::parse(bound).unwrap().relative_index(3).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        Number::parse("-1")
+            .unwrap()
+            .relative_index(usize::MAX)
+            .unwrap(),
+        usize::MAX - 1
+    );
+    for bound in [
+        "-4",
+        "4",
+        "-999999999999999999999999999999999999",
+        "999999999999999999999999999999999999",
+        "1.0",
+        "1/2",
+        "1e999",
+    ] {
+        assert!(
+            Number::parse(bound).unwrap().relative_index(3).is_err(),
+            "{bound}"
+        );
+    }
+}
+
+#[test]
+fn invalid_list_arguments_report_language_errors_at_the_method_site() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let original = Value::list(vec![n("1"), n("2")]);
+    for (method, args) in [
+        ("insert", vec![n("3"), n("9")]),
+        ("delete", vec![n("2")]),
+        ("append", vec![Value::list(vec![]), n("1")]),
+        ("take", vec![n("3")]),
+        ("take_last", vec![n("3")]),
+        ("drop", vec![n("3")]),
+        ("drop_last", vec![n("3")]),
+        ("sublist", vec![n("2"), n("1")]),
+        ("sublist", vec![n("0"), n("3")]),
+        ("sublist", vec![n("-1"), n("1")]),
+        ("slice", vec![n("-3")]),
+        ("slice", vec![n("0"), n("-3")]),
+        ("slice", vec![n("2"), n("1")]),
+        ("slice", vec![n("0"), n("3")]),
+        ("slice", vec![n("1.0")]),
+        ("slice", vec![]),
+        ("slice", vec![n("0"), n("1"), n("2")]),
+        ("sublist", vec![n("0")]),
+    ] {
+        let error = rt
+            .method(original.clone(), method, args, SITE)
+            .err()
+            .expect(method);
+        assert!(
+            error.to_string().starts_with("unit.rhm:3:7:"),
+            "{method}: {error}"
+        );
+        assert_eq!(original.to_string(), "[1, 2]");
+    }
+    for method in [
+        "insert",
+        "delete",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+    ] {
+        for bad in [
+            n("-1"),
+            n("1/2"),
+            n("1.0"),
+            n("999999999999999999999999999999999999"),
+            Value::Bool(false),
+        ] {
+            // -1 is valid only for the signed slice overload.
+            if method == "slice" && bad.equals(&n("-1")) {
+                continue;
+            }
+            let args = if matches!(method, "insert" | "sublist") {
+                vec![bad, n("1")]
+            } else {
+                vec![bad]
+            };
+            assert!(
+                rt.method(original.clone(), method, args, SITE).is_err(),
+                "{method}"
+            );
+        }
+    }
+    for method in [
+        "insert",
+        "delete",
+        "append",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+    ] {
+        let args = match method {
+            "insert" | "sublist" => vec![n("0"), n("0")],
+            "append" => vec![],
+            _ => vec![n("0")],
+        };
+        assert!(
+            rt.method(Value::string("text"), method, args, SITE)
+                .is_err(),
+            "{method}"
+        );
+    }
+}

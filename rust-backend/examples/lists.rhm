@@ -1,0 +1,65 @@
+#lang rhombus
+// Functional edits keep every alias of the original list unchanged.
+def original = [1, 2, 3]
+def alias = original
+check original.insert(0, 0) ~is [0, 1, 2, 3]
+check original.insert(1, 9) ~is [1, 9, 2, 3]
+check original.insert(3, 4) ~is [1, 2, 3, 4]
+check [].insert(0, "first") ~is ["first"]
+check original.delete(0) ~is [2, 3]
+check original.delete(1) ~is [1, 3]
+check original.delete(2) ~is [1, 2]
+check [1].delete(0) ~is []
+check original.append() ~is original
+check original.append([], [4, 5], [], [6]) ~is [1, 2, 3, 4, 5, 6]
+check [].append([], [1], []) ~is [1]
+check original.append(& [[4], [5, 6]]) ~is [1, 2, 3, 4, 5, 6]
+check original ~is [1, 2, 3]
+check alias ~is [1, 2, 3]
+
+check original.take(0) ~is []
+check original.take(2) ~is [1, 2]
+check original.take(3) ~is original
+check original.take_last(0) ~is []
+check original.take_last(2) ~is [2, 3]
+check original.take_last(3) ~is original
+check original.drop(0) ~is original
+check original.drop(2) ~is [3]
+check original.drop(3) ~is []
+check original.drop_last(0) ~is original
+check original.drop_last(2) ~is [1]
+check original.drop_last(3) ~is []
+check [].take(0).drop(0).take_last(0).drop_last(0) ~is []
+
+// End bounds are exclusive; signed slice bounds count from the end.
+check original.sublist(0, 3) ~is original
+check original.sublist(1, 2) ~is [2]
+check original.sublist(3, 3) ~is []
+check original.slice(1) ~is [2, 3]
+check original.slice(-2) ~is [2, 3]
+check original.slice(-3, 3) ~is original
+check original.slice(0, -1) ~is [1, 2]
+check original.slice(-2, -1) ~is [2]
+check original.slice(3) ~is []
+check original.slice(-1, -1) ~is []
+check [].slice(0).sublist(0, 0) ~is []
+check [[1], [2]].slice(0, 1).get(0) ~is [1]
+check original.sublist(& [1, 3]).map(fun (x): x * 10) ~is [20, 30]
+
+// Receiver and arguments evaluate once, left to right.
+def mutable events = []
+fun source():
+  events := events.add("receiver")
+  original
+fun bound(n):
+  events := events.add(n)
+  n
+check source().slice(bound(0), bound(-1)) ~is [1, 2]
+check events ~is ["receiver", 0, -1]
+
+fun rotate(n, xs):
+  if n == 0
+  | xs
+  | rotate(n - 1, xs.drop(1).append(xs.take(1)))
+check rotate(3000, original) ~is original
+println("native list-operation checks passed")
