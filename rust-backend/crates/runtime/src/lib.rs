@@ -591,6 +591,18 @@ pub fn destructure_list(
     .at(site))
 }
 
+/// The initial sequence subset is immutable lists. Cloning retains shared
+/// storage so iteration neither copies the whole list nor borrows the runtime.
+pub fn iteration_list(value: Value, site: Site) -> Result<Rc<Vec<Value>>> {
+    match value {
+        Value::List(values) => Ok(values),
+        _ => Err(Error::new(
+            "for expected a list sequence; other sequence types are not implemented",
+        )
+        .at(site)),
+    }
+}
+
 /// Probe a shape without creating bindings or turning a mismatch into an error.
 pub fn try_destructure_list(value: &Value, required: usize, rest: bool) -> Option<Vec<Value>> {
     let Value::List(values) = value else {

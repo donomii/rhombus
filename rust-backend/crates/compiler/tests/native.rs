@@ -690,3 +690,98 @@ fn native_match_supports_the_full_documented_clause_limit() {
     );
     assert_eq!(result.stdout, b"native match limit passed\n");
 }
+
+#[test]
+fn native_for_lists_preserve_parallel_order_scopes_patterns_captures_and_results() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/for.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native for checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_for_errors_stop_later_effects_and_preserve_sequence_pattern_and_body_sites() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nfor (x in 1, y in error(\"later\")): print(\"body\")",
+            "case.rhm:2:11: for expected a list sequence",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor (x in [], y in 1): print(\"body\")",
+            "case.rhm:2:20: for expected a list sequence",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor (x in 1 / 0): x",
+            "case.rhm:2:11: division by zero",
+            "before",
+        ),
+        (
+            "print(\"before\")\nfor ([x] in [[1], []]): print(x)",
+            "case.rhm:2:6: binding pattern expected exactly 1 list element, got 0",
+            "before1",
+        ),
+        (
+            "print(\"before\")\nfor (7 in [7, 8]): print(7)",
+            "case.rhm:2:6: literal binding pattern did not match",
+            "before7",
+        ),
+        (
+            "print(\"before\")\nfor (n in [1, 0, 2]): print(1 / n)",
+            "case.rhm:2:29: division by zero",
+            "before1",
+        ),
+        (
+            "print(\"before\")\nfor List (x in [1]):\n  def x = x + 1\n  x",
+            "case.rhm:3:11: x used before initialization",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+        assert!(!error.contains("later"), "{error}");
+    }
+}
+
+#[test]
+fn native_for_supports_the_documented_parallel_binding_limit() {
+    let bindings = (0..64)
+        .map(|n| format!("x{n} in [{n}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!(
+        "check (for List ({bindings}): x0 + x63) ~is [63]\nprintln(\"parallel limit passed\")"
+    );
+    let (_temp, binary) = native(&source);
+    let result = Command::new(binary).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"parallel limit passed\n");
+}

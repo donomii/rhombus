@@ -262,3 +262,19 @@ fn match_clause_bindings_shadow_prefixes_and_dead_clauses_still_link() {
     let error = modules::load(&entry).err().unwrap();
     assert!(error.contains("does not export private"), "{error}");
 }
+
+#[test]
+fn for_sequences_keep_outer_imports_and_empty_loop_bodies_still_link() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("data.rhm"), "def items = []\nexport items").unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(&entry, "import \"data.rhm\" as data\nfor List (data in [data.items], x in data.items): data.length() + x").unwrap();
+    modules::load(&entry).unwrap();
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nfor (x in []): data.private",
+    )
+    .unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(error.contains("does not export private"), "{error}");
+}

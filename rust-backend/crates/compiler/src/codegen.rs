@@ -341,6 +341,78 @@ impl Generator {
         }
         alternate
     }
+    fn iteration(
+        &mut self,
+        bindings: &[IterationBinding],
+        body: &Block,
+        reducer: ForReducer,
+    ) -> String {
+        let mut code = "{\n".to_owned();
+        let mut sequences = vec![];
+        for binding in bindings {
+            let value = self.expr(&binding.sequence, &mut code);
+            let sequence = self.temp();
+            writeln!(
+                code,
+                "let {sequence} = iteration_list({value}, {})?;",
+                self.site(binding.sequence.span)
+            )
+            .unwrap();
+            sequences.push(sequence);
+        }
+        let count = self.temp();
+        let length = sequences
+            .iter()
+            .map(|s| format!("{s}.len()"))
+            .collect::<Vec<_>>()
+            .join(".min(");
+        // At least one binding is guaranteed by the checked frontend.
+        writeln!(
+            code,
+            "let {count} = {length}{};",
+            ")".repeat(sequences.len() - 1)
+        )
+        .unwrap();
+        let results = self.temp();
+        if reducer == ForReducer::List {
+            writeln!(code, "let mut {results} = Vec::new();").unwrap();
+        }
+        let index = self.temp();
+        writeln!(
+            code,
+            "for {index} in 0..{count} {{\nlet env = rt.scope(Some(env));"
+        )
+        .unwrap();
+        let mut names = vec![];
+        for (binding, sequence) in bindings.iter().zip(&sequences) {
+            self.match_pattern(
+                &binding.pattern,
+                format!("{sequence}[{index}].clone()"),
+                &mut code,
+                &mut names,
+            );
+        }
+        for (name, mutable, value) in names {
+            writeln!(
+                code,
+                "rt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {value});"
+            )
+            .unwrap();
+        }
+        let value = self.scoped(body);
+        if reducer == ForReducer::List {
+            writeln!(code, "let value = {value};\n{results}.push(value);").unwrap();
+        } else {
+            writeln!(code, "let _ = {value};").unwrap();
+        }
+        code.push_str("}\n");
+        if reducer == ForReducer::List {
+            writeln!(code, "Value::list({results})\n}}").unwrap();
+        } else {
+            code.push_str("Value::Void\n}");
+        }
+        code
+    }
     fn matching(
         &mut self,
         target: &str,
@@ -527,6 +599,11 @@ impl Generator {
                 format!("index({receiver}, {index}, {site})?")
             }
             ExprKind::Block(body) => self.scoped(body),
+            ExprKind::For {
+                bindings,
+                body,
+                reducer,
+            } => self.iteration(bindings, body, *reducer),
             ExprKind::Match {
                 target,
                 clauses,

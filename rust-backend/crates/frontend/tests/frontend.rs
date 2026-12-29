@@ -853,3 +853,91 @@ fn match_accepts_64_pattern_clauses_and_an_optional_final_else() {
     let error = check(&format!("match 63\n{clauses}| 64: 64")).unwrap_err();
     assert!(error.message.contains("64 pattern clauses"), "{error:?}");
 }
+
+#[test]
+fn parallel_for_bindings_have_source_located_patterns_and_distinct_body_scope() {
+    let expr = expression(
+        "for List ([mutable x, & rest] in [[1,2]], _ in [#void]):\n  let x = x + 1\n  [x, rest]",
+    );
+    assert_eq!((expr.span.line, expr.span.column), (1, 1));
+    let ExprKind::For {
+        bindings,
+        body,
+        reducer,
+    } = expr.kind
+    else {
+        panic!("expected for")
+    };
+    assert_eq!(reducer, ForReducer::List);
+    assert_eq!(bindings.len(), 2);
+    assert_eq!(bindings[0].pattern.bindings()[0].0, "x");
+    assert!(bindings[0].pattern.bindings()[0].1);
+    assert_eq!(bindings[0].pattern.span.column, 11);
+    assert_eq!(body.len(), 2);
+    check("def x = [3]\nfor List (x in [1], y in x):\n  def x = 9\n  x + y").unwrap();
+    check("for (x in [1]): def y = x").unwrap();
+    check("for List (mutable x in [1]): x := 9").unwrap();
+}
+
+#[test]
+fn malformed_for_forms_parallel_scope_and_leaks_are_diagnostics() {
+    for (source, expected) in [
+        ("for: 1", "parenthesized for bindings"),
+        ("for Map (x in [1]): x", "only for (...) and for List (...)"),
+        ("for (): 1", "expected an identifier"),
+        ("for (x = [1]): x", "expected in"),
+        ("for (x in [1]) x", "expected :"),
+        ("for (x in [1], x in [2]): x", "duplicate for binding x"),
+        ("for ([x, x] in [[1,2]]): x", "duplicate for binding x"),
+        ("for (x in [1], y in [x]): y", "unbound identifier x"),
+        (
+            "for (x in [1]): x := 2",
+            "cannot assign to immutable binding x",
+        ),
+        ("for List (x in []): missing", "unbound identifier missing"),
+        ("for (x in [1]): x\nx", "unbound identifier x"),
+        (
+            "for List (x in [1]): def y = x",
+            "must end in an expression",
+        ),
+        (
+            "for List (x in [1]): let y = x",
+            "must end in an expression",
+        ),
+        (
+            "for List (x in [1]): x ~into List",
+            "expected a new statement",
+        ),
+        (
+            "for (x in [1]):\n  export x",
+            "export is allowed only in a module body",
+        ),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn imported_member_checks_visit_parallel_sequences_before_scoped_for_bodies() {
+    use std::cell::RefCell;
+    let program = check("import \"data.rhm\" as data\nfor List (data in [data.items], x in data.other): data.length() + x").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.items", "data.other"]);
+}
+
+#[test]
+fn for_accepts_64_parallel_bindings_and_rejects_larger_headers() {
+    let bindings = (0..64)
+        .map(|n| format!("x{n} in [{n}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    check(&format!("for List ({bindings}): x0 + x63")).unwrap();
+    let error = check(&format!("for List ({bindings}, extra in []): extra")).unwrap_err();
+    assert!(error.message.contains("64 parallel bindings"), "{error:?}");
+}

@@ -1,0 +1,80 @@
+#lang rhombus
+import "for/transform.rhm" as transform
+
+def xs = [1, 2, 3]
+def effects = for (x in xs): x * 2
+check effects ~is #void
+check (for List (x in []): error("empty body")) ~is []
+check (for List (x in xs): x * 2) ~is [2, 4, 6]
+check transform.doubles(xs) ~is [2, 4, 6]
+// Parallel sequences use the outer scope, evaluate once, and stop at the shortest.
+def x = [10, 20]
+check (for List (x in xs, y in x): [x, y]) ~is [[1, 10], [2, 20]]
+check (for List (x in [], y in [1]): error("unreachable")) ~is []
+check (for List (x in [1], 7 in [7, 8]): x) ~is [1]
+def mutable log = ""
+fun source(label, items):
+  log := log +& label
+  items
+def ordered = for List (x in source("a", [1, 2]), y in source("b", [3])):
+  log := log +& "c"
+  [x, y]
+check ordered ~is [[1, 3]]
+check log ~is "abc"
+log := ""
+check (for List (x in source("a", []), y in source("b", [3])): x + y) ~is []
+check log ~is "ab"
+// Iteration retains the original immutable list even if an outer variable changes.
+def mutable original = [1, 2, 3]
+def snapshot = for List (item in original):
+  original := []
+  item
+check snapshot ~is [1, 2, 3]
+check original ~is []
+// Body definitions and lets can shadow iteration bindings.
+def shadowed = for List (x in xs):
+  def x = 9
+  x
+check shadowed ~is [9, 9, 9]
+def sequential = for List (x in xs):
+  let x = x + 1
+  x
+check sequential ~is [2, 3, 4]
+check x ~is [10, 20]
+// Nested loops explicitly form Cartesian products; parallel loops do not.
+def nested = for List (a in [1, 2]):
+  for List (b in [3, 4]): [a, b]
+check nested ~is [[[1, 3], [1, 4]], [[2, 3], [2, 4]]]
+def destructured = for List (["ok", n, & rest] in [["ok", 1], ["ok", 2, 3, 4]]):
+  [n, rest]
+check destructured ~is [[1, []], [2, [3, 4]]]
+check (for List (_ in xs): #void) ~is [#void, #void, #void]
+check (for List (x in xs,): x) ~is xs
+// Escaping closures retain separate lexical bindings for each iteration.
+def readers = for List (item in xs): fun (): item
+check readers[0]() ~is 1
+check readers[2]() ~is 3
+def counters = transform.capture([[0], [10]])
+check counters[0]() ~is 1
+check counters[0]() ~is 2
+check counters[1]() ~is 11
+def forwarded = for List (n in xs):
+  fun read(): later()
+  fun later(): n
+  read()
+check forwarded ~is xs
+// A loop with no reducer may end in a definition and always returns void.
+def definitions = for (n in xs): def item = n
+check definitions ~is #void
+fun generate(items, n):
+  if n == 0 | items | generate(items ++ items, n - 1)
+def many = generate([1], 15)
+def mutable total = 0
+for (n in many): total := total + n
+check total ~is 32768
+// A loop body needs to finish; later tail calls still use the trampoline.
+fun loop(n):
+  for (x in [1]): total := total + x
+  if n == 0 | total | loop(n - 1)
+check loop(10000) ~is 42769
+println("native for checks passed")

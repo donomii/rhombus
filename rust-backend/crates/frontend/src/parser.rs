@@ -431,6 +431,7 @@ impl Parser {
             Kind::Ident(ref name) if name == "if" => self.conditional(start)?,
             Kind::Ident(ref name) if name == "cond" => self.cond(start)?,
             Kind::Ident(ref name) if name == "match" => self.match_expression(start)?,
+            Kind::Ident(ref name) if name == "for" => self.for_expression(start)?,
             Kind::Ident(ref name) if name == "when" || name == "unless" => {
                 self.guarded(start, name == "unless")?
             }
@@ -695,6 +696,61 @@ impl Parser {
         }
         Ok(Expr {
             kind: ExprKind::Cond { clauses, otherwise },
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn for_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        let reducer = if self.word("List") {
+            self.bump();
+            ForReducer::List
+        } else {
+            ForReducer::Void
+        };
+        self.expect(Kind::Left('('), "expected parenthesized for bindings; only for (...) and for List (...) are implemented")?;
+        let mut bindings = vec![];
+        loop {
+            if bindings.len() >= 64 {
+                return Err(self.error("for exceeds the current limit (64 parallel bindings)"));
+            }
+            let pattern = self.pattern()?;
+            if !self.word("in") {
+                return Err(self.error("expected in after a for binding pattern"));
+            }
+            self.bump();
+            let sequence = self.expr(0)?;
+            bindings.push(IterationBinding { pattern, sequence });
+            if !self.at(&Kind::Comma) {
+                break;
+            }
+            self.bump();
+            if self.at(&Kind::Right(')')) {
+                break;
+            }
+        }
+        self.expect(Kind::Right(')'), "expected ) after parallel for bindings")?;
+        let body = self.suite()?;
+        if reducer == ForReducer::List
+            && body.last().is_some_and(|stmt| {
+                matches!(
+                    stmt.kind,
+                    StmtKind::Define { .. }
+                        | StmtKind::Let { .. }
+                        | StmtKind::Import(_)
+                        | StmtKind::Export(_)
+                )
+            })
+        {
+            return Err(Diagnostic::new(
+                body.last().unwrap().span,
+                "for List body must end in an expression",
+            ));
+        }
+        Ok(Expr {
+            kind: ExprKind::For {
+                bindings,
+                body,
+                reducer,
+            },
             span: start.through(self.previous_span()),
         })
     }
