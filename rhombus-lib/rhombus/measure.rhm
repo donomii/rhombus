@@ -42,7 +42,7 @@ expr.macro 'time_and_memory: $(body :: Block)':
 fun real_milliseconds() :~ Flonum:
   base.#{current-inexact-monotonic-milliseconds}()
 
-fun cpu_milliseconds() :~ Flonum:
+fun cpu_milliseconds() :~ Fixnum:
   base.#{current-process-milliseconds}()
 
 fun gc_milliseconds():

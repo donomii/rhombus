@@ -1,0 +1,11 @@
+#lang rhombus/static
+import rhombus/measure
+
+def cpu = measure.cpu_milliseconds()
+
+check:
+  cpu ~is_a Fixnum
+  cpu - cpu ~is 0
+  cpu + 0.0 ~is math.inexact(cpu)
+  measure.real_milliseconds() ~is_a Flonum
+  measure.gc_milliseconds() ~is_a Fixnum
