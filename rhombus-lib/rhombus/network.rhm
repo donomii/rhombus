@@ -194,7 +194,7 @@ class UDP(private _handle):
     | #'all:
         local_error_adjust { #'#{udp-send}: who }:
           rkt.#{udp-send}(_handle, bytes, start_pos, end_pos)
-    | #'some:
+    | #'none:
         local_error_adjust { #'#{udp-send*}: who }:
           rkt.#{udp-send*}(_handle, bytes, start_pos, end_pos)
     | #'enable_break:

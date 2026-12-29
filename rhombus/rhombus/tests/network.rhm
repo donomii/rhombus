@@ -60,20 +60,20 @@ block:
     TCP.abandon(so)
 
 block:
-  Closeable.let u = UDP()
+  Closeable.let u = UDP(~family_host: "127.0.0.1")
 
   check u.is_bound() ~is #false
   check u.is_connected() ~is #false
 
-  u.bind()
+  u.bind(~host: "127.0.0.1")
   check u.is_bound() ~is #true
 
   let (self_host, portno, _, _) = u.addresses()
   check portno ~is_a PortNumber
 
-  Closeable.let u2 = UDP()
+  Closeable.let u2 = UDP(~family_host: "127.0.0.1")
 
-  check u2.send_to(~host: "localhost", ~port: portno, #"hellogram") ~is #void
+  check u2.send_to(~host: "127.0.0.1", ~port: portno, #"hellogram") ~is #void
   check u.is_bound() ~is #true
   let (self_host2, portno2, _, _) = u2.addresses()
 
@@ -83,16 +83,20 @@ block:
   check from_portno ~is portno2
   check bstr.subbytes(0, 9) ~is_now #"hellogram"
 
-  check u2.send_to_evt(~host: "localhost", ~port: portno, #"more").sync() ~is #void
+  check u2.send_to_evt(~host: "127.0.0.1", ~port: portno, #"more").sync() ~is #void
   check u.receive_ready_evt().sync() ~is_a Evt
   check u.receive_evt(bstr).sync() ~is PairList[4, from_host, from_portno]
 
-  check u2.connect(~host: "localhost", ~port: portno) ~is #void
+  check u2.connect(~host: "127.0.0.1", ~port: portno) ~is #void
   check u2.is_connected() ~is #true
 
   check u2.send(#"higram") ~is #void
   check u.receive(bstr) ~is values(6, from_host, from_portno)
   check bstr.subbytes(0, 6) ~is_now #"higram"
+
+  check u2.send(#"-fast-", 1, 5, ~wait: #'none) ~is #true
+  check u.receive_evt(bstr).sync(~timeout: 2) ~is PairList[4, from_host, from_portno]
+  check bstr.subbytes(0, 4) ~is_now #"fast"
 
   check u2.send_ready_evt().sync() ~is_a Evt
   check u2.receive_ready_evt().sync(~timeout: 0) ~is #false
