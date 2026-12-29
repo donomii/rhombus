@@ -91,6 +91,10 @@ pub enum ExprKind {
         params: Vec<Parameter>,
         body: Block,
     },
+    Cond {
+        clauses: Vec<(Expr, Block)>,
+        otherwise: Option<Block>,
+    },
     If {
         condition: Box<Expr>,
         yes: Block,

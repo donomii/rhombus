@@ -3,6 +3,7 @@ use crate::diagnostic::{Diagnostic, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Ident(String),
+    Keyword(String),
     Number(String),
     String(String),
     Bool(bool),
@@ -312,17 +313,21 @@ impl Lexer<'_> {
                         span,
                     );
                 }
-                '~' if self.starts("~is") => {
+                '~' => {
                     self.advance();
-                    self.advance();
-                    self.advance();
-                    if self.peek().is_some_and(ident_continue) {
-                        return Err(Diagnostic::new(
-                            span,
-                            "only check ~is is currently supported",
-                        ));
+                    if !self.peek().is_some_and(ident_start) {
+                        return Err(Diagnostic::new(span, "expected an identifier after ~"));
                     }
-                    self.emit(Kind::Op("~is".to_owned()), span);
+                    while self.peek().is_some_and(ident_continue) {
+                        self.advance();
+                    }
+                    let name = self.source[span.start + 1..self.pos].to_owned();
+                    let kind = if name == "is" {
+                        Kind::Op("~is".into())
+                    } else {
+                        Kind::Keyword(name)
+                    };
+                    self.emit(kind, span);
                 }
                 _ => {
                     let Some(op) = [

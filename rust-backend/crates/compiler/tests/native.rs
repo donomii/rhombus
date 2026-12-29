@@ -171,3 +171,63 @@ fn optional_parameter_errors_check_arity_before_defaults_and_locate_default_fail
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn cond_and_guard_forms_preserve_results_effects_scope_and_tail_position() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/conditionals.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native conditional checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn unmatched_cond_is_a_source_located_language_error_even_if_error_is_shadowed() {
+    for (source, location) in [
+        ("def error = fun (x): 42\nprint(\"before\")\ncond\n| #false: 1\n", "case.rhm:3:1"),
+        ("def error = fun (x): 42\nprint(\"before\")\nfun fail():\n  cond\n  | #false: 1\nfail()\n", "case.rhm:4:3"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(&format!("{location}: cond: no matching clause")), "{error}");
+        assert!(!error.contains("panicked"));
+    }
+}
+
+#[test]
+fn cond_supports_the_documented_test_clause_limit_and_a_final_else() {
+    let mut source = "fun choose(n):\n  cond\n".to_owned();
+    for n in 0..64 {
+        source.push_str(&format!("  | n == {n}: {n}\n"));
+    }
+    source.push_str("  | ~else: -1\ncheck choose(63) ~is 63\ncheck choose(100) ~is -1\n");
+    let (_temp, binary) = native(&source);
+    let result = Command::new(binary).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.stdout.is_empty());
+}
