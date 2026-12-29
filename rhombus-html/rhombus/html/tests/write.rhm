@@ -21,4 +21,27 @@ check: html.to_string(html.Element(~name: "example",
                                               html.Inject(~text: "& ^#^&<"),
                                               "b"]))
        ~is "<example>a& ^#^&<b</example>"
-       
+
+def cases:
+  [[html.Document(~content: [html.Element(), html.Element()]),
+    "<div></div>\n<div></div>\n"],
+   [html.Element(~name: "ul",
+                 ~content: [html.Element(~name: "li"), html.Element(~name: "li")]),
+    "<ul><li></li>\n<li></li></ul>\n"],
+   [html.Element(~name: "head",
+                 ~content: [html.Element(~name: "meta", ~is_self_closing: #true),
+                            html.Element(~name: "title", ~content: ["test"])]),
+    "<head>\n<meta/>\n<title>test</title></head>\n"]]
+
+for ([doc, expected :: String] in cases):
+  let out = Port.Output.open_string()
+  let stray = Port.Output.open_string()
+  let (s, b):
+    parameterize { Port.Output.current: stray }:
+      html.write(doc, ~out: out, ~newlines: #'pretty)
+      values(html.to_string(doc, ~newlines: #'pretty),
+             html.to_bytes(doc, ~newlines: #'pretty))
+  check stray.get_string() ~is ""
+  check out.get_string() ~is expected
+  check s ~is expected
+  check b ~is_now expected.utf8_bytes()

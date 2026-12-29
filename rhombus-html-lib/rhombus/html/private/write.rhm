@@ -23,7 +23,7 @@ fun write(~out: out :: Port.Output = Port.Output.current(),
     | match values(prev, child)
       | (prev :: Element, child :: Element):
           when prev.name == child.name && prev.name in SIBLING_NEWLINE_NAMES
-          | println("")
+          | println(~out: out, "")
       | ~else: #void
   fun wr(b :~ Document || Content, raw_text = #false) :~ Syntax:
     match b
@@ -71,7 +71,7 @@ fun write(~out: out :: Port.Output = Port.Output.current(),
         let raw_text = (e.name == "script" || e.name == "style") && e.namespace == #'html
         for fold (prev = #false) (c in e.content):
           if add_newlines == #'pretty && split_elements && c is_a Element
-          | println("")
+          | println(~out: out, "")
           | maybe_sibling_newline(prev, c)
           wr(c, raw_text)
           c
