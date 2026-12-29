@@ -1,0 +1,8 @@
+#lang rhombus
+export middle
+export text_part
+export list_part
+
+def middle = 1..=2
+fun text_part(s): s.substring(middle)
+fun list_part(xs): xs.sublist(middle)

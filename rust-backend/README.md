@@ -68,7 +68,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   without growing the Rust call stack, including higher-order and module calls.
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
   `contains`, `is_empty`, `to_list`, `to_sequence` and `step_by`, plus
-  list/call range splices; lazy parenthesized `for` loops over lists and ranges,
+  list/call range splices and range-based `substring`/`sublist`; lazy parenthesized `for` loops over lists and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
   single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
   `break_when`, `final_when` clauses.
@@ -413,8 +413,9 @@ receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Open-ended ranges, omitted lower bounds, exclusive lower bounds,
 descending ranges, range binding patterns, `in` membership syntax,
 constructors and the remaining range methods are not implemented. The
-general public `Listable` protocol and range-based string/list indexing and slicing
-overloads remain gaps.
+general public `Listable` protocol remains a gap. Finite range overloads for
+`substring` and `sublist` are supported as described below; ordinary string/list
+bracket indexing still requires a single nonnegative exact integer.
 
 `r.to_list()` eagerly converts a finite range into a new immutable list, preserving
 exact integers and endpoint inclusion. Ranges also work in bracket list splices
@@ -504,8 +505,8 @@ bounds must be nonnegative exact integers. Search and bound translation scan
 UTF-8 text with Rust's standard library, without new dependencies. Substrings and
 concatenations currently allocate copied strings rather than shared string views.
 
-These are receiver-style operations on immutable strings. Range overloads,
-`String.method(...)` namespace forms, mutable strings, grapheme operations,
+These are receiver-style operations on immutable strings. Finite range
+`substring` overloads are supported as described below. `String.method(...)` namespace forms, mutable strings, grapheme operations,
 normalization, regex matching and the rest of the string API remain unimplemented.
 See `examples/strings.rhm` for Unicode boundaries, empty patterns, encoded byte
 counts, source-order effects and imported values/functions.
@@ -543,9 +544,37 @@ Method failures retain their source location and preceding output.
 These operations currently copy Rust vectors, with linear time/storage in the
 copied elements. They do not yet provide the public implementation's persistent
 tree-list performance guarantees. This increment supports receiver-style methods
-and the two-index `sublist` overload; `List.method(...)` namespace forms, range
-values/overloads, mutable collections and the remaining list API are still gaps.
+and both the two-index and finite range `sublist` overloads; `List.method(...)`
+namespace forms, mutable collections and the remaining list API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
+
+
+### Range-based substring and sublist selection
+
+```rhombus
+check "a😀文b".substring(1..3) ~is "😀文"
+check "a😀文b".substring(1..=2) ~is "😀文"
+check [0, 1, 2, 3].sublist(1..=2) ~is [1, 2]
+check [0, 1, 2, 3].sublist(4..4) ~is []
+```
+
+`substring(range)` and `sublist(range)` accept the supported finite ascending
+exact-integer ranges. They canonicalize an inclusive upper endpoint by adding
+one, then require `0 <= start <= end <= length`. String lengths and slice bounds
+count Unicode scalar values, including combining marks. The range is not
+converted to a list or iterated, so the eager range expansion budget does not
+apply. Huge or negative bounds fail with a source-located language error before
+any unchecked conversion to a machine index. Bounds are not clamped.
+
+Receivers and bounds evaluate once in textual order. Slices return immutable
+copied strings or lists, preserving aliases and captured closures. Empty
+exclusive ranges at the collection length are valid; an inclusive endpoint at
+the length is out of bounds. With one argument, these methods require an actual
+range, not a number or lazy range sequence. Existing two-index overloads and
+signed `slice` methods retain their behavior. Bracket indexing continues to
+select one element with a nonnegative integer, as in the public implementation.
+Open-ended and exclusive-lower-bound ranges remain outside the current reader
+subset. See `examples/range-slices.rhm` for native and public-reference checks.
 
 ## List construction splices
 

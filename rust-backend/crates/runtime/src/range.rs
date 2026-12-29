@@ -59,6 +59,25 @@ impl Range {
         }
         Ok(values)
     }
+    /// Canonicalize finite range bounds for collection slicing, without
+    /// enumerating the range or narrowing an unchecked exact integer.
+    pub(crate) fn slice_bounds(&self, length: usize) -> Result<std::ops::Range<usize>> {
+        if self.start < BigInt::from(0) {
+            return Err(Error::new("slice range starting point must be nonnegative"));
+        }
+        let end = &self.end + BigInt::from(u8::from(self.inclusive));
+        if end > BigInt::from(length) {
+            return Err(Error::new("slice range exceeds collection length"));
+        }
+        let start = self
+            .start
+            .to_usize()
+            .ok_or_else(|| Error::new("slice range starting point is out of range"))?;
+        let end = end
+            .to_usize()
+            .ok_or_else(|| Error::new("slice range ending point is out of range"))?;
+        Ok(start..end)
+    }
     fn includes(&self, value: &BigInt) -> bool {
         value >= &self.start && (value < &self.end || self.inclusive && value == &self.end)
     }

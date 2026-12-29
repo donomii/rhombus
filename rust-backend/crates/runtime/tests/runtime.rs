@@ -1042,3 +1042,109 @@ fn range_sequence_methods_check_positive_exact_steps_and_arity_even_when_empty()
         }
     }
 }
+
+#[test]
+fn range_slice_overloads_agree_with_two_indices_at_every_scalar_boundary() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for text in ["", "a", "😀", "é", "a😀文éz"] {
+        let length = text.chars().count();
+        let list = Value::list((0..length).map(|i| n(&i.to_string())).collect());
+        for start in 0..=length {
+            for end in start..=length {
+                for operator in ["..", "..="] {
+                    if operator == "..=" && start == end {
+                        continue;
+                    }
+                    let upper = if operator == "..=" { end - 1 } else { end };
+                    let selection = op(operator, &start.to_string(), &upper.to_string());
+                    for (receiver, method) in [
+                        (Value::string(text), "substring"),
+                        (list.clone(), "sublist"),
+                    ] {
+                        let actual = rt
+                            .method(receiver.clone(), method, vec![selection.clone()], SITE)
+                            .unwrap();
+                        let expected = rt
+                            .method(
+                                receiver,
+                                method,
+                                vec![n(&start.to_string()), n(&end.to_string())],
+                                SITE,
+                            )
+                            .unwrap();
+                        assert!(actual.equals(&expected), "{text:?}: {start}..{end}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn range_slice_errors_validate_exact_bounds_types_and_arity_without_wrapping() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (receiver, method) in [
+        (Value::string("a😀文"), "substring"),
+        (Value::list(vec![n("1"), n("2"), n("3")]), "sublist"),
+    ] {
+        for (selection, message) in [
+            (op("..", "-1", "0"), "starting point must be nonnegative"),
+            (op("..", "0", "4"), "exceeds collection length"),
+            (op("..=", "3", "3"), "exceeds collection length"),
+            (op("..", "4", "4"), "exceeds collection length"),
+            (
+                op("..=", "0", "100000000000000000000000000000000000000000"),
+                "exceeds collection length",
+            ),
+            (
+                op(
+                    "..",
+                    "100000000000000000000000000000000000000000",
+                    "100000000000000000000000000000000000000000",
+                ),
+                "exceeds collection length",
+            ),
+        ] {
+            let error = rt
+                .method(receiver.clone(), method, vec![selection], SITE)
+                .err()
+                .unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+            assert!(error.message.contains(message), "{error}");
+        }
+        let sequence = rt
+            .method(op("..", "0", "1"), "to_sequence", vec![], SITE)
+            .unwrap();
+        for argument in [
+            n("1"),
+            Value::Bool(false),
+            Value::string("1..2"),
+            Value::list(vec![]),
+            sequence,
+        ] {
+            let error = rt
+                .method(receiver.clone(), method, vec![argument], SITE)
+                .err()
+                .unwrap();
+            assert!(error.to_string().starts_with(&format!(
+                "unit.rhm:3:7: {method} with one argument expected a range"
+            )));
+        }
+        for args in [vec![], vec![n("0"), n("1"), n("2")]] {
+            let error = rt
+                .method(receiver.clone(), method, args, SITE)
+                .err()
+                .unwrap();
+            assert!(
+                error
+                    .to_string()
+                    .starts_with("unit.rhm:3:7: expected 1 to 2 arguments"),
+                "{error}"
+            );
+        }
+        // Range values select slices only through the method overloads.
+        assert!(index(receiver, op("..", "0", "1"), SITE).is_err());
+    }
+}

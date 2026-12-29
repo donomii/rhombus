@@ -24,9 +24,16 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             Ok(Value::string(&result))
         }
         "substring" => {
-            // The range overload is outside the current string subset.
-            arity(args, 2)?;
-            let bounds = byte_bounds(text, args[0].index()?, args[1].index()?)?;
+            arity_range(args, 1, 2)?;
+            let bounds = if args.len() == 1 {
+                let Value::Range(range) = &args[0] else {
+                    return Err(Error::new("substring with one argument expected a range"));
+                };
+                let bounds = range.slice_bounds(text.chars().count())?;
+                byte_bounds(text, bounds.start, bounds.end)?
+            } else {
+                byte_bounds(text, args[0].index()?, args[1].index()?)?
+            };
             Ok(Value::string(&text[bounds]))
         }
         "slice" => {

@@ -1088,3 +1088,65 @@ fn native_range_sequence_errors_validate_before_later_sequences_and_loop_effects
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_slices_preserve_unicode_aliases_imports_order_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-slices.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range slice checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_slice_failures_preserve_output_and_method_sites() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\n\"a😀\".substring(0..=2)",
+            "case.rhm:2:1: slice range exceeds collection length",
+        ),
+        (
+            "print(\"before\")\n[0, 1].sublist(-1 .. 1)",
+            "case.rhm:2:1: slice range starting point must be nonnegative",
+        ),
+        (
+            "print(\"before\")\n[0, 1].sublist(0..1000000000000000000000000000000000000)",
+            "case.rhm:2:1: slice range exceeds collection length",
+        ),
+        (
+            "print(\"before\")\n\"abc\".substring((0..2).step_by(1))",
+            "case.rhm:2:1: substring with one argument expected a range",
+        ),
+        (
+            "print(\"before\")\n[0, 1].sublist(1)",
+            "case.rhm:2:1: sublist with one argument expected a range",
+        ),
+        ("print(\"before\")\n[0, 1][0..1]", "expected a number"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
