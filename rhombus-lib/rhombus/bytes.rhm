@@ -82,11 +82,11 @@ class Converter(private _handle):
 def current_locale :~ Function.assume_of(Function.all_of(() -> maybe(String), maybe(String) -> Void)):
   rkt.#{make-derived-parameter}(
     rkt.#{current-locale},
-    fun (s :: String):
+    fun (s :: maybe(String)):
       ~name: current_locale
       s,
     fun (s):
-      to_string(s),
+      s && to_string(s),
     #'rhombus,
     #'#{current_locale}
   )

@@ -1,6 +1,7 @@
 #lang rhombus/static
 import:
   rhombus/bytes
+  lib("racket/base.rkt").#{current-locale}
 
 block:
   def c = bytes.Converter(~from: "UTF-8-permissive", ~to: "UTF-8")
@@ -42,6 +43,22 @@ block:
   check: parameterize { bytes.current_locale: "other" }:
             bytes.current_locale()
          ~is "other"
+
+check:
+  parameterize { bytes.current_locale: #false }:
+    bytes.current_locale()
+  ~is #false
+
+check:
+  parameterize { bytes.current_locale: #false }:
+    #{current-locale}()
+  ~is #false
+
+parameterize { #{current-locale}: #false }:
+  check bytes.current_locale() ~is #false
+  parameterize { bytes.current_locale: "C" }:
+    check bytes.current_locale() ~is "C"
+  check bytes.current_locale() ~is #false
 
 block:
   check bytes.hex_string(#"\1\2\377a") ~is "0102ff61"
