@@ -1,0 +1,447 @@
+use crate::ast::*;
+use crate::diagnostic::{Diagnostic, Span};
+use crate::lexer::{Kind, Token};
+
+pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
+    Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    }
+    .program()
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    depth: usize,
+}
+
+impl Parser {
+    fn token(&self) -> &Token {
+        &self.tokens[self.pos]
+    }
+    fn at(&self, kind: &Kind) -> bool {
+        &self.token().kind == kind
+    }
+    fn word(&self, word: &str) -> bool {
+        self.at(&Kind::Ident(word.into()))
+    }
+    fn op(&self, op: &str) -> bool {
+        self.at(&Kind::Op(op.into()))
+    }
+    fn bump(&mut self) -> Token {
+        let t = self.tokens[self.pos].clone();
+        if !matches!(t.kind, Kind::Eof) {
+            self.pos += 1;
+        }
+        t
+    }
+    fn error(&self, msg: impl Into<String>) -> Diagnostic {
+        Diagnostic::new(self.token().span, msg)
+    }
+    fn expect(&mut self, kind: Kind, message: &str) -> Result<Token, Diagnostic> {
+        if !self.at(&kind) {
+            return Err(self.error(message));
+        }
+        Ok(self.bump())
+    }
+    fn ident(&mut self) -> Result<(String, Span), Diagnostic> {
+        let token = self.bump();
+        match token.kind {
+            Kind::Ident(name) if !reserved(&name) => Ok((name, token.span)),
+            _ => Err(Diagnostic::new(token.span, "expected an identifier")),
+        }
+    }
+    fn newlines(&mut self) {
+        while self.at(&Kind::Newline) {
+            self.bump();
+        }
+    }
+    fn program(mut self) -> Result<Program, Diagnostic> {
+        let body = self.statements(false)?;
+        self.expect(Kind::Eof, "expected end of file")?;
+        Ok(Program { body })
+    }
+    fn statements(&mut self, nested: bool) -> Result<Block, Diagnostic> {
+        let mut body = vec![];
+        self.newlines();
+        while !(self.at(&Kind::Eof) || nested && self.at(&Kind::Dedent)) {
+            body.push(self.statement()?);
+            if self.at(&Kind::Newline) {
+                self.newlines();
+            } else if self.at(&Kind::Eof)
+                || (nested && self.at(&Kind::Dedent))
+                || self.pos > 0 && matches!(self.tokens[self.pos - 1].kind, Kind::Dedent)
+            {
+            } else {
+                return Err(self.error("expected a new statement; this syntax is not yet supported by the Rust frontend"));
+            }
+        }
+        Ok(body)
+    }
+    fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        let start = self.token().span;
+        let kind = if self.word("def") {
+            self.bump();
+            let mutable = if self.word("mutable") {
+                self.bump();
+                true
+            } else {
+                false
+            };
+            let (name, _) = self.ident()?;
+            let value = if self.op("=") {
+                self.bump();
+                self.expr(0)?
+            } else if self.at(&Kind::Colon) {
+                let body = self.suite()?;
+                Expr {
+                    kind: ExprKind::Block(body),
+                    span: start.through(self.previous_span()),
+                }
+            } else {
+                return Err(self.error("expected = or : after a definition; patterns and annotations are not yet supported"));
+            };
+            StmtKind::Define {
+                name,
+                mutable,
+                value,
+            }
+        } else if self.word("fun")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
+        {
+            self.bump();
+            let (name, _) = self.ident()?;
+            let value = self.function(start)?;
+            StmtKind::Define {
+                name,
+                mutable: false,
+                value,
+            }
+        } else if self.word("check") {
+            self.bump();
+            if self.at(&Kind::Colon) {
+                return Err(self.error(
+                    "check blocks are not supported yet; use check expression ~is expression",
+                ));
+            }
+            let actual = self.expr(0)?;
+            self.expect(Kind::Op("~is".into()), "expected ~is in a check")?;
+            let expected = self.expr(0)?;
+            StmtKind::Check { actual, expected }
+        } else if matches!(&self.token().kind, Kind::Ident(_))
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Op(":=".into()))
+        {
+            let (name, _) = self.ident()?;
+            self.bump();
+            StmtKind::Assign {
+                name,
+                value: self.expr(0)?,
+            }
+        } else {
+            StmtKind::Expr(self.expr(0)?)
+        };
+        Ok(Stmt {
+            kind,
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn previous_span(&self) -> Span {
+        self.tokens[self.pos.saturating_sub(1)].span
+    }
+    fn suite(&mut self) -> Result<Block, Diagnostic> {
+        self.expect(Kind::Colon, "expected : before a block")?;
+        if self.at(&Kind::Newline) {
+            self.newlines();
+            self.expect(Kind::Indent, "expected an indented block")?;
+            let body = self.statements(true)?;
+            self.expect(Kind::Dedent, "expected end of indented block")?;
+            if body.is_empty() {
+                return Err(self.error("expected a nonempty block"));
+            }
+            Ok(body)
+        } else {
+            Ok(vec![self.statement()?])
+        }
+    }
+    fn function(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        self.expect(Kind::Left('('), "expected function parameter list")?;
+        let mut params = vec![];
+        if !self.at(&Kind::Right(')')) {
+            loop {
+                params.push(self.ident()?);
+                if !self.at(&Kind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.at(&Kind::Right(')')) {
+                    break;
+                }
+            }
+        }
+        self.expect(
+            Kind::Right(')'),
+            "expected ); only positional identifier parameters are supported yet",
+        )?;
+        let body = self.suite()?;
+        Ok(Expr {
+            kind: ExprKind::Function { params, body },
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn expr(&mut self, min: u8) -> Result<Expr, Diagnostic> {
+        if self.depth >= 128 {
+            return Err(self.error("expression nesting exceeds the current frontend limit (128)"));
+        }
+        self.depth += 1;
+        let result = self.expr_inner(min);
+        self.depth -= 1;
+        result
+    }
+    fn expr_inner(&mut self, min: u8) -> Result<Expr, Diagnostic> {
+        let token = self.bump();
+        let start = token.span;
+        let mut left = match token.kind {
+            Kind::Number(n) => Expr {
+                kind: ExprKind::Number(n),
+                span: start,
+            },
+            Kind::String(s) => Expr {
+                kind: ExprKind::String(s),
+                span: start,
+            },
+            Kind::Bool(b) => Expr {
+                kind: ExprKind::Bool(b),
+                span: start,
+            },
+            Kind::Void => Expr {
+                kind: ExprKind::Void,
+                span: start,
+            },
+            Kind::Op(op) if matches!(op.as_str(), "-" | "+" | "!") => {
+                let value = Box::new(self.expr(if op == "!" { 35 } else { 51 })?);
+                Expr {
+                    span: start.through(value.span),
+                    kind: ExprKind::Unary { op, value },
+                }
+            }
+            Kind::Ident(ref name) if name == "fun" => self.function(start)?,
+            Kind::Ident(ref name) if name == "block" => {
+                let body = self.suite()?;
+                Expr {
+                    kind: ExprKind::Block(body),
+                    span: start.through(self.previous_span()),
+                }
+            }
+            Kind::Ident(ref name) if name == "if" => self.conditional(start)?,
+            Kind::Ident(name) if !reserved(&name) => Expr {
+                kind: ExprKind::Name(name),
+                span: start,
+            },
+            Kind::Ident(name) => {
+                return Err(Diagnostic::new(
+                    start,
+                    format!("{name} is not implemented by the Rust frontend yet"),
+                ))
+            }
+            Kind::Left('(') => {
+                let e = self.expr(0)?;
+                self.expect(Kind::Right(')'), "expected )")?;
+                Expr {
+                    span: start.through(self.previous_span()),
+                    ..e
+                }
+            }
+            Kind::Left('[') => {
+                let values = self.arguments(']')?;
+                Expr {
+                    kind: ExprKind::List(values),
+                    span: start.through(self.previous_span()),
+                }
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    start,
+                    "expected an expression supported by the Rust frontend",
+                ))
+            }
+        };
+        loop {
+            if min <= 90 {
+                let end = match self.token().kind {
+                    Kind::Left('(') => {
+                        self.bump();
+                        let args = self.arguments(')')?;
+                        Some(ExprKind::Call {
+                            function: Box::new(left.clone()),
+                            args,
+                        })
+                    }
+                    Kind::Left('[') => {
+                        self.bump();
+                        let index = Box::new(self.expr(0)?);
+                        self.expect(Kind::Right(']'), "expected ] after index")?;
+                        Some(ExprKind::Index {
+                            receiver: Box::new(left.clone()),
+                            index,
+                        })
+                    }
+                    Kind::Dot => {
+                        self.bump();
+                        let (name, _) = self.ident()?;
+                        self.expect(
+                            Kind::Left('('),
+                            "only method calls are supported after . for now",
+                        )?;
+                        let args = self.arguments(')')?;
+                        Some(ExprKind::Method {
+                            receiver: Box::new(left.clone()),
+                            name,
+                            args,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(kind) = end {
+                    left = Expr {
+                        kind,
+                        span: start.through(self.previous_span()),
+                    };
+                    continue;
+                }
+            }
+            let op = match &self.token().kind {
+                Kind::Op(op) | Kind::Ident(op) => op.clone(),
+                _ => break,
+            };
+            let Some((precedence, right_assoc, non_assoc)) = binding_power(&op) else {
+                break;
+            };
+            if precedence < min {
+                break;
+            }
+            self.bump();
+            let right = self.expr(if right_assoc {
+                precedence
+            } else {
+                precedence + 1
+            })?;
+            left = Expr {
+                span: start.through(right.span),
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            };
+            if non_assoc {
+                let next = match &self.token().kind {
+                    Kind::Op(s) | Kind::Ident(s) => binding_power(s),
+                    _ => None,
+                };
+                if next.is_some_and(|(p, _, n)| n && p == precedence) {
+                    return Err(self
+                        .error("comparison operators are non-associative; use parentheses or &&"));
+                }
+            }
+        }
+        Ok(left)
+    }
+    fn arguments(&mut self, closer: char) -> Result<Vec<Expr>, Diagnostic> {
+        let mut args = vec![];
+        if !self.at(&Kind::Right(closer)) {
+            loop {
+                args.push(self.expr(0)?);
+                if !self.at(&Kind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.at(&Kind::Right(closer)) {
+                    break;
+                }
+            }
+        }
+        self.expect(Kind::Right(closer), "expected comma or closing delimiter")?;
+        Ok(args)
+    }
+    fn bar(&mut self) -> Result<(), Diagnostic> {
+        self.newlines();
+        self.expect(Kind::Bar, "expected | in if expression")?;
+        Ok(())
+    }
+    fn branch(&mut self) -> Result<Block, Diagnostic> {
+        if self.at(&Kind::Colon) {
+            self.suite()
+        } else {
+            Ok(vec![Stmt {
+                kind: StmtKind::Expr(self.expr(0)?),
+                span: self.previous_span(),
+            }])
+        }
+    }
+    fn conditional(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        let condition = Box::new(self.expr(0)?);
+        self.bar()?;
+        let yes = self.branch()?;
+        self.bar()?;
+        let no = self.branch()?;
+        Ok(Expr {
+            kind: ExprKind::If { condition, yes, no },
+            span: start.through(self.previous_span()),
+        })
+    }
+}
+
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "def"
+            | "mutable"
+            | "fun"
+            | "if"
+            | "block"
+            | "check"
+            | "let"
+            | "import"
+            | "export"
+            | "class"
+            | "macro"
+            | "expr"
+            | "annot"
+            | "syntax_class"
+            | "match"
+            | "cond"
+            | "for"
+            | "while"
+            | "recur"
+            | "values"
+            | "use_static"
+            | "use_dynamic"
+            | "module"
+            | "namespace"
+            | "try"
+            | "when"
+            | "unless"
+    )
+}
+
+fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
+    Some(match op {
+        "||" => (10, false, false),
+        "&&" => (20, false, false),
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),
+        "++" | "+&" => (25, false, false),
+        "+" | "-" => (40, false, false),
+        "div" | "mod" | "rem" => (45, false, false),
+        "*" | "/" => (50, false, false),
+        "**" => (60, true, false),
+        _ => return None,
+    })
+}

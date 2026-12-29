@@ -1,0 +1,21 @@
+name: Rust backend
+on:
+  pull_request:
+    paths: ['rust-backend/**', '.github/workflows/rust-backend.yml']
+  push:
+    branches: [master]
+    paths: ['rust-backend/**', '.github/workflows/rust-backend.yml']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-backend
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: cargo +stable fmt --all -- --check
+      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
