@@ -128,3 +128,65 @@ fn io_failure_is_a_language_error() {
         .unwrap();
     assert!(error.to_string().contains("unit.rhm:3:7: output failed"));
 }
+
+#[test]
+fn tail_transfers_run_on_a_small_rust_stack() {
+    fn countdown(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        if args[0].equals(&n("0")) {
+            return Ok(Step::Return(args[0].clone()));
+        }
+        Ok(Step::TailCall {
+            function: rt.get(env, "countdown", SITE)?,
+            args: vec![binary("-", args[0].clone(), n("1"), SITE)?],
+            site: SITE,
+        })
+    }
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            let mut out = Vec::new();
+            let mut rt = Runtime::new(&mut out);
+            let env = rt.scope(None);
+            let function = Value::function(1, env, countdown);
+            rt.bind(env, "countdown", function.clone());
+            assert_eq!(
+                rt.call(function, vec![n("50000")], SITE)
+                    .unwrap()
+                    .to_string(),
+                "0"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn tail_errors_use_the_transfer_site_and_restore_non_tail_depth() {
+    const INNER: Site = Site {
+        file: "inner.rhm",
+        line: 9,
+        column: 2,
+    };
+    fn transfer(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        Ok(Step::TailCall {
+            function: Value::Bool(false),
+            args: vec![],
+            site: INNER,
+        })
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let function = Value::function(0, env, transfer);
+    for _ in 0..300 {
+        let error = rt.call(function.clone(), vec![], SITE).err().unwrap();
+        assert_eq!(error.to_string(), "inner.rhm:9:2: value is not callable");
+    }
+    assert_eq!(
+        rt.call(Value::Builtin("List"), vec![n("1")], SITE)
+            .unwrap()
+            .to_string(),
+        "[1]"
+    );
+}

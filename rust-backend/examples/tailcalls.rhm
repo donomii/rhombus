@@ -1,0 +1,53 @@
+#lang rhombus
+import "tailcalls/support.rhm"
+
+fun sum(n, acc):
+  if n == 0
+  | acc
+  | sum(n - 1, acc + n)
+check sum(20000, 0) + 1 ~is 200010001
+
+fun even(n): if n == 0 | #true | odd(n - 1)
+fun odd(n): if n == 0 | #false | even(n - 1)
+check even(20000) ~is #true
+check odd(20001) ~is #true
+
+fun and_loop(n): n == 0 || and_step(n)
+fun and_step(n): n > 0 && and_loop(n - 1)
+check and_loop(10000) ~is #true
+check and_step(0) ~is #false
+
+fun bounce(n):
+  if n == 0
+  | "done"
+  | support.bounce(bounce, n - 1)
+check bounce(10000) ~is "done"
+
+// Escaping closures must retain distinct environments across tail transfers.
+fun retained(n, saved):
+  if n == 0
+  | saved()
+  | block:
+      def local = n
+      def next = if saved == #false | fun (): local | saved
+      retained(n - 1, next)
+check retained(10000, #false) ~is 10000
+
+// A callee is selected before evaluating arguments, including in tail position.
+def mutable selected = fun (x): "original"
+fun replace():
+  selected := fun (x): "replacement"
+  0
+fun forward(): selected(replace())
+check forward() ~is "original"
+check selected(0) ~is "replacement"
+
+// Ordinary method calls and builtin calls still produce their usual values.
+fun length(xs): xs.length()
+fun text(x): to_string(x)
+check length([1, 2]) ~is 2
+check text(42) ~is "42"
+check [1000, 1001].map(even) ~is [#true, #false]
+check #true || error("short circuit failed") ~is #true
+check #false && error("short circuit failed") ~is #false
+println("native tail-call checks passed")

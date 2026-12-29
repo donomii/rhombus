@@ -54,7 +54,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Strings and Unicode scalar indexing/length; immutable lists, indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map` methods; `++` and `+&`.
 * Lexical definitions, mutable bindings, closures, positional arguments, direct
-  and mutual recursion; initialization checks and runtime arity checks.
+  and mutual recursion; initialization checks and runtime arity checks. Tail calls
+  in function bodies, blocks, `if` branches and short-circuit right operands run
+  without growing the Rust call stack, including higher-order and module calls.
 * `if`, short-circuit `&&`/`||`, blocks, `print`, `println`, `to_string`, `List`,
   `error`, and `check actual ~is expected`. Module expression results are printed
   in expression mode, with void results suppressed.
@@ -68,11 +70,40 @@ Compiled programs do not contain an AST interpreter. Values and environments
 are dynamic Rust data structures; this is not yet a typed/optimized IR pipeline.
 
 Important limits: environments live in a process-owned arena and are not yet
-garbage-collected; calls are limited to depth 256 until tail-call support exists;
+garbage-collected; non-tail calls are limited to depth 256;
 exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Tail calls
+
+```rhombus
+fun sum(n, acc):
+  if n == 0
+  | acc
+  | sum(n - 1, acc + n)
+check sum(20000, 0) ~is 200010000
+```
+
+A compiled function returns either its value or a tail-call transfer containing
+the already-evaluated callee, arguments and source location. The Rust runtime
+executes transfers in a loop. Self calls, mutual recursion, closures, module
+functions and calls through function parameters use the same path. Evaluation
+order and arity/error diagnostics are preserved. The final expression of a body,
+selected `if` branch, nested block, or evaluated right operand of `&&`/`||`
+inherits tail position. Conditions, arguments, definition values and expressions
+with work remaining after a call use ordinary calls.
+
+`examples/tailcalls.rhm` exercises calls well beyond the old depth limit. The
+runtime suite also executes 50,000 transfers on a Rust thread with a 64 KiB stack.
+Non-tail recursion retains the 256-call guard and reports a language error.
+
+This is **stack-safe tail calling, not yet bounded-space proper tail recursion**:
+environments still accumulate in the arena, including dead environments from
+tail calls. Long-running loops can exhaust heap memory. Garbage collection or
+safe environment reclamation is still needed. Environments retained by escaping
+closures are preserved; the implementation does not reuse their storage.
 
 ## Local modules
 
@@ -159,8 +190,10 @@ parse establishes membership in the current subset, not full Rhombus compatibili
    spaces, syntax objects, hygienic expansion and extensible precedence.
 5. **Core language**: binding/annotation protocols, repetitions,
    classes/interfaces and control forms.
-6. **Runtime and libraries**: garbage collection, tail calls, threads/events,
+6. **Runtime and libraries**: garbage collection, environment reclamation, threads/events,
    exceptions, ports, collections, Unicode operations and package interoperability.
+   Tail transfers are stack-safe; bounded-space tail recursion awaits environment
+   reclamation.
 7. **Compatibility**: port existing tests and use optional differential tests
    against the public reference implementation; the Rust compiler and compiled
    programs must run with no Racket installation.
@@ -191,6 +224,11 @@ The specification sources are the public files in this repository, especially
 [`rhombus/rhombus/tests/arithmetic.rhm`](../rhombus/rhombus/tests/arithmetic.rhm),
 [`guide/module-import.scrbl`](../rhombus/rhombus/scribblings/guide/module-import.scrbl),
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
+[`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
+[`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
+[`reference/form.scrbl`](../rhombus/rhombus/scribblings/reference/form.scrbl),
+[`reference/block.scrbl`](../rhombus/rhombus/scribblings/reference/block.scrbl),
+[`reference/boolean.scrbl`](../rhombus/rhombus/scribblings/reference/boolean.scrbl),
 and the [public Rhombus reference](https://docs.racket-lang.org/rhombus-reference/).
 The new Rust code is original code under the repository's MIT OR Apache-2.0
 license. Private or unpublished third-party works are not technical inputs.

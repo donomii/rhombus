@@ -9,7 +9,13 @@ fn native_output_matches_the_public_reference() {
         std::env::var_os("RHOMBUS_REFERENCE_RACKET").expect("RHOMBUS_REFERENCE_RACKET is required");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let temp = build::Temp::new().unwrap();
-    for name in ["core", "factorial", "expressions", "modules/main"] {
+    for name in [
+        "core",
+        "factorial",
+        "expressions",
+        "modules/main",
+        "tailcalls",
+    ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
             "{}{}",

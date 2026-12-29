@@ -99,7 +99,7 @@ impl Generator {
             self.filename, span.line, span.column
         )
     }
-    fn block(&mut self, body: &Block, out: &mut String, top_level: bool) -> String {
+    fn declarations(&mut self, body: &Block, out: &mut String) {
         for stmt in body {
             if let StmtKind::Import(imports) = &stmt.kind {
                 for import in imports {
@@ -111,6 +111,12 @@ impl Generator {
                 writeln!(out, "rt.declare(env, {name:?}, {mutable});").unwrap();
             }
         }
+    }
+    fn block(&mut self, body: &Block, out: &mut String, top_level: bool) -> String {
+        self.declarations(body, out);
+        self.statements(body, out, top_level)
+    }
+    fn statements(&mut self, body: &[Stmt], out: &mut String, top_level: bool) -> String {
         let mut last = "Value::Void".to_owned();
         for stmt in body {
             last = match &stmt.kind {
@@ -153,6 +159,79 @@ impl Generator {
             };
         }
         last
+    }
+    /// Only the final expression inherits the enclosing function's tail position.
+    /// Definitions are declared together before any statement is evaluated.
+    fn tail_block(&mut self, body: &Block, out: &mut String) -> String {
+        self.declarations(body, out);
+        let Some((last, prefix)) = body.split_last() else {
+            return "Step::Return(Value::Void)".into();
+        };
+        self.statements(prefix, out, false);
+        if let StmtKind::Expr(expr) = &last.kind {
+            self.tail_expr(expr, out)
+        } else {
+            self.statements(std::slice::from_ref(last), out, false);
+            "Step::Return(Value::Void)".into()
+        }
+    }
+    fn tail_scoped(&mut self, body: &Block) -> String {
+        let mut code = "{\nlet env = rt.scope(Some(env));\n".to_owned();
+        let last = self.tail_block(body, &mut code);
+        writeln!(code, "{last}\n}}").unwrap();
+        code
+    }
+    fn tail_expr(&mut self, expr: &Expr, out: &mut String) -> String {
+        let site = self.site(expr.span);
+        match &expr.kind {
+            ExprKind::Call { function, args } => {
+                let function = self.expr(function, out);
+                let args = self.args(args, out);
+                format!(
+                    "Step::TailCall {{ function: {function}, args: vec![{args}], site: {site} }}"
+                )
+            }
+            ExprKind::Method {
+                receiver,
+                name,
+                args,
+            } => {
+                let receiver = self.expr(receiver, out);
+                let member = self.temp();
+                writeln!(
+                    out,
+                    "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
+                )
+                .unwrap();
+                let args = self.args(args, out);
+                format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: vec![{args}], site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, vec![{args}], {site})?) }}")
+            }
+            ExprKind::If { condition, yes, no } => {
+                let condition = self.expr(condition, out);
+                let yes = self.tail_scoped(yes);
+                let no = self.tail_scoped(no);
+                format!("if {condition}.truthy() {yes} else {no}")
+            }
+            ExprKind::Block(body) => self.tail_scoped(body),
+            ExprKind::Binary { op, left, right } if matches!(op.as_str(), "&&" | "||") => {
+                let left = self.expr(left, out);
+                let mut branch = String::new();
+                let right = self.tail_expr(right, &mut branch);
+                if op == "&&" {
+                    format!(
+                        "if {left}.truthy() {{ {branch}{right} }} else {{ Step::Return({left}) }}"
+                    )
+                } else {
+                    format!(
+                        "if {left}.truthy() {{ Step::Return({left}) }} else {{ {branch}{right} }}"
+                    )
+                }
+            }
+            _ => {
+                let value = self.expr(expr, out);
+                format!("Step::Return({value})")
+            }
+        }
     }
     fn scoped(&mut self, body: &Block) -> String {
         let mut code = "{\nlet env = rt.scope(Some(env));\n".to_owned();
@@ -229,11 +308,11 @@ impl Generator {
             }
             ExprKind::Function { params, body } => {
                 let function = format!("function_{}", self.temp());
-                let mut code = format!("fn {function}(rt: &mut Runtime<'_>, captured: EnvId, args: Vec<Value>) -> Result<Value> {{\nlet env = rt.scope(Some(captured));\n");
+                let mut code = format!("fn {function}(rt: &mut Runtime<'_>, captured: EnvId, args: Vec<Value>) -> Result<Step> {{\nlet env = rt.scope(Some(captured));\n");
                 for (i, (name, _)) in params.iter().enumerate() {
                     writeln!(code, "rt.bind(env, {name:?}, args[{i}].clone());").unwrap();
                 }
-                let last = self.block(body, &mut code, false);
+                let last = self.tail_block(body, &mut code);
                 writeln!(code, "Ok({last})\n}}").unwrap();
                 self.functions.push(code);
                 format!("Value::function({}, env, {function})", params.len())
