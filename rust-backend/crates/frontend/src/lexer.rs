@@ -252,6 +252,9 @@ impl Lexer<'_> {
                     self.advance();
                     self.emit(Kind::Colon, span);
                 }
+                '.' if self.starts("...") => {
+                    return Err(Diagnostic::new(span, "unsupported character \".\" in the Rust frontend; repetitions are not implemented"));
+                }
                 '.' if !self.starts("..") => {
                     self.advance();
                     self.emit(Kind::Dot, span);
@@ -331,8 +334,8 @@ impl Lexer<'_> {
                 }
                 _ => {
                     let Some(op) = [
-                        "++", "+&", ":=", "==", "!=", "<=", ">=", "**", "&&", "||", "+", "-", "*",
-                        "/", "!", "<", ">", "=", "&",
+                        "..=", "..", "++", "+&", ":=", "==", "!=", "<=", ">=", "**", "&&", "||",
+                        "+", "-", "*", "/", "!", "<", ">", "=", "&",
                     ]
                     .into_iter()
                     .find(|op| self.starts(op)) else {

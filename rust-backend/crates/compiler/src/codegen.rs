@@ -354,43 +354,31 @@ impl Generator {
             let sequence = self.temp();
             writeln!(
                 code,
-                "let {sequence} = iteration_list({value}, {})?;",
+                "let mut {sequence} = iteration_sequence({value}, {})?;",
                 self.site(binding.sequence.span)
             )
             .unwrap();
             sequences.push(sequence);
         }
-        let count = self.temp();
-        let length = sequences
-            .iter()
-            .map(|s| format!("{s}.len()"))
-            .collect::<Vec<_>>()
-            .join(".min(");
-        // At least one binding is guaranteed by the checked frontend.
-        writeln!(
-            code,
-            "let {count} = {length}{};",
-            ")".repeat(sequences.len() - 1)
-        )
-        .unwrap();
         let results = self.temp();
         if reducer == ForReducer::List {
             writeln!(code, "let mut {results} = Vec::new();").unwrap();
         }
-        let index = self.temp();
-        writeln!(
-            code,
-            "for {index} in 0..{count} {{\nlet env = rt.scope(Some(env));"
-        )
-        .unwrap();
+        code.push_str("loop {\n");
+        let mut items = vec![];
+        for sequence in &sequences {
+            let item = self.temp();
+            writeln!(
+                code,
+                "let Some({item}) = {sequence}.next() else {{ break; }};"
+            )
+            .unwrap();
+            items.push(item);
+        }
+        code.push_str("let env = rt.scope(Some(env));\n");
         let mut names = vec![];
-        for (binding, sequence) in bindings.iter().zip(&sequences) {
-            self.match_pattern(
-                &binding.pattern,
-                format!("{sequence}[{index}].clone()"),
-                &mut code,
-                &mut names,
-            );
+        for (binding, item) in bindings.iter().zip(items) {
+            self.match_pattern(&binding.pattern, item, &mut code, &mut names);
         }
         for (name, mutable, value) in names {
             writeln!(

@@ -679,24 +679,156 @@ fn list_shape_probes_distinguish_mismatch_from_success_without_modifying_values(
 }
 
 #[test]
-fn list_iteration_retains_shared_storage_and_locates_unsupported_sequences() {
+fn iteration_retains_shared_storage_and_locates_unsupported_sequences() {
     use std::rc::Rc;
     let values = Rc::new(vec![n("1"), Value::string("日本語")]);
-    let retained = iteration_list(Value::List(values.clone()), SITE).unwrap();
-    assert!(Rc::ptr_eq(&values, &retained));
-    assert_eq!(retained[0].to_string(), "1");
-    assert!(iteration_list(Value::list(vec![]), SITE)
+    let mut retained = iteration_sequence(Value::List(values.clone()), SITE).unwrap();
+    assert_eq!(Rc::strong_count(&values), 2);
+    assert_eq!(retained.next().unwrap().to_string(), "1");
+    assert_eq!(retained.next().unwrap().to_string(), "日本語");
+    assert!(retained.next().is_none());
+    assert!(retained.next().is_none());
+    assert!(iteration_sequence(Value::list(vec![]), SITE)
         .unwrap()
-        .is_empty());
+        .next()
+        .is_none());
     for value in [
         n("1"),
         Value::string("abc"),
         Value::Void,
         Value::Bool(false),
     ] {
-        let error = iteration_list(value, SITE).err().unwrap();
+        let error = iteration_sequence(value, SITE).err().unwrap();
         assert!(error
             .to_string()
-            .starts_with("unit.rhm:3:7: for expected a list sequence"));
+            .starts_with("unit.rhm:3:7: for expected a list or range sequence"));
     }
+}
+
+#[test]
+fn finite_ranges_preserve_bounds_equality_and_display_without_canonicalizing() {
+    let exclusive = op("..", "1", "3");
+    let same = op("..", "1", "3");
+    let inclusive = op("..=", "1", "2");
+    assert!(exclusive.equals(&same));
+    assert!(!exclusive.equals(&inclusive));
+    assert_eq!(exclusive.to_string(), "1 .. 3");
+    assert_eq!(op("..=", "-3", "-1").to_string(), "-3 ..= -1");
+    assert_eq!(op("..", "2/2", "6/2").to_string(), "1 .. 3");
+    assert_eq!(
+        Value::list(vec![exclusive, inclusive]).to_string(),
+        "[1 .. 3, 1 ..= 2]"
+    );
+}
+
+#[test]
+fn range_cursors_are_fresh_lazy_fused_and_do_not_narrow_arbitrary_integers() {
+    let range = op("..", "1", "3");
+    let mut a = iteration_sequence(range.clone(), SITE).unwrap();
+    let mut b = iteration_sequence(range, SITE).unwrap();
+    assert_eq!(a.next().unwrap().to_string(), "1");
+    assert_eq!(a.next().unwrap().to_string(), "2");
+    assert!(a.next().is_none());
+    assert!(a.next().is_none());
+    assert_eq!(b.next().unwrap().to_string(), "1");
+    let huge = "10000000000000000000000000000000000000000";
+    let first = iteration_sequence(op("..", "0", huge), SITE)
+        .unwrap()
+        .take(3)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(first, ["0", "1", "2"]);
+    let range = op("..=", huge, "10000000000000000000000000000000000000002");
+    let values = iteration_sequence(range, SITE)
+        .unwrap()
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [
+            huge,
+            "10000000000000000000000000000000000000001",
+            "10000000000000000000000000000000000000002"
+        ]
+    );
+    assert!(iteration_sequence(op("..", "7", "7"), SITE)
+        .unwrap()
+        .next()
+        .is_none());
+    assert_eq!(
+        iteration_sequence(op("..=", "7", "7"), SITE)
+            .unwrap()
+            .count(),
+        1
+    );
+    let values = iteration_sequence(op("..", "-3", "-1"), SITE)
+        .unwrap()
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(values, ["-3", "-2"]);
+}
+
+#[test]
+fn invalid_range_bounds_are_source_located_errors() {
+    for operator in ["..", "..="] {
+        for (start, end, message) in [
+            (n("3"), n("1"), "starting point must be less than or equal"),
+            (n("1.0"), n("3"), "exact integer"),
+            (n("1"), n("3.0"), "exact integer"),
+            (n("1/2"), n("3"), "exact integer"),
+            (Value::Bool(false), n("3"), "exact integer"),
+            (n("1"), Value::string("3"), "exact integer"),
+        ] {
+            let error = binary(operator, start, end, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+            assert!(error.message.contains(message), "{error}");
+        }
+    }
+}
+
+#[test]
+fn range_membership_and_empty_checks_validate_types_and_arity_without_breaking_strings() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let r = op("..", "1", "3");
+    assert!(rt
+        .method(r.clone(), "contains", vec![n("2")], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(r.clone(), "contains", vec![n("3")], SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    assert!(rt
+        .method(op("..=", "1", "3"), "contains", vec![n("3")], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(op("..", "7", "7"), "is_empty", vec![], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(op("..=", "7", "7"), "is_empty", vec![], SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    for value in [n("1.0"), n("3/2"), Value::string("2"), Value::Void] {
+        let error = rt
+            .method(r.clone(), "contains", vec![value], SITE)
+            .err()
+            .unwrap();
+        assert!(error
+            .to_string()
+            .starts_with("unit.rhm:3:7: range expected an exact integer"));
+    }
+    assert!(rt.method(r.clone(), "contains", vec![], SITE).is_err());
+    assert!(rt.method(r, "is_empty", vec![n("1")], SITE).is_err());
+    assert!(rt
+        .method(
+            Value::string("日本語"),
+            "contains",
+            vec![Value::string("本")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::Bool(true)));
 }

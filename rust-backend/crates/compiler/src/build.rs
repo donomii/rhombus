@@ -65,6 +65,10 @@ pub fn export_project(directory: &Path, rust: &str) -> io::Result<()> {
         directory.join("runtime/src/string.rs"),
         include_str!("../../runtime/src/string.rs"),
     )?;
+    fs::write(
+        directory.join("runtime/src/range.rs"),
+        include_str!("../../runtime/src/range.rs"),
+    )?;
     Ok(())
 }
 

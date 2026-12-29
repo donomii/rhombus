@@ -1,0 +1,71 @@
+#lang rhombus
+import "ranges/bounds.rhm" as bounds
+
+check (for List (n in 1..4): n) ~is [1, 2, 3]
+check (for List (n in 1..=4): n) ~is [1, 2, 3, 4]
+check (for List (n in -3 .. -1): n) ~is [-3, -2]
+check (for List (n in -3 ..= -1): n) ~is [-3, -2, -1]
+check (for List (n in 1+1..2*3): n) ~is [2, 3, 4, 5]
+check (for List (n in 2/2..=6/2): n) ~is [1, 2, 3]
+check (for List (n in 0xA..0xD): n) ~is [10, 11, 12]
+check (for List (n in 7..7): error("empty")) ~is []
+check (for List (n in 7..=7): n) ~is [7]
+check (7..7).is_empty() ~is #true
+check (7..=7).is_empty() ~is #false
+check (1..3).contains(0) ~is #false
+check (1..3).contains(1) ~is #true
+check (1..3).contains(3) ~is #false
+check (1..=3).contains(3) ~is #true
+check (1..3) ~is (1..3)
+check (1..2) != (1..=1) ~is #true
+check to_string(1..4) ~is "1 .. 4"
+check to_string(-3 ..= -1) ~is "-3 ..= -1"
+check to_string([1..2, 1..=1]) ~is "[1 .. 2, 1 ..= 1]"
+check "abc".contains("b") ~is #true
+// Ranges are reusable values with independent cursors, not consumed iterators.
+def r = 1..4
+check (for List (n in r): n) ~is [1, 2, 3]
+check (for List (n in r): n) ~is [1, 2, 3]
+check bounds.collect() ~is [-2, -1, 0, 1, 2]
+check bounds.collect(bounds.around(8)) ~is [8, 9, 10]
+check (for List (x in r, y in r): [x, y]) ~is [[1, 1], [2, 2], [3, 3]]
+// Parallel ranges and lists stop at the shortest in either position.
+check (for List (x in 0..9, y in [8, 9]): [x, y]) ~is [[0, 8], [1, 9]]
+check (for List (x in [8, 9], y in 0..9): [x, y]) ~is [[8, 0], [9, 1]]
+check (for List (x in 0..0, y in [1]): error("empty range")) ~is []
+check (for List (x in [], y in 0..1): error("empty list")) ~is []
+// Bounds and sequence expressions evaluate once, from left to right.
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+def ordered = for List (n in mark("a", 1)..mark("b", 3), x in mark("c", [8, 9])):
+  log := log +& "d"
+  [n, x]
+check ordered ~is [[1, 8], [2, 9]]
+check log ~is "abcdd"
+// Arbitrary exact integer endpoints never narrow to a machine index.
+def huge = 10000000000000000000000000000000000000000
+check (for List (n in huge..huge+3): n - huge) ~is [0, 1, 2]
+check (for List (n in -huge ..= -huge+2): n + huge) ~is [0, 1, 2]
+// This enormous range must stay lazy and stop after the three parallel items.
+check (for List (n in 0..huge, _ in [1, 2, 3]): n) ~is [0, 1, 2]
+check (for List (_ in [1, 2, 3], n in 0..huge): n) ~is [0, 1, 2]
+def captures = for List (mutable n in 0..2):
+  fun ():
+    n := n + 1
+    n
+check captures[0]() ~is 1
+check captures[1]() ~is 2
+check captures[0]() ~is 2
+def nested = for List (n in 1..3):
+  for List (m in n..=n+1): [n, m]
+check nested ~is [[[1, 1], [1, 2]], [[2, 2], [2, 3]]]
+def mutable total = 0
+for (n in 0..10000): total := total + n
+check total ~is 49995000
+// A function can return a range through the existing native tail-call path.
+fun relay(n):
+  if n == 0 | bounds.around(3) | relay(n - 1)
+check bounds.collect(relay(10000)) ~is [3, 4, 5]
+println("native range checks passed")

@@ -546,7 +546,7 @@ impl Parser {
                 };
                 if next.is_some_and(|(p, _, n)| n && p == precedence) {
                     return Err(self
-                        .error("comparison operators are non-associative; use parentheses or &&"));
+                        .error("range and comparison operators are non-associative in the current subset; use parentheses or &&"));
                 }
             }
         }
@@ -855,7 +855,7 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
     Some(match op {
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),
+        ".." | "..=" | "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),
         "div" | "mod" | "rem" => (45, false, false),

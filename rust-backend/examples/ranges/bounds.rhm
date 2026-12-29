@@ -1,0 +1,6 @@
+#lang rhombus
+def sample = -2..=2
+fun around(n): n..=n+2
+fun collect(items = sample):
+  for List (n in items): n
+export sample around collect

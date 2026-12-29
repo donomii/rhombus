@@ -1,0 +1,119 @@
+//! Finite ascending exact-integer ranges and fresh, lazy sequence cursors.
+use crate::{arity, number::Number, Error, Result, Site, Value};
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use std::{fmt, rc::Rc};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Range {
+    start: BigInt,
+    end: BigInt,
+    inclusive: bool,
+}
+
+fn integer(value: &Value) -> Result<BigInt> {
+    match value {
+        Value::Number(Number::Exact(n)) if n.is_integer() => Ok(n.to_integer()),
+        _ => Err(Error::new("range expected an exact integer")),
+    }
+}
+
+impl Range {
+    pub(crate) fn new(start: &Value, end: &Value, inclusive: bool) -> Result<Self> {
+        let start = integer(start)?;
+        let end = integer(end)?;
+        if start > end {
+            return Err(Error::new(
+                "range starting point must be less than or equal to ending point",
+            ));
+        }
+        Ok(Self {
+            start,
+            end,
+            inclusive,
+        })
+    }
+    fn includes(&self, value: &BigInt) -> bool {
+        value >= &self.start && (value < &self.end || self.inclusive && value == &self.end)
+    }
+}
+
+impl fmt::Display for Range {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} ..{} {}",
+            self.start,
+            if self.inclusive { "=" } else { "" },
+            self.end
+        )
+    }
+}
+
+pub(crate) fn method(range: &Range, name: &str, args: &[Value]) -> Option<Result<Value>> {
+    match name {
+        "is_empty" => {
+            Some(arity(args, 0).map(|()| Value::Bool(!range.inclusive && range.start == range.end)))
+        }
+        "contains" => Some((|| {
+            arity(args, 1)?;
+            Ok(Value::Bool(range.includes(&integer(&args[0])?)))
+        })()),
+        _ => None,
+    }
+}
+
+pub struct Sequence {
+    state: State,
+}
+
+enum State {
+    List {
+        values: Rc<Vec<Value>>,
+        index: usize,
+    },
+    Range {
+        range: Rc<Range>,
+        next: BigInt,
+    },
+}
+
+/// Retain shared immutable source storage, with an independent cursor for each
+/// loop evaluation. Ranges never allocate an intermediate list or narrow bounds.
+pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
+    let state =
+        match value {
+            Value::List(values) => State::List { values, index: 0 },
+            Value::Range(range) => State::Range {
+                next: range.start.clone(),
+                range,
+            },
+            _ => return Err(Error::new(
+                "for expected a list or range sequence; other sequence types are not implemented",
+            )
+            .at(site)),
+        };
+    Ok(Sequence { state })
+}
+
+impl Iterator for Sequence {
+    type Item = Value;
+    fn next(&mut self) -> Option<Value> {
+        match &mut self.state {
+            State::List { values, index } => {
+                let value = values.get(*index)?.clone();
+                *index += 1;
+                Some(value)
+            }
+            State::Range { range, next } => {
+                if !range.includes(next) {
+                    return None;
+                }
+                let value = Value::Number(Number::Exact(BigRational::from_integer(next.clone())));
+                *next += 1;
+                Some(value)
+            }
+        }
+    }
+}
+impl std::iter::FusedIterator for Sequence {}

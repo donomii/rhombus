@@ -66,7 +66,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
-* Parenthesized `for` loops over lists, parallel iteration, and `for List` comprehensions.
+* Finite ascending exact-integer ranges (`start..end`, `start..=end`),
+  `contains` and `is_empty`; lazy parenthesized `for` loops over lists and ranges,
+  parallel iteration, and `for List` comprehensions.
 * Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
   `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
   `println`, `to_string`, `List`,
@@ -212,7 +214,7 @@ and `~arity` declarations, multiple target values, binding guards (`when`/`unles
 annotations, syntax-object patterns and extensible binding operators remain
 unsupported. This is an initial matching subset, without exhaustiveness analysis.
 
-## List iteration and comprehensions
+## List and range iteration and comprehensions
 
 ```rhombus
 for (word in ["hello", "world"]):
@@ -222,10 +224,10 @@ def pairs = for List (n in [1, 2, 3], word in ["one", "two"]):
 check pairs ~is [[1, "one"], [2, "two"]]
 ```
 
-`for (pattern in sequence, ...)` evaluates and validates its list sequences
+`for (pattern in sequence, ...)` evaluates and validates its sequences
 once, from left to right, before iteration. All sequences see the surrounding
 scope, without any of the new pattern bindings. Parallel iteration stops at the
-shortest list; an empty list skips all bodies, but does not skip evaluating or
+shortest sequence; an empty sequence skips all bodies, but does not skip evaluating or
 validating the other sequences. An invalid earlier sequence stops before later
 sequence expressions. The retained immutable lists share their original storage;
 reassigning an outer source variable during the body does not change iteration.
@@ -237,7 +239,7 @@ out that element. Duplicate names within or across parallel patterns are errors.
 Bindings are fresh per iteration, so escaping closures retain separate values
 and mutable cells. They surround the body's own definition/`let` scope and do
 not escape the loop. Known imported exports and lexical references are checked
-in all sequence expressions and bodies, including bodies skipped by empty lists.
+in all sequence expressions and bodies, including bodies skipped by empty sequences.
 
 Plain `for` discards all body results and returns `#void`; its body may end in
 a definition. `for List` requires a final expression and collects one value per
@@ -247,19 +249,64 @@ Calls in a loop body are not tail calls because the iteration must resume;
 function bodies defined inside a loop and calls after a loop retain the usual
 tail-call behavior.
 
-Generated code uses Rust loops and shared list storage, without a sequence AST
+Generated code uses Rust loops, shared list storage and lazy range cursors, without a sequence AST
 interpreter. Iteration bindings and body environments still use the process
 arena and are not reclaimed; iteration therefore does not provide bounded
 memory use. `examples/for.rhm` covers effects, parallel stopping, scope, captures,
 modules, 32,768 iterations and 10,000 subsequent tail transfers.
 
 This initial subset requires one to 64 parenthesized parallel bindings, with an
-optional trailing comma. Only immutable lists are accepted as sequences. Ranges,
-strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
+optional trailing comma. Immutable lists and finite ascending integer ranges are
+accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, filters, break/final clauses, `keep_let`, `~into`,
 multiple-valued elements and reducers other than `List` remain unsupported.
 Ordinary nested loops are available, but the full extensible `for` clause and
 reducer protocols remain gaps.
+
+## Finite integer ranges
+
+```rhombus
+check (for List (n in 1..4): n) ~is [1, 2, 3]
+check (for List (n in 1..=4): n) ~is [1, 2, 3, 4]
+check (for List (n in -3 .. -1): n) ~is [-3, -2]
+check (1..3).contains(2) ~is #true
+check (7..7).is_empty() ~is #true
+```
+
+`start..end` includes the starting point and excludes the ending point;
+`start..=end` includes both. Bounds must be exact integers, with the start less
+than or equal to the end. Reversed bounds are errors, not descending ranges.
+Equal bounds produce an empty exclusive range or a singleton inclusive range.
+Bounds evaluate once, left to right, before construction validates them. Integer
+values and iteration use arbitrary precision, without conversion to a machine
+index. Rational literals that represent integers are accepted; inexact numbers,
+non-integral rationals and other values are errors.
+
+Ranges are reusable immutable values: they can be stored, exported, returned or
+captured. Each loop obtains a fresh independent cursor. No intermediate list or
+range-length allocation is needed. In particular, iterating `0..huge` in parallel
+with a three-element list produces only three results even when `huge` exceeds
+machine integer limits. This laziness does not reclaim the existing per-iteration
+environments or bound the size of a collected result list.
+
+`r.contains(n)` requires an exact integer and tests the endpoint rules;
+`r.is_empty()` tests whether the range contains no integers. Equality preserves
+the original bounds and endpoint inclusion, so `(1..2)` differs from `(1..=1)`
+even though they enumerate the same integers. Text conversion prints the bounds
+with spaces, such as `1 .. 3` or `1 ..= 3`. String `contains` retains its existing
+behavior. `examples/ranges.rhm` covers these rules, mixed parallel sequences,
+large bounds, evaluation order, captures, modules and native tail transfers.
+
+The bounded reader binds arithmetic inside range bounds. It currently requires
+parentheses when combining range and comparison/equality operators, for example
+`(1..3) == (1..3)`, and rejects chained ranges. Use parentheses around a range
+receiver before calling methods, and spaces before a negative upper bound:
+`-3 .. -1`. Open-ended ranges, omitted lower bounds, exclusive lower bounds,
+descending ranges, stepping, range binding patterns, `in` membership syntax,
+constructors and the remaining range methods are not implemented. The public
+`Listable` protocol, range list/call splices, and range-based string/list indexing
+and slicing overloads remain gaps; the currently supported splices still require
+lists.
 
 ## Unicode string operations
 
@@ -637,7 +684,8 @@ above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; final
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
-parenthesized list `for` loops and `for List` comprehensions; and single
+finite `..`/`..=` ranges; parenthesized list/range `for` loops and `for List`
+comprehensions; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
@@ -698,6 +746,7 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/for.scrbl`](../rhombus/rhombus/scribblings/reference/for.scrbl),
+[`reference/range.scrbl`](../rhombus/rhombus/scribblings/reference/range.scrbl),
 [`reference/def.scrbl`](../rhombus/rhombus/scribblings/reference/def.scrbl),
 [`reference/mutable.scrbl`](../rhombus/rhombus/scribblings/reference/mutable.scrbl),
 [`reference/match.scrbl`](../rhombus/rhombus/scribblings/reference/match.scrbl),

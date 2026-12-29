@@ -1,5 +1,7 @@
 //! Runtime for the initial native Rhombus subset. No Racket/Scheme linkage.
 pub mod number;
+pub mod range;
+pub use range::iteration_sequence;
 mod string;
 
 use number::Number;
@@ -64,6 +66,7 @@ pub enum Value {
     String(Rc<str>),
     Char(char),
     List(Rc<Vec<Value>>),
+    Range(Rc<range::Range>),
     Function(Rc<Function>),
     Module(Rc<Module>),
     Builtin(&'static str),
@@ -139,6 +142,7 @@ impl Value {
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
+            (Self::Range(a), Self::Range(b)) => a == b,
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
@@ -183,6 +187,7 @@ impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Number(n) => write!(f, "{n}"),
+            Self::Range(range) => write!(f, "{range}"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
@@ -418,6 +423,11 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
+        if let Value::Range(range) = &receiver {
+            if let Some(result) = range::method(range, name, &args) {
+                return result;
+            }
+        }
         if let Some(result) = string::method(&receiver, name, &args) {
             return result;
         }
@@ -591,18 +601,6 @@ pub fn destructure_list(
     .at(site))
 }
 
-/// The initial sequence subset is immutable lists. Cloning retains shared
-/// storage so iteration neither copies the whole list nor borrows the runtime.
-pub fn iteration_list(value: Value, site: Site) -> Result<Rc<Vec<Value>>> {
-    match value {
-        Value::List(values) => Ok(values),
-        _ => Err(Error::new(
-            "for expected a list sequence; other sequence types are not implemented",
-        )
-        .at(site)),
-    }
-}
-
 /// Probe a shape without creating bindings or turning a mismatch into an error.
 pub fn try_destructure_list(value: &Value, required: usize, rest: bool) -> Option<Vec<Value>> {
     let Value::List(values) = value else {
@@ -640,6 +638,11 @@ pub fn binary(op: &str, left: Value, right: Value, site: Site) -> Result<Value> 
 }
 fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
     match op {
+        ".." | "..=" => Ok(Value::Range(Rc::new(range::Range::new(
+            &left,
+            &right,
+            op == "..=",
+        )?))),
         "==" => Ok(Value::Bool(left.equals(&right))),
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {

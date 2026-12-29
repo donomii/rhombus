@@ -941,3 +941,69 @@ fn for_accepts_64_parallel_bindings_and_rejects_larger_headers() {
     let error = check(&format!("for List ({bindings}, extra in []): extra")).unwrap_err();
     assert!(error.message.contains("64 parallel bindings"), "{error:?}");
 }
+
+#[test]
+fn finite_range_tokens_and_arithmetic_bounds_preserve_source_locations() {
+    let tokens = lex("1..3  1.0..=3.0  -0xff .. -1").unwrap();
+    assert_eq!(tokens[1].kind, Kind::Op("..".into()));
+    assert_eq!(tokens[1].span.column, 2);
+    assert_eq!(tokens[4].kind, Kind::Op("..=".into()));
+    assert_eq!(tokens[4].span.column, 10);
+    let expr = expression("1 + 2..=4 * 5");
+    let ExprKind::Binary { op, left, right } = expr.kind else {
+        panic!("expected range")
+    };
+    assert_eq!(op, "..=");
+    assert!(matches!(left.kind, ExprKind::Binary { op, .. } if op == "+"));
+    assert!(matches!(right.kind, ExprKind::Binary { op, .. } if op == "*"));
+    check("for List (i in -3 .. -1): i").unwrap();
+    check("check (1..3) == (1..3) ~is #true").unwrap();
+    check("(1..3).contains(2)\n(1..3).is_empty()").unwrap();
+}
+
+#[test]
+fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
+    for source in [
+        "1..",
+        "..3",
+        "..",
+        "..=3",
+        "1 <.. 3",
+        "1 <..= 3",
+        "3 >=.. 1",
+        "3 >..= 1",
+        "1..2..3",
+        "1..=2..3",
+        "1..2 == 1..2",
+        "1 < 2..3",
+        "1..2 < 3",
+        "-3..-1",
+        "1...3",
+        "for (i in 1..): i",
+        "def 1..3 = 2",
+    ] {
+        assert!(
+            check(source).is_err(),
+            "accepted unsupported range syntax {source}"
+        );
+    }
+    assert!(check("(1..3).is_empty(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+}
+
+#[test]
+fn imported_range_bounds_are_checked_before_iteration_bindings_shadow_prefixes() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"data.rhm\" as data\nfor List (data in data.start..data.end): data + 1")
+            .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.start", "data.end"]);
+}
