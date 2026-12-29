@@ -37,10 +37,19 @@ pub enum PatternKind {
         mutable: bool,
     },
     Discard,
+    Literal(Literal),
     List {
         elements: Vec<Pattern>,
         rest: Option<Box<Pattern>>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Literal {
+    Number(String),
+    String(String),
+    Bool(bool),
+    Void,
 }
 
 impl Pattern {
@@ -53,7 +62,7 @@ impl Pattern {
                 PatternKind::Name { name, mutable } => {
                     bindings.push((name.as_str(), *mutable, pattern.span));
                 }
-                PatternKind::Discard => {}
+                PatternKind::Discard | PatternKind::Literal(_) => {}
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {
                         pending.push(rest);
@@ -131,6 +140,11 @@ pub enum ExprKind {
         params: Vec<Parameter>,
         rest: Option<Pattern>,
         body: Block,
+    },
+    Match {
+        target: Box<Expr>,
+        clauses: Vec<(Pattern, Block)>,
+        otherwise: Option<Block>,
     },
     Cond {
         clauses: Vec<(Expr, Block)>,

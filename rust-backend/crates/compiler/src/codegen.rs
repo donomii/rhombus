@@ -123,6 +123,17 @@ impl Generator {
             }
         }
     }
+    fn literal(&self, literal: &Literal, span: Span) -> String {
+        match literal {
+            Literal::Number(value) => format!(
+                "Value::number({value:?}).map_err(|e| e.at({}))?",
+                self.site(span)
+            ),
+            Literal::String(value) => format!("Value::string({value:?})"),
+            Literal::Bool(value) => format!("Value::Bool({value})"),
+            Literal::Void => "Value::Void".into(),
+        }
+    }
     /// Lower the supported pattern directly to Rust checks and extracted values.
     fn match_pattern(
         &mut self,
@@ -131,28 +142,54 @@ impl Generator {
         out: &mut String,
         bindings: &mut Vec<(String, bool, String)>,
     ) {
+        self.pattern_checks(pattern, value, out, bindings, false);
+    }
+    fn pattern_checks(
+        &mut self,
+        pattern: &Pattern,
+        value: String,
+        out: &mut String,
+        bindings: &mut Vec<(String, bool, String)>,
+        probe: bool,
+    ) {
         match &pattern.kind {
             PatternKind::Name { name, mutable } => bindings.push((name.clone(), *mutable, value)),
             PatternKind::Discard => {}
+            PatternKind::Literal(literal) => {
+                let literal = self.literal(literal, pattern.span);
+                let failure = if probe {
+                    "return Ok(None);".to_owned()
+                } else {
+                    format!(
+                        "return Err(Error::new(\"literal binding pattern did not match\").at({}));",
+                        self.site(pattern.span)
+                    )
+                };
+                writeln!(out, "if !({value}).equals(&({literal})) {{ {failure} }}").unwrap();
+            }
             PatternKind::List { elements, rest } => {
                 let parts = self.temp();
-                writeln!(
-                    out,
-                    "let {parts} = destructure_list({value}, {}, {}, {})?;",
-                    elements.len(),
-                    rest.is_some(),
-                    self.site(pattern.span)
-                )
-                .unwrap();
+                if probe {
+                    writeln!(out, "let Some({parts}) = try_destructure_list(&({value}), {}, {}) else {{ return Ok(None); }};", elements.len(), rest.is_some()).unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "let {parts} = destructure_list({value}, {}, {}, {})?;",
+                        elements.len(),
+                        rest.is_some(),
+                        self.site(pattern.span)
+                    )
+                    .unwrap();
+                }
                 for (index, element) in elements.iter().enumerate() {
                     let value = self.temp();
                     writeln!(out, "let {value} = {parts}[{index}].clone();").unwrap();
-                    self.match_pattern(element, value, out, bindings);
+                    self.pattern_checks(element, value, out, bindings, probe);
                 }
                 if let Some(rest) = rest {
                     let value = self.temp();
                     writeln!(out, "let {value} = {parts}[{}].clone();", elements.len()).unwrap();
-                    self.match_pattern(rest, value, out, bindings);
+                    self.pattern_checks(rest, value, out, bindings, probe);
                 }
             }
         }
@@ -304,6 +341,64 @@ impl Generator {
         }
         alternate
     }
+    fn matching(
+        &mut self,
+        target: &str,
+        clauses: &[(Pattern, Block)],
+        otherwise: Option<&Block>,
+        site: &str,
+        tail: bool,
+    ) -> String {
+        let mut alternate = if let Some(body) = otherwise {
+            if tail {
+                self.tail_scoped(body)
+            } else {
+                self.scoped(body)
+            }
+        } else {
+            let result = if tail { "Step" } else { "Value" };
+            format!(
+                "{{ Err::<{result}, _>(Error::new(\"match: no matching clause\").at({site}))? }}"
+            )
+        };
+        for (pattern, body) in clauses.iter().rev() {
+            let mut probe = String::new();
+            let mut bindings = vec![];
+            self.pattern_checks(
+                pattern,
+                format!("{target}.clone()"),
+                &mut probe,
+                &mut bindings,
+                true,
+            );
+            let values = bindings
+                .iter()
+                .map(|(_, _, value)| value.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let matched = if bindings.is_empty() {
+                "_".to_owned()
+            } else {
+                self.temp()
+            };
+            let mut selected = "{\n".to_owned();
+            if !bindings.is_empty() {
+                selected.push_str("let env = rt.scope(Some(env));\n");
+            }
+            for (index, (name, mutable, _)) in bindings.iter().enumerate() {
+                writeln!(selected, "rt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {matched}[{index}].clone());").unwrap();
+            }
+            // Body definitions have their own scope and can shadow the pattern.
+            selected.push_str(&if tail {
+                self.tail_scoped(body)
+            } else {
+                self.scoped(body)
+            });
+            selected.push_str("\n}");
+            alternate = format!("{{ if let Some({matched}) = (|| -> Result<Option<Vec<Value>>> {{ {probe} Ok(Some(vec![{values}])) }})()? {selected} else {alternate} }}");
+        }
+        alternate
+    }
     fn tail_expr(&mut self, expr: &Expr, out: &mut String) -> String {
         let site = self.site(expr.span);
         match &expr.kind {
@@ -326,6 +421,14 @@ impl Generator {
                 .unwrap();
                 let args = self.elements(args, out);
                 format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
+            }
+            ExprKind::Match {
+                target,
+                clauses,
+                otherwise,
+            } => {
+                let target = self.expr(target, out);
+                self.matching(&target, clauses, otherwise.as_ref(), &site, true)
             }
             ExprKind::Cond { clauses, otherwise } => {
                 self.cond(clauses, otherwise.as_ref(), &site, true)
@@ -424,6 +527,14 @@ impl Generator {
                 format!("index({receiver}, {index}, {site})?")
             }
             ExprKind::Block(body) => self.scoped(body),
+            ExprKind::Match {
+                target,
+                clauses,
+                otherwise,
+            } => {
+                let target = self.expr(target, out);
+                self.matching(&target, clauses, otherwise.as_ref(), &site, false)
+            }
             ExprKind::Cond { clauses, otherwise } => {
                 self.cond(clauses, otherwise.as_ref(), &site, false)
             }

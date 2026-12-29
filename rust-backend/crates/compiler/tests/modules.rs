@@ -242,3 +242,23 @@ fn pattern_bindings_shadow_prefix_metadata_and_check_initializer_members() {
     let error = modules::load(&entry).err().unwrap();
     assert!(error.contains("does not export missing"), "{error}");
 }
+
+#[test]
+fn match_clause_bindings_shadow_prefixes_and_dead_clauses_still_link() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("data.rhm"), "def items = [1]\nexport items").unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nmatch [data.items] | [data]: data.length() | _: 0",
+    )
+    .unwrap();
+    modules::load(&entry).unwrap();
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nmatch [] | []: 0 | _: data.private",
+    )
+    .unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(error.contains("does not export private"), "{error}");
+}

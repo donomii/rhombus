@@ -654,3 +654,26 @@ fn invalid_list_patterns_report_type_count_and_source_without_panics() {
         assert!(error.contains(expected), "{error}");
     }
 }
+
+#[test]
+fn list_shape_probes_distinguish_mismatch_from_success_without_modifying_values() {
+    let value = Value::list(vec![n("1"), n("2"), n("3")]);
+    assert!(try_destructure_list(&value, 2, false).is_none());
+    assert!(try_destructure_list(&value, 4, true).is_none());
+    assert_eq!(
+        Value::list(try_destructure_list(&value, 1, true).unwrap()).to_string(),
+        "[1, [2, 3]]"
+    );
+    assert_eq!(
+        Value::list(try_destructure_list(&value, 3, false).unwrap()).to_string(),
+        "[1, 2, 3]"
+    );
+    assert_eq!(value.to_string(), "[1, 2, 3]");
+    assert!(try_destructure_list(&Value::Void, 0, true).is_none());
+    assert!(try_destructure_list(&Value::string("abc"), 0, true).is_none());
+    assert!(try_destructure_list(&n("1"), 0, true).is_none());
+    assert!(try_destructure_list(&value, usize::MAX, true).is_none());
+    assert!(try_destructure_list(&Value::list(vec![]), 0, false)
+        .unwrap()
+        .is_empty());
+}

@@ -362,6 +362,41 @@ impl Resolver<'_> {
             }
             ExprKind::Function { params, rest, body } => self.function(params, rest, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
+            ExprKind::Match {
+                target,
+                clauses,
+                otherwise,
+            } => {
+                self.expr(target)?;
+                for (pattern, body) in clauses {
+                    let mut scope = HashMap::new();
+                    for (name, mutable, span) in pattern.bindings() {
+                        if scope
+                            .insert(
+                                name.to_owned(),
+                                Binding {
+                                    mutable,
+                                    module: false,
+                                },
+                            )
+                            .is_some()
+                        {
+                            return Err(Diagnostic::new(
+                                span,
+                                format!("duplicate match binding {name}"),
+                            ));
+                        }
+                    }
+                    // Clause bindings surround the body, whose own definitions
+                    // can shadow them. No names leak to another clause.
+                    self.scopes.push(scope);
+                    self.block(body, &[], false)?;
+                    self.scopes.pop();
+                }
+                if let Some(body) = otherwise {
+                    self.block(body, &[], false)?;
+                }
+            }
             ExprKind::Cond { clauses, otherwise } => {
                 for (test, body) in clauses {
                     self.expr(test)?;

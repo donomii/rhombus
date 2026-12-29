@@ -625,3 +625,68 @@ fn parameter_mismatches_preserve_matching_order_arity_and_source_locations() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_match_preserves_literal_equality_scopes_effects_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/match.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native match checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_match_failures_keep_the_source_and_prior_output_without_falling_through() {
+    for (source, expected) in [
+        ("print(\"before\")\nmatch [] | [x]: x", "case.rhm:2:1: match: no matching clause"),
+        ("print(\"before\")\nmatch 1 / 0 | _: 1", "case.rhm:2:7: division by zero"),
+        ("print(\"before\")\ndef [\"ok\", x] = [\"bad\", 1]", "case.rhm:2:6: literal binding pattern did not match"),
+        ("fun f(7 = 8): 1\nprint(\"before\")\nf()", "case.rhm:1:7: literal binding pattern did not match"),
+        ("fun f(error):\n  match 0 | 1: 2\nprint(\"before\")\nf(fun (): 9)", "case.rhm:2:3: match: no matching clause"),
+        ("fun loop(n):\n  if n == 0\n  | match n | 1: 0\n  | loop(n - 1)\nprint(\"before\")\nloop(10000)", "case.rhm:3:5: match: no matching clause"),
+        ("print(\"before\")\nmatch 9 | 9: error(\"selected body\") | _: print(\"late\")", "selected body"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_match_supports_the_full_documented_clause_limit() {
+    use std::fmt::Write;
+    let mut clauses = String::new();
+    for n in 0..64 {
+        writeln!(clauses, "| {n}: {n}").unwrap();
+    }
+    let source = format!("def answer = match 63\n{clauses}| ~else: error(\"wrong branch\")\ncheck answer ~is 63\nprintln(\"native match limit passed\")");
+    let (_temp, binary) = native(&source);
+    let result = Command::new(binary).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native match limit passed\n");
+}

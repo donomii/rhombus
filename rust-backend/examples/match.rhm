@@ -1,0 +1,108 @@
+#lang rhombus
+import "match/classify.rhm" as cases
+check cases.classify(["ok", 9]) ~is 9
+check cases.classify(["error", "bad", 1, 2]) ~is ["bad", [1, 2]]
+check cases.classify([]) ~is "empty"
+check cases.classify(#false) ~is "false"
+check cases.classify(#void) ~is "void"
+check cases.classify("other") ~is "other"
+
+// Literal patterns share ordinary equality, including exactness and signed zero.
+fun number_kind(value):
+  match value
+  | 1: "exact"
+  | 1.0: "inexact"
+  | -0.0: "negative zero"
+  | 0.0: "positive zero"
+  | 1/2: "rational"
+  | -7: "negative integer"
+  | 1000000000000000000000000000000: "big integer"
+  | ~else: "other"
+check number_kind(1) ~is "exact"
+check number_kind(1.0) ~is "inexact"
+check number_kind(-0.0) ~is "negative zero"
+check number_kind(0.0) ~is "positive zero"
+check number_kind(2/4) ~is "rational"
+check number_kind(-7) ~is "negative integer"
+check number_kind(1000000000000000000000000000000) ~is "big integer"
+check (match "文😀" | "文😀": 1 | ~else: 2) ~is 1
+check (match "é" | "é": 1 | ~else 2) ~is 2
+check (match #true | #false: 0 | #true: 1) ~is 1
+check (match 9 | ~else: 10) ~is 10
+
+def ["ok", result, #true, & [#void]] = ["ok", 2, #true, #void]
+check result + cases.only_seven(7) ~is 9
+fun default_literal(7 = 7): "seven"
+check default_literal() ~is "seven"
+check default_literal(7) ~is "seven"
+
+// The target runs once, and only the first matching body runs.
+def mutable effects = []
+fun target():
+  effects := effects ++ ["target"]
+  ["ok", [9], 10]
+def selected:
+  match target()
+  | ["no", & _]: error("wrong branch")
+  | ["ok", [n], & [tail]]:
+      effects := effects ++ ["first"]
+      n + tail
+  | _:
+      effects := effects ++ ["late"]
+      0
+check selected ~is 19
+check effects ~is ["target", "first"]
+check (match [1] | [x, y]: error("wrong length") | [x]: x) ~is 1
+check (match 5 | [x]: error("wrong type") | x: x + 1) ~is 6
+check (#false && (match error("skipped target") | _: 1)) ~is #false
+
+// Clause bindings surround the body's own definition scope.
+def x = 99
+def shadowed:
+  match [1]
+  | [x]:
+      def x = 2
+      x
+check shadowed ~is 2
+def let_shadowed:
+  match [1]
+  | [x]:
+      let x = x + 1
+      x
+check let_shadowed ~is 2
+check (match [1, 2] | [x]: 0 | ~else: x) ~is 99
+def reader:
+  match [10]
+  | [x]: fun (): x
+check reader() ~is 10
+def counter:
+  match [1]
+  | [mutable n]:
+      fun inc():
+        n := n + 1
+        n
+      inc
+check counter() ~is 2
+check counter() ~is 3
+fun default_match(x = match ["ok", 4] | ["ok", n]: n | ~else: 0): x
+check default_match() ~is 4
+fun forward_body(value):
+  match value
+  | [n]:
+      fun early(): later()
+      fun later(): n + 1
+      early()
+  | ~else: 0
+check forward_body([4]) ~is 5
+
+fun sum(n, acc = 0):
+  match n
+  | 0: acc
+  | remaining: sum(remaining - 1, acc + remaining)
+check sum(20000) ~is 200010000
+fun walk(xs, acc = 0):
+  match xs
+  | []: acc
+  | [head, & tail]: walk(tail, acc + head)
+check walk([1, 2, 3, 4]) ~is 10
+println("native match checks passed")
