@@ -64,7 +64,7 @@ class Subprocess(hand, output, input, error_output, desc, is_new):
     | #false
     | wait()
   method interrupt():
-    rkt.#{subprocess-kill}(hand)
+    rkt.#{subprocess-kill}(hand, #false)
   method kill():
     rkt.#{subprocess-kill}(hand, #true)
 
