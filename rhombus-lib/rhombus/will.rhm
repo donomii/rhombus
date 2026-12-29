@@ -29,5 +29,5 @@ class Executor(private _handle):
   fun from_handle(hand):
     ~who: who
     unless rkt.#{will-executor?}(hand)
-    | error(~who: who, "not a will-executor handle", hand)
+    | error(~who: who, "not a will-executor handle", error.val(hand))
     _Executor(hand)

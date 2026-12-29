@@ -5,6 +5,8 @@ import:
 
 check will.Executor() ~is_a will.Executor
 check will.Executor.from_handle(will.Executor().handle) ~is_a will.Executor
+check will.Executor.from_handle(#false) ~throws values("not a will-executor handle", "value: #false")
+check will.Executor.from_handle(42) ~throws values("not a will-executor handle", "value: 42")
 
 block:
   let we = will.Executor()
