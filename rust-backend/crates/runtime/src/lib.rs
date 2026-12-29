@@ -618,8 +618,13 @@ pub fn try_destructure_list(value: &Value, required: usize, rest: bool) -> Optio
 
 /// Append one call/list splice, reporting failure at its & source location.
 pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Result<()> {
-    let values = value.as_list().map_err(|e| e.at(site))?;
-    args.extend(values.iter().cloned());
+    match value {
+        Value::Range(range) => args.extend(range.to_list().map_err(|e| e.at(site))?),
+        value => {
+            let values = value.as_list().map_err(|e| e.at(site))?;
+            args.extend(values.iter().cloned());
+        }
+    }
     Ok(())
 }
 

@@ -67,7 +67,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
-  `contains` and `is_empty`; lazy parenthesized `for` loops over lists and ranges,
+  `contains`, `is_empty` and `to_list`, plus list/call range splices; lazy parenthesized `for` loops over lists and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
   single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
   `break_when`, `final_when` clauses.
@@ -411,10 +411,27 @@ parentheses when combining range and comparison/equality operators, for example
 receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Open-ended ranges, omitted lower bounds, exclusive lower bounds,
 descending ranges, stepping, range binding patterns, `in` membership syntax,
-constructors and the remaining range methods are not implemented. The public
-`Listable` protocol, range list/call splices, and range-based string/list indexing
-and slicing overloads remain gaps; the currently supported splices still require
-lists.
+constructors and the remaining range methods are not implemented. The
+general public `Listable` protocol and range-based string/list indexing and slicing
+overloads remain gaps.
+
+`r.to_list()` eagerly converts a finite range into a new immutable list, preserving
+exact integers and endpoint inclusion. Ranges also work in bracket list splices
+(`[0, & 1..4]`) and the single final positional call splice (`f(& 1..4)`).
+Each expansion starts afresh; it never consumes or modifies the range. Bounds
+and other operands evaluate once in textual order, and a failed splice stops
+later elements and entry into the callee. A range as an ordinary element remains
+a range, rather than expanding implicitly.
+
+Eager range expansion is limited to **1,000,000 elements per conversion or
+splice** in this implementation. This is an implementation resource budget,
+not a Rhombus language rule. The exact length is checked before allocation or
+iteration, so enormous ranges fail promptly at the method or `&` site. Huge
+endpoints with small differences still work. The limit does not apply to lazy
+`for` cursors or to existing list operands, and it does not bound the total size
+of a list assembled from multiple splices. Other allocation paths retain the
+runtime's existing memory limitations. `examples/range-lists.rhm` covers range
+conversion, reusable splices, defaults, ordered effects and native tail calls.
 
 ## Unicode string operations
 
@@ -505,9 +522,9 @@ fun prepend(x, & tail): [x, & tail]
 check prepend(1, 2, 3) ~is [1, 2, 3]
 ```
 
-Bracket list constructions accept `& list_expression` at any element position,
+Bracket list constructions accept `& list_or_range_expression` at any element position,
 including multiple splices and an optional trailing comma. Ordinary elements
-contribute one value; each splice contributes its list's elements in order.
+contribute one value; each splice contributes its list or range elements in order.
 Expressions are evaluated once, from left to right. A splice is checked before
 later elements are evaluated, so an invalid operand stops subsequent effects and
 reports a language error at its `&` source location. The result is a new immutable
@@ -520,8 +537,8 @@ code shares the ordered value-assembly path with calls. See
 `examples/list-splices.rhm` for source-order effects, empty and nested splices,
 closures, exports and 10,000 native tail transfers.
 
-This increment implements bracket constructions with immutable list operands.
-Other public `Listable` types, repetition splices (`...`), named `List[...]`
+Bracket constructions support immutable list and finite integer range operands.
+The eager range budget above applies to each range splice. Other public `Listable` types, repetition splices (`...`), named `List[...]`
 syntax, and multiple/non-final binding rest splices remain unsupported. Lists
 still use copied Rust vectors rather than persistent tree lists. Function calls continue to accept
 only one final splice; bracket constructions have no such position/count limit.
@@ -660,11 +677,11 @@ an outer binding with the same name remains visible, including in default
 closures. Rest pattern names are immutable unless marked `mutable`, and cannot
 duplicate other parameter names or body definitions.
 
-A call can supply ordinary arguments followed by one final `& list_expression`.
-The list's elements become separate positional arguments. An empty list supplies
+A call can supply ordinary arguments followed by one final `& list_or_range_expression`.
+Its elements become separate positional arguments. An empty list or range supplies
 none, and optional defaults apply to omitted positions after splicing. Callee
 lookup/evaluation precedes argument evaluation; each argument and the final splice
-are evaluated once in textual order. A non-list splice reports a source-located
+are evaluated once in textual order. An unsupported splice operand reports a source-located
 language error at `&` before entering the callee. Calls to functions, builtins,
 imported module functions and supported methods all use this path. Forwarded
 calls preserve tail position. `examples/rest.rhm` covers these interactions and
@@ -673,7 +690,8 @@ calls preserve tail position. `examples/rest.rhm` covers these interactions and
 This initial subset accepts **only a single final call splice**, optionally
 followed by a trailing comma. Multiple splices and non-final splices are rejected
 explicitly, leaving their more general evaluation rules for a later increment.
-Splice operands currently support immutable lists; other public `Listable` types
+Splice operands currently support immutable lists and finite integer ranges
+(with the eager range budget above); other public `Listable` types
 are not yet implemented. Repetition rest parameters and keyword rest arguments
 remain unsupported. Bracket list-construction splices are supported separately,
 as described above.
@@ -790,7 +808,7 @@ arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; final
-list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
+list/range splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/range `for` loops and `for List`
 comprehensions; prefix loop guard clauses; `any`/`all` and single-value

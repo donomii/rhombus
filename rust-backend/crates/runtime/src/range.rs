@@ -2,6 +2,7 @@
 use crate::{arity, number::Number, Error, Result, Site, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
+use num_traits::ToPrimitive;
 use std::{fmt, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +34,31 @@ impl Range {
             inclusive,
         })
     }
+    /// Eager conversion has a separate budget from lazy iteration. Check the
+    /// exact length before allocating or walking the range, including enormous
+    /// endpoints whose difference is small.
+    pub(crate) fn to_list(&self) -> Result<Vec<Value>> {
+        const MAX_RANGE_LIST_LENGTH: usize = 1_000_000;
+        let length = &self.end - &self.start + BigInt::from(u8::from(self.inclusive));
+        let length = length
+            .to_usize()
+            .filter(|&n| n <= MAX_RANGE_LIST_LENGTH)
+            .ok_or_else(|| {
+                Error::new("range list conversion exceeds the current limit (1000000 elements)")
+            })?;
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(length)
+            .map_err(|_| Error::new("could not allocate range list"))?;
+        let mut next = self.start.clone();
+        for _ in 0..length {
+            values.push(Value::Number(Number::Exact(BigRational::from_integer(
+                next.clone(),
+            ))));
+            next += 1;
+        }
+        Ok(values)
+    }
     fn includes(&self, value: &BigInt) -> bool {
         value >= &self.start && (value < &self.end || self.inclusive && value == &self.end)
     }
@@ -55,6 +81,10 @@ pub(crate) fn method(range: &Range, name: &str, args: &[Value]) -> Option<Result
         "is_empty" => {
             Some(arity(args, 0).map(|()| Value::Bool(!range.inclusive && range.start == range.end)))
         }
+        "to_list" => Some((|| {
+            arity(args, 0)?;
+            Ok(Value::list(range.to_list()?))
+        })()),
         "contains" => Some((|| {
             arity(args, 1)?;
             Ok(Value::Bool(range.includes(&integer(&args[0])?)))

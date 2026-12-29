@@ -1,0 +1,46 @@
+#lang rhombus
+
+check (1..4).to_list() ~is [1, 2, 3]
+check (1..=4).to_list() ~is [1, 2, 3, 4]
+check (4..4).to_list() ~is []
+check (4..=4).to_list() ~is [4]
+check (-3 ..= -1).to_list() ~is [-3, -2, -1]
+def huge = 10000000000000000000000000000000000000000
+check (huge..=huge+2).to_list() ~is [huge, huge+1, huge+2]
+check (-huge .. -huge+2).to_list() ~is [-huge, -huge+1]
+
+def r = 2..5
+check [0, & r, 6, & 8..=9, & 7..7] ~is [0, 2, 3, 4, 6, 8, 9]
+check [r] ~is [2..5]
+check [& r, & r] ~is [2, 3, 4, 2, 3, 4]
+check (for List (n in r): n) ~is [2, 3, 4]
+def copied = r.to_list()
+check copied.set(0, 99) ~is [99, 3, 4]
+check r.to_list() ~is [2, 3, 4]
+
+fun sum(a, b = 10, c = 20): a + b + c
+check sum(& 1..4) ~is 6
+check sum(1, & 2..=3) ~is 6
+check sum(1, & 7..7) ~is 31
+check List(& huge..=huge+1) ~is [huge, huge+1]
+check [0].append(& 0..0) ~is [0]
+fun rest(& xs): xs
+check rest(& r) ~is [2, 3, 4]
+check rest(& r) ~is [2, 3, 4]
+
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+check [mark("a", 0), & mark("b", 1)..mark("c", 3), mark("d", 4)] ~is [0, 1, 2, 4]
+check log ~is "abcd"
+log := ""
+check mark("f", sum)(mark("a", 1), & mark("b", 2)..mark("c", 4)) ~is 6
+check log ~is "fabc"
+
+fun bounce(n, & xs):
+  if n == 0
+  | xs
+  | bounce(n-1, & 1..4)
+check bounce(10000, & 1..4) ~is [1, 2, 3]
+println("native range list checks passed")
