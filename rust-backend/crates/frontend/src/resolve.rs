@@ -1,6 +1,6 @@
 use crate::ast::*;
 use crate::diagnostic::{Diagnostic, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const BUILTINS: &[&str] = &["print", "println", "to_string", "List", "error"];
 pub const METHODS: &[&str] = &["length", "get", "set", "add", "reverse", "map", "to_string"];
@@ -10,16 +10,27 @@ pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
         scopes: vec![],
         depth: 0,
     }
-    .block(&program.body, &[])
+    .block(&program.body, &[], true)
+}
+
+#[derive(Clone, Copy)]
+struct Binding {
+    mutable: bool,
+    module: bool,
 }
 
 struct Resolver {
-    scopes: Vec<HashMap<String, bool>>,
+    scopes: Vec<HashMap<String, Binding>>,
     depth: usize,
 }
 
 impl Resolver {
-    fn block(&mut self, body: &Block, params: &[(String, Span)]) -> Result<(), Diagnostic> {
+    fn block(
+        &mut self,
+        body: &Block,
+        params: &[(String, Span)],
+        module_body: bool,
+    ) -> Result<(), Diagnostic> {
         if self.depth >= 128 {
             return Err(Diagnostic::new(
                 body.first().map_or(Span::default(), |s| s.span),
@@ -29,7 +40,16 @@ impl Resolver {
         self.depth += 1;
         let mut scope = HashMap::new();
         for (name, span) in params {
-            if scope.insert(name.clone(), false).is_some() {
+            if scope
+                .insert(
+                    name.clone(),
+                    Binding {
+                        mutable: false,
+                        module: false,
+                    },
+                )
+                .is_some()
+            {
                 return Err(Diagnostic::new(
                     *span,
                     format!("duplicate parameter {name}"),
@@ -38,17 +58,67 @@ impl Resolver {
         }
         for stmt in body {
             if let StmtKind::Define { name, mutable, .. } = &stmt.kind {
-                if scope.insert(name.clone(), *mutable).is_some() {
+                if scope
+                    .insert(
+                        name.clone(),
+                        Binding {
+                            mutable: *mutable,
+                            module: false,
+                        },
+                    )
+                    .is_some()
+                {
                     return Err(Diagnostic::new(
                         stmt.span,
                         format!("duplicate definition {name}"),
                     ));
                 }
             }
+            if let StmtKind::Import(imports) = &stmt.kind {
+                if !module_body {
+                    return Err(Diagnostic::new(
+                        stmt.span,
+                        "file imports are currently supported only in a module body",
+                    ));
+                }
+                for import in imports {
+                    if scope
+                        .insert(
+                            import.alias.clone(),
+                            Binding {
+                                mutable: false,
+                                module: true,
+                            },
+                        )
+                        .is_some()
+                    {
+                        return Err(Diagnostic::new(
+                            import.span,
+                            format!("duplicate definition {}", import.alias),
+                        ));
+                    }
+                }
+            }
         }
         self.scopes.push(scope);
+        let mut exported = HashSet::new();
         for stmt in body {
             match &stmt.kind {
+                StmtKind::Import(_) => {}
+                StmtKind::Export(names) => {
+                    if !module_body {
+                        return Err(Diagnostic::new(
+                            stmt.span,
+                            "export is allowed only in a module body",
+                        ));
+                    }
+                    for (name, span) in names {
+                        self.lookup(name, *span)?;
+                        if !exported.insert(name) {
+                            return Err(Diagnostic::new(*span, format!("duplicate export {name}")));
+                        }
+                    }
+                }
                 StmtKind::Define { value, .. } | StmtKind::Expr(value) => self.expr(value)?,
                 StmtKind::Assign { name, value } => {
                     if !self.lookup(name, stmt.span)? {
@@ -71,14 +141,26 @@ impl Resolver {
     }
     fn lookup(&self, name: &str, span: Span) -> Result<bool, Diagnostic> {
         for scope in self.scopes.iter().rev() {
-            if let Some(mutable) = scope.get(name) {
-                return Ok(*mutable);
+            if let Some(binding) = scope.get(name) {
+                return Ok(binding.mutable);
             }
         }
         if BUILTINS.contains(&name) {
             return Ok(false);
         }
         Err(Diagnostic::new(span, format!("unbound identifier {name}")))
+    }
+    fn is_module(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Name(name) => self
+                .scopes
+                .iter()
+                .rev()
+                .find_map(|s| s.get(name))
+                .is_some_and(|b| b.module),
+            ExprKind::Member { receiver, .. } => self.is_module(receiver),
+            _ => false,
+        }
     }
     fn expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         if self.depth >= 128 {
@@ -89,6 +171,15 @@ impl Resolver {
         }
         self.depth += 1;
         match &expr.kind {
+            ExprKind::Member { receiver, .. } => {
+                if !self.is_module(receiver) {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "field access is currently supported only on imported module prefixes",
+                    ));
+                }
+                self.expr(receiver)?;
+            }
             ExprKind::Name(name) => {
                 self.lookup(name, expr.span)?;
             }
@@ -113,7 +204,7 @@ impl Resolver {
                 name,
                 args,
             } => {
-                if !METHODS.contains(&name.as_str()) {
+                if !METHODS.contains(&name.as_str()) && !self.is_module(receiver) {
                     return Err(Diagnostic::new(
                         expr.span,
                         format!("method {name} is not implemented by the Rust backend yet"),
@@ -128,12 +219,12 @@ impl Resolver {
                 self.expr(receiver)?;
                 self.expr(index)?;
             }
-            ExprKind::Function { params, body } => self.block(body, params)?,
-            ExprKind::Block(body) => self.block(body, &[])?,
+            ExprKind::Function { params, body } => self.block(body, params, false)?,
+            ExprKind::Block(body) => self.block(body, &[], false)?,
             ExprKind::If { condition, yes, no } => {
                 self.expr(condition)?;
-                self.block(yes, &[])?;
-                self.block(no, &[])?;
+                self.block(yes, &[], false)?;
+                self.block(no, &[], false)?;
             }
             _ => {}
         }

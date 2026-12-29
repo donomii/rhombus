@@ -165,3 +165,42 @@ fn excessive_expression_nesting_is_a_diagnostic() {
     let source = format!("{}1{}", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn file_imports_exports_and_qualified_members() {
+    let program = check("import:\n  \"path/math.rhm\"\n  \"other-file.rhm\" as other\nexport: answer math\ndef answer = math.square(other.value)\n").unwrap();
+    let StmtKind::Import(imports) = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(imports[0].alias, "math");
+    assert_eq!(imports[1].alias, "other");
+    check("import: \"math.rhm\"\nexport:\n  x y\n  math\ndef x = math.pi\ndef y = math.square(2)")
+        .unwrap();
+    // A local binding shadows a module prefix, including inside closures.
+    assert!(check("import \"math.rhm\"\nfun f(math): math.pi")
+        .unwrap_err()
+        .message
+        .contains("field access"));
+}
+
+#[test]
+fn rejects_invalid_module_forms_and_scopes() {
+    for (source, message) in [
+        ("import \"other-file.rhm\"", "use as"),
+        ("import \"\"", "empty"),
+        ("import\n  \"math.rhm\"", "quoted"),
+        ("import \"math.rhm\"\ndef math = 1", "duplicate definition"),
+        ("export missing", "unbound identifier"),
+        ("def x = 1\nexport x\nexport x", "duplicate export"),
+        ("fun f():\n  import \"math.rhm\"\n  1", "module body"),
+        ("fun f():\n  export f\n  1", "module body"),
+        ("import \"math.rhm\" open", "expected a new statement"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains(message),
+            "{source}: {}",
+            error.message
+        );
+    }
+}

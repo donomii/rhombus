@@ -1,0 +1,7 @@
+#lang rhombus
+1 + 2
+"text"
+[1, "two"]
+"😀"[0]
+#false
+#void

@@ -1,0 +1,19 @@
+#lang rhombus
+export:
+  count
+  bump
+  length
+  selected
+  replace
+println("state initialized")
+def mutable count = 0
+def hidden = 99
+fun bump():
+  count := count + 1
+  count
+fun length(): 17
+
+def mutable selected = fun (x): "original"
+fun replace():
+  selected := fun (x): "replacement"
+  0

@@ -1,0 +1,26 @@
+# Public dependencies
+
+The frontend and compiler driver use the Rust standard library and local workspace
+crates. The runtime uses these public Rust projects:
+
+| Crate | Locked version | Public repository | License chosen for redistribution |
+| --- | --- | --- | --- |
+| num-bigint | 0.4.6 | https://github.com/rust-num/num-bigint | MIT |
+| num-rational | 0.4.2 | https://github.com/rust-num/num-rational | MIT |
+| num-traits | 0.2.19 | https://github.com/rust-num/num-traits | MIT |
+| num-integer (transitive) | 0.1.47 | https://github.com/rust-num/num-integer | MIT |
+| autocfg (build time) | 1.5.2 | https://github.com/cuviper/autocfg | MIT |
+
+All are offered under MIT OR Apache-2.0; copies of the MIT texts with their
+copyright notices are in `licenses/`. Keep these notices when redistributing
+native executables. Exported projects include the same notices. The root Cargo
+lockfile and exported-program lockfile pin versions and registry checksums.
+
+`num-bigint` provides arbitrary-precision integers, and `num-rational` provides
+normalized arbitrary-precision rationals. We use their public APIs rather than
+copying numeric implementations. API reference:
+https://docs.rs/num-rational/0.4.2/num_rational/type.BigRational.html
+
+Rust and its standard library are supplied by the user's Rust toolchain, which
+has its own public license notices. Native binaries also use the platform's
+normal system libraries and linker. No Racket or Scheme runtime is embedded.

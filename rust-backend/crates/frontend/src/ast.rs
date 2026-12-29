@@ -15,6 +15,8 @@ pub struct Stmt {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StmtKind {
+    Import(Vec<Import>),
+    Export(Vec<(String, Span)>),
     Define {
         name: String,
         mutable: bool,
@@ -32,6 +34,13 @@ pub enum StmtKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Import {
+    pub path: String,
+    pub alias: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -39,6 +48,10 @@ pub struct Expr {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExprKind {
+    Member {
+        receiver: Box<Expr>,
+        name: String,
+    },
     Number(String),
     String(String),
     Bool(bool),

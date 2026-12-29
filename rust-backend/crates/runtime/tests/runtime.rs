@@ -1,0 +1,130 @@
+use rhombus_rust_runtime::*;
+
+const SITE: Site = Site {
+    file: "unit.rhm",
+    line: 3,
+    column: 7,
+};
+fn n(s: &str) -> Value {
+    Value::number(s).unwrap()
+}
+fn op(op: &str, a: &str, b: &str) -> Value {
+    binary(op, n(a), n(b), SITE).unwrap()
+}
+
+#[test]
+fn exact_integers_and_rationals_do_not_overflow_or_round() {
+    assert_eq!(op("+", "1/3", "1/6").to_string(), "1/2");
+    assert_eq!(
+        op(
+            "*",
+            "1000000000000000000000000000000",
+            "1000000000000000000000000000000"
+        )
+        .to_string(),
+        format!("1{}", "0".repeat(60))
+    );
+    assert_eq!(
+        op("**", "2", "100").to_string(),
+        "1267650600228229401496703205376"
+    );
+    assert_eq!(op("**", "2", "-3").to_string(), "1/8");
+    assert_eq!(n("-0xff").to_string(), "-255");
+}
+
+#[test]
+fn remainder_and_modulo_have_distinct_signs() {
+    assert_eq!(op("rem", "-5", "2").to_string(), "-1");
+    assert_eq!(op("mod", "-5", "2").to_string(), "1");
+    assert_eq!(op("mod", "5", "-2").to_string(), "-1");
+    assert_eq!(op("div", "-5", "2").to_string(), "-2");
+    assert_eq!(op("div", "5.0", "2").to_string(), "2.0");
+}
+
+#[test]
+fn equality_preserves_exactness_and_float_comparison_preserves_precision() {
+    assert!(!n("1").equals(&n("1.0")));
+    assert!(!n("0.0").equals(&n("-0.0")));
+    assert_eq!(
+        op(">", "9007199254740993", "9007199254740992.0").to_string(),
+        "#true"
+    );
+}
+
+#[test]
+fn numeric_errors_are_reported_with_source_locations() {
+    for (op, a, b) in [
+        ("/", "1", "0"),
+        ("div", "1", "0"),
+        ("**", "0", "-1"),
+        ("div", "1/2", "3"),
+        ("**", "2", "1000001"),
+    ] {
+        let error = binary(op, n(a), n(b), SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+    assert!(Value::number("1/0").is_err());
+}
+
+#[test]
+fn environments_preserve_lexical_scope_and_initialization() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let root = rt.scope(None);
+    rt.declare(root, "x", true);
+    assert!(rt
+        .get(root, "x", SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("before initialization"));
+    rt.initialize(root, "x", n("1"));
+    let child = rt.scope(Some(root));
+    rt.assign(child, "x", n("2"), SITE).unwrap();
+    assert_eq!(rt.get(root, "x", SITE).unwrap().to_string(), "2");
+    rt.bind(child, "x", n("3"));
+    assert!(rt.assign(child, "x", n("4"), SITE).is_err());
+    assert_eq!(rt.get(child, "x", SITE).unwrap().to_string(), "3");
+}
+
+#[test]
+fn unicode_indexing_and_immutable_lists() {
+    assert_eq!(
+        index(Value::string("a😀"), n("1"), SITE)
+            .unwrap()
+            .to_string(),
+        "😀"
+    );
+    assert!(index(Value::string("a"), n("-1"), SITE).is_err());
+    assert!(index(Value::string("a"), n("1.0"), SITE).is_err());
+    let xs = Value::list(vec![n("1"), n("2")]);
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    assert_eq!(
+        rt.method(xs.clone(), "set", vec![n("0"), n("9")], SITE)
+            .unwrap()
+            .to_string(),
+        "[9, 2]"
+    );
+    assert_eq!(xs.to_string(), "[1, 2]");
+}
+
+#[test]
+fn io_failure_is_a_language_error() {
+    struct Fails;
+    impl std::io::Write for Fails {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("closed"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut out = Fails;
+    let mut rt = Runtime::new(&mut out);
+    let error = rt
+        .call(Value::Builtin("println"), vec![n("1")], SITE)
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("unit.rhm:3:7: output failed"));
+}

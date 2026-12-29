@@ -1,0 +1,495 @@
+//! Runtime for the initial native Rhombus subset. No Racket/Scheme linkage.
+pub mod number;
+
+use number::Number;
+use std::{collections::HashMap, fmt, io::Write, rc::Rc};
+
+pub type Result<T> = std::result::Result<T, Error>;
+pub type EnvId = usize;
+pub type Code = fn(&mut Runtime<'_>, EnvId, Vec<Value>) -> Result<Value>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Site {
+    pub file: &'static str,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Error {
+    pub message: String,
+    pub site: Option<Site>,
+}
+
+impl Error {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            site: None,
+        }
+    }
+    pub fn at(mut self, site: Site) -> Self {
+        if self.site.is_none() {
+            self.site = Some(site);
+        }
+        self
+    }
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(s) = self.site {
+            write!(f, "{}:{}:{}: ", s.file, s.line, s.column)?;
+        }
+        write!(f, "{}", self.message)
+    }
+}
+impl std::error::Error for Error {}
+
+#[derive(Clone)]
+pub enum Value {
+    Number(Number),
+    Bool(bool),
+    String(Rc<str>),
+    Char(char),
+    List(Rc<Vec<Value>>),
+    Function(Rc<Function>),
+    Module(Rc<Module>),
+    Builtin(&'static str),
+    Void,
+}
+
+pub struct Module {
+    env: EnvId,
+    exports: Vec<String>,
+}
+
+pub struct Function {
+    pub arity: usize,
+    pub captured: EnvId,
+    pub code: Code,
+}
+
+impl Value {
+    pub fn number(s: &str) -> Result<Self> {
+        Number::parse(s).map(Self::Number)
+    }
+    pub fn string(s: &str) -> Self {
+        Self::String(s.into())
+    }
+    pub fn list(xs: Vec<Self>) -> Self {
+        Self::List(Rc::new(xs))
+    }
+    pub fn function(arity: usize, captured: EnvId, code: Code) -> Self {
+        Self::Function(Rc::new(Function {
+            arity,
+            captured,
+            code,
+        }))
+    }
+    pub fn module(env: EnvId, exports: Vec<String>) -> Self {
+        Self::Module(Rc::new(Module { env, exports }))
+    }
+    pub fn truthy(&self) -> bool {
+        !matches!(self, Self::Bool(false))
+    }
+    pub fn equals(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => a.equals(b),
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::String(a), Self::String(b)) => a == b,
+            (Self::Char(a), Self::Char(b)) => a == b,
+            (Self::List(a), Self::List(b)) => {
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
+            }
+            (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
+            (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
+            (Self::Builtin(a), Self::Builtin(b)) => a == b,
+            (Self::Void, Self::Void) => true,
+            _ => false,
+        }
+    }
+    fn as_number(&self) -> Result<&Number> {
+        if let Self::Number(n) = self {
+            Ok(n)
+        } else {
+            Err(Error::new("expected a number"))
+        }
+    }
+    fn index(&self) -> Result<usize> {
+        self.as_number()?.index()
+    }
+    fn as_list(&self) -> Result<&Vec<Value>> {
+        if let Self::List(l) = self {
+            Ok(l)
+        } else {
+            Err(Error::new("expected a list"))
+        }
+    }
+    fn repr(&self) -> String {
+        match self {
+            Self::String(s) => format!("{s:?}"),
+            Self::Char(c) => format!("Char{:?}", c.to_string()),
+            _ => self.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Number(n) => write!(f, "{n}"),
+            Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
+            Self::String(s) => write!(f, "{s}"),
+            Self::Char(c) => write!(f, "{c}"),
+            Self::Void => write!(f, "#void"),
+            Self::Function(_) => write!(f, "#<function>"),
+            Self::Module(_) => write!(f, "#<module>"),
+            Self::Builtin(name) => write!(f, "#<function:{name}>"),
+            Self::List(xs) => {
+                write!(f, "[")?;
+                for (i, x) in xs.iter().enumerate() {
+                    if i != 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{}", x.repr())?;
+                }
+                write!(f, "]")
+            }
+        }
+    }
+}
+
+struct Binding {
+    mutable: bool,
+    value: Option<Value>,
+}
+struct Environment {
+    parent: Option<EnvId>,
+    bindings: HashMap<String, Binding>,
+}
+
+/// Environments are arena-owned for the duration of a process. This avoids
+/// reference-counting cycles for recursive closures, but is not a tracing GC.
+/// Dead environments are not reclaimed yet; see the compatibility roadmap.
+pub struct Runtime<'a> {
+    environments: Vec<Environment>,
+    modules: Vec<Value>,
+    output: &'a mut dyn Write,
+    call_depth: usize,
+}
+
+impl<'a> Runtime<'a> {
+    pub fn new(output: &'a mut dyn Write) -> Self {
+        Self {
+            environments: vec![],
+            modules: vec![],
+            output,
+            call_depth: 0,
+        }
+    }
+    pub fn install_module(&mut self, module: Value) {
+        self.modules.push(module);
+    }
+    pub fn module(&self, id: usize) -> Result<Value> {
+        self.modules
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::new("module dependency is not initialized"))
+    }
+    /// Resolve exported functions before evaluating their call arguments.
+    /// A non-module receiver continues through the ordinary method path.
+    pub fn module_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
+        if matches!(receiver, Value::Module(_)) {
+            self.member(receiver.clone(), name, site).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+    pub fn member(&self, receiver: Value, name: &str, site: Site) -> Result<Value> {
+        let Value::Module(module) = receiver else {
+            return Err(Error::new("expected an imported module prefix").at(site));
+        };
+        if !module.exports.iter().any(|export| export == name) {
+            return Err(Error::new(format!("module does not export {name}")).at(site));
+        }
+        self.get(module.env, name, site)
+    }
+    /// A module prints each non-void expression result in expression mode.
+    pub fn display_result(&mut self, value: Value, site: Site) -> Result<()> {
+        if !matches!(value, Value::Void) {
+            writeln!(self.output, "{}", value.repr()).map_err(|e| io_error(e).at(site))?;
+        }
+        Ok(())
+    }
+    pub fn scope(&mut self, parent: Option<EnvId>) -> EnvId {
+        let id = self.environments.len();
+        self.environments.push(Environment {
+            parent,
+            bindings: HashMap::new(),
+        });
+        id
+    }
+    pub fn declare(&mut self, env: EnvId, name: &str, mutable: bool) {
+        self.environments[env].bindings.insert(
+            name.into(),
+            Binding {
+                mutable,
+                value: None,
+            },
+        );
+    }
+    pub fn initialize(&mut self, env: EnvId, name: &str, value: Value) {
+        self.environments[env]
+            .bindings
+            .get_mut(name)
+            .expect("resolved declaration")
+            .value = Some(value);
+    }
+    pub fn bind(&mut self, env: EnvId, name: &str, value: Value) {
+        self.declare(env, name, false);
+        self.initialize(env, name, value);
+    }
+    fn find(&self, mut env: EnvId, name: &str) -> Option<EnvId> {
+        loop {
+            if self.environments[env].bindings.contains_key(name) {
+                return Some(env);
+            }
+            env = self.environments[env].parent?;
+        }
+    }
+    pub fn get(&self, env: EnvId, name: &str, site: Site) -> Result<Value> {
+        if let Some(id) = self.find(env, name) {
+            return self.environments[id].bindings[name]
+                .value
+                .clone()
+                .ok_or_else(|| Error::new(format!("{name} used before initialization")).at(site));
+        }
+        match name {
+            "print" => Ok(Value::Builtin("print")),
+            "println" => Ok(Value::Builtin("println")),
+            "to_string" => Ok(Value::Builtin("to_string")),
+            "List" => Ok(Value::Builtin("List")),
+            "error" => Ok(Value::Builtin("error")),
+            _ => Err(Error::new(format!("unbound identifier {name}")).at(site)),
+        }
+    }
+    pub fn assign(&mut self, env: EnvId, name: &str, value: Value, site: Site) -> Result<()> {
+        let id = self
+            .find(env, name)
+            .ok_or_else(|| Error::new(format!("unbound identifier {name}")).at(site))?;
+        let binding = self.environments[id].bindings.get_mut(name).unwrap();
+        if !binding.mutable {
+            return Err(Error::new(format!("immutable binding {name}")).at(site));
+        }
+        if binding.value.is_none() {
+            return Err(Error::new(format!("{name} assigned before initialization")).at(site));
+        }
+        binding.value = Some(value);
+        Ok(())
+    }
+    pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
+        if self.call_depth >= 256 {
+            return Err(Error::new("native call depth limit reached (256); tail-call elimination is not implemented yet").at(site));
+        }
+        self.call_depth += 1;
+        let result = match function {
+            Value::Function(f) if args.len() == f.arity => (f.code)(self, f.captured, args),
+            Value::Function(f) => Err(Error::new(format!(
+                "expected {} arguments; got {}",
+                f.arity,
+                args.len()
+            ))),
+            Value::Builtin(name) => self.builtin(name, args),
+            _ => Err(Error::new("value is not callable")),
+        };
+        self.call_depth -= 1;
+        result.map_err(|e| e.at(site))
+    }
+    fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        match name {
+            "print" | "println" => {
+                for (i, arg) in args.iter().enumerate() {
+                    if i != 0 {
+                        write!(self.output, " ").map_err(io_error)?;
+                    }
+                    write!(self.output, "{arg}").map_err(io_error)?;
+                }
+                if name == "println" {
+                    writeln!(self.output).map_err(io_error)?;
+                }
+                Ok(Value::Void)
+            }
+            "to_string" => {
+                arity(&args, 1)?;
+                Ok(Value::string(&args[0].to_string()))
+            }
+            "List" => Ok(Value::list(args)),
+            "error" => {
+                arity(&args, 1)?;
+                Err(Error::new(args[0].to_string()))
+            }
+            _ => unreachable!(),
+        }
+    }
+    pub fn method(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        args: Vec<Value>,
+        site: Site,
+    ) -> Result<Value> {
+        self.method_inner(receiver, name, args, site)
+            .map_err(|e| e.at(site))
+    }
+    fn method_inner(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        args: Vec<Value>,
+        site: Site,
+    ) -> Result<Value> {
+        if matches!(receiver, Value::Module(_)) {
+            let function = self.member(receiver, name, site)?;
+            return self.call(function, args, site);
+        }
+        match name {
+            "length" => {
+                arity(&args, 0)?;
+                let n = match receiver {
+                    Value::String(s) => s.chars().count(),
+                    Value::List(xs) => xs.len(),
+                    _ => return Err(Error::new("length expects a string or list")),
+                };
+                Ok(Value::Number(Number::integer(n)))
+            }
+            "to_string" => {
+                arity(&args, 0)?;
+                Ok(Value::string(&receiver.to_string()))
+            }
+            "get" => {
+                arity(&args, 1)?;
+                index(receiver, args[0].clone(), site)
+            }
+            "set" => {
+                arity(&args, 2)?;
+                let mut xs = receiver.as_list()?.clone();
+                let n = args[0].index()?;
+                let slot = xs
+                    .get_mut(n)
+                    .ok_or_else(|| Error::new("list index out of range"))?;
+                *slot = args[1].clone();
+                Ok(Value::list(xs))
+            }
+            "add" => {
+                arity(&args, 1)?;
+                let mut xs = receiver.as_list()?.clone();
+                xs.push(args[0].clone());
+                Ok(Value::list(xs))
+            }
+            "reverse" => {
+                arity(&args, 0)?;
+                let mut xs = receiver.as_list()?.clone();
+                xs.reverse();
+                Ok(Value::list(xs))
+            }
+            "map" => {
+                arity(&args, 1)?;
+                let xs = receiver.as_list()?;
+                let mut result = Vec::with_capacity(xs.len());
+                for x in xs {
+                    result.push(self.call(args[0].clone(), vec![x.clone()], site)?);
+                }
+                Ok(Value::list(result))
+            }
+            _ => Err(Error::new(format!("unsupported method {name}"))),
+        }
+    }
+}
+
+fn io_error(e: std::io::Error) -> Error {
+    Error::new(format!("output failed: {e}"))
+}
+fn arity(args: &[Value], expected: usize) -> Result<()> {
+    if args.len() == expected {
+        Ok(())
+    } else {
+        Err(Error::new(format!(
+            "expected {expected} arguments; got {}",
+            args.len()
+        )))
+    }
+}
+
+pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {
+    let result = match op {
+        "!" => Ok(Value::Bool(!value.truthy())),
+        "+" => value.as_number().map(|_| value.clone()),
+        "-" => value.as_number().map(|n| Value::Number(n.negate())),
+        _ => Err(Error::new(format!("unsupported unary operator {op}"))),
+    };
+    result.map_err(|e| e.at(site))
+}
+
+pub fn binary(op: &str, left: Value, right: Value, site: Site) -> Result<Value> {
+    binary_inner(op, left, right).map_err(|e| e.at(site))
+}
+fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
+    match op {
+        "==" => Ok(Value::Bool(left.equals(&right))),
+        "!=" => Ok(Value::Bool(!left.equals(&right))),
+        "<" | "<=" | ">" | ">=" => {
+            let order = left.as_number()?.compare(right.as_number()?);
+            use std::cmp::Ordering::*;
+            Ok(Value::Bool(match op {
+                "<" => order == Some(Less),
+                "<=" => matches!(order, Some(Less | Equal)),
+                ">" => order == Some(Greater),
+                _ => matches!(order, Some(Greater | Equal)),
+            }))
+        }
+        "+&" => Ok(Value::string(&(left.to_string() + &right.to_string()))),
+        "++" => match (left, right) {
+            (Value::String(a), Value::String(b)) => Ok(Value::string(&(a.to_string() + &b))),
+            (Value::List(a), Value::List(b)) => {
+                Ok(Value::list(a.iter().chain(b.iter()).cloned().collect()))
+            }
+            _ => Err(Error::new("++ expects two strings or two lists")),
+        },
+        _ => left
+            .as_number()?
+            .binary(op, right.as_number()?)
+            .map(Value::Number),
+    }
+}
+
+pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
+    let get = || -> Result<Value> {
+        let n = index.index()?;
+        match receiver {
+            Value::List(xs) => xs
+                .get(n)
+                .cloned()
+                .ok_or_else(|| Error::new("list index out of range")),
+            Value::String(s) => s
+                .chars()
+                .nth(n)
+                .map(Value::Char)
+                .ok_or_else(|| Error::new("string index out of range")),
+            _ => Err(Error::new("value is not indexable")),
+        }
+    };
+    get().map_err(|e| e.at(site))
+}
+
+pub fn check_equal(actual: Value, expected: Value, site: Site) -> Result<()> {
+    if actual.equals(&expected) {
+        Ok(())
+    } else {
+        Err(Error::new(format!(
+            "check failed: got {}; expected {}",
+            actual.repr(),
+            expected.repr()
+        ))
+        .at(site))
+    }
+}
