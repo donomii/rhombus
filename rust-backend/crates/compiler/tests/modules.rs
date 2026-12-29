@@ -210,3 +210,35 @@ fn export_metadata_uses_the_sequential_binding_visible_at_each_export() {
     let graph = modules::load(&entry).unwrap();
     assert_eq!(graph.units[1].exports["state"], modules::Export::Value);
 }
+
+#[test]
+fn pattern_bindings_shadow_prefix_metadata_and_check_initializer_members() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("data.rhm"), "def items = [1]\nexport items").unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nexport data\nlet [data] = [data.items]",
+    )
+    .unwrap();
+    assert_eq!(
+        modules::load(&entry).unwrap().units[1].exports["data"],
+        modules::Export::Module(0)
+    );
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nlet [data] = [data.items]\nexport data",
+    )
+    .unwrap();
+    assert_eq!(
+        modules::load(&entry).unwrap().units[1].exports["data"],
+        modules::Export::Value
+    );
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nlet [x] = [data.missing]",
+    )
+    .unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(error.contains("does not export missing"), "{error}");
+}

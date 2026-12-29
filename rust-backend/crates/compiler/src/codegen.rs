@@ -116,8 +116,44 @@ impl Generator {
                     writeln!(out, "rt.bind(env, {:?}, rt.module({id})?);", import.alias).unwrap();
                 }
             }
-            if let StmtKind::Define { name, mutable, .. } = &stmt.kind {
-                writeln!(out, "rt.declare(env, {name:?}, {mutable});").unwrap();
+            if let StmtKind::Define { pattern, .. } = &stmt.kind {
+                for (name, mutable, _) in pattern.bindings() {
+                    writeln!(out, "rt.declare(env, {name:?}, {mutable});").unwrap();
+                }
+            }
+        }
+    }
+    /// Lower the supported pattern directly to Rust checks and extracted values.
+    fn match_pattern(
+        &mut self,
+        pattern: &Pattern,
+        value: String,
+        out: &mut String,
+        bindings: &mut Vec<(String, bool, String)>,
+    ) {
+        match &pattern.kind {
+            PatternKind::Name { name, mutable } => bindings.push((name.clone(), *mutable, value)),
+            PatternKind::Discard => {}
+            PatternKind::List { elements, rest } => {
+                let parts = self.temp();
+                writeln!(
+                    out,
+                    "let {parts} = destructure_list({value}, {}, {}, {})?;",
+                    elements.len(),
+                    rest.is_some(),
+                    self.site(pattern.span)
+                )
+                .unwrap();
+                for (index, element) in elements.iter().enumerate() {
+                    let value = self.temp();
+                    writeln!(out, "let {value} = {parts}[{index}].clone();").unwrap();
+                    self.match_pattern(element, value, out, bindings);
+                }
+                if let Some(rest) = rest {
+                    let value = self.temp();
+                    writeln!(out, "let {value} = {parts}[{}].clone();", elements.len()).unwrap();
+                    self.match_pattern(rest, value, out, bindings);
+                }
             }
         }
     }
@@ -136,18 +172,26 @@ impl Generator {
                     }
                     "Value::Void".into()
                 }
-                StmtKind::Let {
-                    name,
-                    mutable,
-                    value,
-                } => {
+                StmtKind::Let { pattern, value } => {
                     let value = self.expr(value, out);
-                    writeln!(out, "let env = rt.scope(Some(env));\nrt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {value});").unwrap();
+                    let mut bindings = vec![];
+                    self.match_pattern(pattern, value, out, &mut bindings);
+                    if !bindings.is_empty() {
+                        out.push_str("let env = rt.scope(Some(env));\n");
+                    }
+                    for (name, mutable, value) in bindings {
+                        writeln!(out, "rt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {value});").unwrap();
+                    }
                     "Value::Void".into()
                 }
-                StmtKind::Define { name, value, .. } => {
+                StmtKind::Define { pattern, value } => {
                     let value = self.expr(value, out);
-                    writeln!(out, "rt.initialize(defs, {name:?}, {value});").unwrap();
+                    let mut bindings = vec![];
+                    self.match_pattern(pattern, value, out, &mut bindings);
+                    // Every shape check finishes before any binding is initialized.
+                    for (name, _, value) in bindings {
+                        writeln!(out, "rt.initialize(defs, {name:?}, {value});").unwrap();
+                    }
                     "Value::Void".to_owned()
                 }
                 StmtKind::Assign { name, value } => {

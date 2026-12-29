@@ -103,8 +103,10 @@ impl Loader {
         let mut sequential = HashSet::new();
         for stmt in &program.body {
             match &stmt.kind {
-                StmtKind::Let { name, .. } => {
-                    sequential.insert(name);
+                StmtKind::Let { pattern, .. } => {
+                    for (name, _, _) in pattern.bindings() {
+                        sequential.insert(name.to_owned());
+                    }
                 }
                 StmtKind::Export(names) => {
                     for (name, _) in names {

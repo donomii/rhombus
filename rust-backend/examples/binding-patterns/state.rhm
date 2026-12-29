@@ -1,0 +1,14 @@
+#lang rhombus
+export: first second tail advance
+def [first, [mutable second, _], & tail] = [1, [2, 99], 3, 4]
+fun advance():
+  second := second + 1
+  second
+let [mutable selected, _] = [10, 0]
+export selected
+fun bump_selected():
+  selected := selected + 1
+  selected
+let [selected] = [100]
+fun later(): selected
+export: bump_selected later

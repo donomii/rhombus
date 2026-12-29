@@ -511,3 +511,68 @@ fn invalid_list_splices_stop_before_later_effects_and_keep_the_ampersand_site() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_binding_patterns_preserve_scope_mutation_exports_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/binding-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native binding-pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_binding_mismatches_keep_the_pattern_site_and_prior_effects() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\ndef [x, y] = [1]",
+            "case.rhm:2:5: binding pattern expected exactly 2 list elements, got 1",
+        ),
+        (
+            "print(\"before\")\nlet [x, & xs] = []",
+            "case.rhm:2:5: binding pattern expected at least 1 list element, got 0",
+        ),
+        (
+            "print(\"before\")\ndef [x, [y]] = [1, 2]",
+            "case.rhm:2:9: binding pattern expected a list",
+        ),
+        (
+            "print(\"before\")\ndef [] = [1]",
+            "case.rhm:2:5: binding pattern expected exactly 0 list elements, got 1",
+        ),
+        (
+            "print(\"before\")\ndef [a, b] = [1, b]",
+            "case.rhm:2:18: b used before initialization",
+        ),
+        (
+            "print(\"before\")\ndef [a] = 1 / 0",
+            "case.rhm:2:11: division by zero",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

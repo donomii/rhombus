@@ -1,0 +1,71 @@
+#lang rhombus
+import "binding-patterns/state.rhm" as state
+def source = [1, [2, 3], 4, 5]
+def [first, [second, _], & tail] = source
+check [first, second, tail] ~is [1, 2, [4, 5]]
+check source ~is [1, [2, 3], 4, 5]
+def [a, & [b, c]] = [6, 7, 8]
+check [a, b, c] ~is [6, 7, 8]
+def [one, & empty] = [1]
+check [one, empty] ~is [1, []]
+def [& copied] = tail
+check copied ~is [4, 5]
+def [] = []
+def [_, [_], & _] = [1, [2], 3, 4]
+def [& []] = []
+
+// Discards create no binding, but still evaluate and check their initializer.
+def mutable effects = 0
+fun mark(x):
+  effects := effects + 1
+  x
+def _ = mark(1)
+def _ = mark(2)
+let _ = mark(3)
+def [_, _] = [mark(4), mark(5)]
+check effects ~is 5
+
+def [from_block, block_tail]:
+  let n = 10
+  [n, [n + 1]]
+check [from_block, block_tail] ~is [10, [11]]
+
+// All let-pattern names are introduced together after the initializer.
+let [left, right] = [1, 2]
+fun original(): [left, right]
+let [left, right] = [right, left]
+check [left, right] ~is [2, 1]
+check original() ~is [1, 2]
+let [mutable counter, & mutable rest] = [3, 4, 5]
+let saved = rest
+counter := counter + 1
+rest := [6]
+check [counter, rest, saved] ~is [4, [6], [4, 5]]
+def captured:
+  let [mutable x, y] = [1, 2]
+  fun inc():
+    x := x + y
+    x
+  let [x, y] = [100, 200]
+  [inc(), x, y]
+check captured ~is [3, 100, 200]
+
+// Definitions retain forward visibility, including recursive closures.
+def [even, odd] = [fun (n): if n == 0 | #true | odd(n - 1), fun (n): if n == 0 | #false | even(n - 1)]
+check even(10000) ~is #true
+check odd(10001) ~is #true
+fun sum(n, pair):
+  let [acc, step] = pair
+  if n == 0
+  | acc
+  | sum(n - 1, [acc + step, step + 1])
+check sum(10000, [0, 1]) ~is 50005000
+
+check [state.first, state.second, state.tail] ~is [1, 2, [3, 4]]
+check state.advance() ~is 3
+check state.second ~is 3
+check state.selected ~is 10
+check state.bump_selected() ~is 11
+check state.selected ~is 11
+check state.later() ~is 100
+println("native binding-pattern checks passed")

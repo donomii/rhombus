@@ -126,13 +126,7 @@ impl Parser {
         } else if self.word("def") || self.word("let") {
             let sequential = self.word("let");
             self.bump();
-            let mutable = if self.word("mutable") {
-                self.bump();
-                true
-            } else {
-                false
-            };
-            let (name, _) = self.ident()?;
+            let pattern = self.pattern()?;
             let value = if self.op("=") {
                 self.bump();
                 self.expr(0)?
@@ -143,20 +137,14 @@ impl Parser {
                     span: start.through(self.previous_span()),
                 }
             } else {
-                return Err(self.error("expected = or : after a definition; patterns and annotations are not yet supported"));
+                return Err(self.error(
+                    "expected = or : after a binding pattern; annotations are not yet supported",
+                ));
             };
             if sequential {
-                StmtKind::Let {
-                    name,
-                    mutable,
-                    value,
-                }
+                StmtKind::Let { pattern, value }
             } else {
-                StmtKind::Define {
-                    name,
-                    mutable,
-                    value,
-                }
+                StmtKind::Define { pattern, value }
             }
         } else if self.word("fun")
             && self
@@ -165,11 +153,16 @@ impl Parser {
                 .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
         {
             self.bump();
-            let (name, _) = self.ident()?;
+            let (name, span) = self.ident()?;
             let value = self.function(start)?;
             StmtKind::Define {
-                name,
-                mutable: false,
+                pattern: Pattern {
+                    kind: PatternKind::Name {
+                        name,
+                        mutable: false,
+                    },
+                    span,
+                },
                 value,
             }
         } else if self.word("check") {
@@ -260,6 +253,75 @@ impl Parser {
             Ok(vec![self.statement()?])
         }
     }
+    fn pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        if self.depth >= 128 {
+            return Err(
+                self.error("binding pattern nesting exceeds the current frontend limit (128)")
+            );
+        }
+        self.depth += 1;
+        let result = self.pattern_inner();
+        self.depth -= 1;
+        result
+    }
+    fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
+        let start = self.token().span;
+        let kind = if self.word("mutable") {
+            self.bump();
+            let (name, _) = self.ident()?;
+            PatternKind::Name {
+                name,
+                mutable: true,
+            }
+        } else if self.word("_") {
+            self.bump();
+            PatternKind::Discard
+        } else if self.at(&Kind::Left('[')) {
+            self.bump();
+            let mut elements = vec![];
+            let mut rest = None;
+            if !self.at(&Kind::Right(']')) {
+                loop {
+                    if self.op("&") {
+                        self.bump();
+                        rest = Some(Box::new(self.pattern()?));
+                        if self.at(&Kind::Comma) {
+                            self.bump();
+                        }
+                        if !self.at(&Kind::Right(']')) {
+                            return Err(
+                                self.error("a single final & rest pattern is currently supported")
+                            );
+                        }
+                        break;
+                    }
+                    elements.push(self.pattern()?);
+                    if !self.at(&Kind::Comma) {
+                        break;
+                    }
+                    self.bump();
+                    if self.at(&Kind::Right(']')) {
+                        break;
+                    }
+                }
+            }
+            self.expect(
+                Kind::Right(']'),
+                "expected comma or ] after binding pattern",
+            )?;
+            PatternKind::List { elements, rest }
+        } else {
+            let (name, _) = self.ident()?;
+            PatternKind::Name {
+                name,
+                mutable: false,
+            }
+        };
+        Ok(Pattern {
+            kind,
+            span: start.through(self.previous_span()),
+        })
+    }
     fn function(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         self.expect(Kind::Left('('), "expected function parameter list")?;
         let mut params = vec![];
@@ -269,7 +331,14 @@ impl Parser {
             loop {
                 if self.op("&") {
                     self.bump();
-                    rest = Some(self.ident()?);
+                    let binding = self.ident()?;
+                    if binding.0 == "_" {
+                        return Err(Diagnostic::new(
+                            binding.1,
+                            "wildcard function parameters are not implemented yet",
+                        ));
+                    }
+                    rest = Some(binding);
                     if self.at(&Kind::Comma) {
                         self.bump();
                     }
@@ -279,6 +348,12 @@ impl Parser {
                     break;
                 }
                 let (name, span) = self.ident()?;
+                if name == "_" {
+                    return Err(Diagnostic::new(
+                        span,
+                        "wildcard function parameters are not implemented yet",
+                    ));
+                }
                 let default = if self.op("=") {
                     self.bump();
                     optional = true;

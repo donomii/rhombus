@@ -451,14 +451,12 @@ fn unicode_string_methods_resolve_their_arguments() {
 #[test]
 fn sequential_let_bindings_have_their_own_ast_and_lexical_prefixes() {
     let program = check("let x = 1\nlet mutable x = x + 1\nx := 3").unwrap();
-    assert!(matches!(
-        program.body[0].kind,
-        StmtKind::Let { mutable: false, .. }
-    ));
-    assert!(matches!(
-        program.body[1].kind,
-        StmtKind::Let { mutable: true, .. }
-    ));
+    for (statement, mutable) in program.body.iter().take(2).zip([false, true]) {
+        let StmtKind::Let { pattern, .. } = &statement.kind else {
+            panic!("expected let")
+        };
+        assert!(matches!(pattern.kind, PatternKind::Name { mutable: flag, .. } if flag == mutable));
+    }
     check(include_str!("../../../examples/let.rhm")).unwrap();
     check("def x = 1\ndef result:\n  let x = x + 1\n  x").unwrap();
     check("fun f(x):\n  let x = x + 1\n  x").unwrap();
@@ -560,4 +558,102 @@ fn imported_member_checks_visit_every_list_splice_operand() {
         paths.into_inner(),
         ["data.items", "data.other", "data.more"]
     );
+}
+
+#[test]
+fn definition_patterns_record_nested_shapes_rest_discards_and_mutability() {
+    let program = check("def [x, [mutable y, _], & [z]] = [1, [2, 3], 4]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!("expected def")
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, mutable, _)| (*name, *mutable))
+            .collect::<Vec<_>>(),
+        [("x", false), ("y", true), ("z", false)]
+    );
+    assert_eq!(pattern.span.column, 5);
+    let PatternKind::List { elements, rest } = &pattern.kind else {
+        panic!("expected list")
+    };
+    assert_eq!(elements.len(), 2);
+    assert!(matches!(
+        rest.as_ref().unwrap().kind,
+        PatternKind::List { .. }
+    ));
+    assert!(matches!(elements[1].kind, PatternKind::List { .. }));
+    check(include_str!("../../../examples/binding-patterns.rhm")).unwrap();
+    check("def [] = []\ndef _ = 1\ndef _ = 2\nlet _ = 3").unwrap();
+    check("fun f(x):\n  let [x] = [x + 1]\n  x").unwrap();
+}
+
+#[test]
+fn pattern_names_obey_duplicate_scope_initialization_and_mutability_rules() {
+    for (source, expected) in [
+        ("def [x, x] = [1, 2]", "duplicate definition x"),
+        ("def [x, [x]] = [1, [2]]", "duplicate definition x"),
+        ("let [x, & x] = [1, 2]", "duplicate binding x"),
+        ("let [x] = [x]", "unbound identifier x"),
+        ("let [x, y] = [1, x]", "unbound identifier x"),
+        ("let [x] = [1]\ndef [x] = [2]", "both def and let"),
+        ("def [x, mutable y] = [1, 2]\nx := 3", "immutable binding x"),
+        ("fun f(x):\n  def [x] = [1]\n  x", "duplicate definition x"),
+        ("def [x] = [1]\nlet [x] = [2]", "both def and let"),
+        ("def _ = 1\n_", "unbound identifier _"),
+        ("def [_, _] = [1, 2]\nexport _", "unbound identifier _"),
+        (
+            "let [x] = [1]\nlet [x] = [2]\nx := 3",
+            "immutable binding x",
+        ),
+        (
+            "def result:\n  let [hidden] = [1]\n  hidden\nhidden",
+            "unbound identifier hidden",
+        ),
+        ("fun f():\n  let [x] = [1]", "cannot end with let"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
+    for source in [
+        "def [x, & tail, y] = []",
+        "def [& xs, & ys] = []",
+        "def [x, &] = []",
+        "def [1, x] = [1, 2]",
+        "def List[x] = [1]",
+        "def mutable [x] = [1]",
+        "def [x :: Int] = [1]",
+        "def [x, ...] = [1]",
+        "fun f([x]): x",
+        "fun f(_): 1",
+        "fun f(& _): 1",
+        "def [x y] = [1, 2]",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x{} = []", "[".repeat(300), "]".repeat(300));
+    let error = check(&source).unwrap_err();
+    assert!(
+        error.message.contains("binding pattern nesting"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn imported_member_checks_follow_pattern_shadowing_after_initializers() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"data.rhm\" as data\nlet [data] = [data.items]\ndata.length()").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.items"]);
 }

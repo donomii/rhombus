@@ -23,6 +23,7 @@ fn native_output_matches_the_public_reference() {
         "strings",
         "let",
         "list-splices",
+        "binding-patterns",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
