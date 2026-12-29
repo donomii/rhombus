@@ -66,7 +66,7 @@ impl Parser {
     fn statements(&mut self, nested: bool) -> Result<Block, Diagnostic> {
         let mut body = vec![];
         self.newlines();
-        while !self.at(&Kind::Eof) && !(nested && self.at(&Kind::Dedent)) {
+        while !(self.at(&Kind::Eof) || nested && self.at(&Kind::Dedent)) {
             body.push(self.statement()?);
             if self.at(&Kind::Newline) {
                 self.newlines();

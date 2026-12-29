@@ -146,20 +146,24 @@ impl Lexer<'_> {
             return Ok(());
         }
         let previous = *self.indents.last().unwrap();
-        if spaces > previous {
-            self.indents.push(spaces);
-            self.emit(Kind::Indent, start);
-        } else if spaces < previous {
-            while spaces < *self.indents.last().unwrap() {
-                self.indents.pop();
-                self.emit(Kind::Dedent, start);
+        match spaces.cmp(&previous) {
+            std::cmp::Ordering::Greater => {
+                self.indents.push(spaces);
+                self.emit(Kind::Indent, start);
             }
-            if spaces != *self.indents.last().unwrap() {
-                return Err(Diagnostic::new(
-                    start,
-                    "indentation does not match an enclosing block",
-                ));
+            std::cmp::Ordering::Less => {
+                while spaces < *self.indents.last().unwrap() {
+                    self.indents.pop();
+                    self.emit(Kind::Dedent, start);
+                }
+                if spaces != *self.indents.last().unwrap() {
+                    return Err(Diagnostic::new(
+                        start,
+                        "indentation does not match an enclosing block",
+                    ));
+                }
             }
+            std::cmp::Ordering::Equal => {}
         }
         Ok(())
     }
