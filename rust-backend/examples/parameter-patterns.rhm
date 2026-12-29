@@ -1,0 +1,86 @@
+#lang rhombus
+import "parameter-patterns/functions.rhm" as functions
+check functions.unpack([1, [2, 99], 4, 5]) ~is [1, 3, [4, 5], 3]
+check functions.unpack([1, [2, 99]], 8) ~is [1, 3, [], 8]
+check functions.collect(1, 2, 3, 4) ~is [1, 2, [3, 4]]
+let counter = functions.make_counter([10], 2)
+check counter() ~is 12
+check counter() ~is 14
+
+fun fixed([a, [b, c]], [d]): [a, b, c, d]
+check fixed([1, [2, 3]], [4]) ~is [1, 2, 3, 4]
+fun exact_rest(& [x, y]): [x, y]
+check exact_rest(1, 2) ~is [1, 2]
+check exact_rest(& [3, 4]) ~is [3, 4]
+fun empty_rest(& []): "empty"
+check empty_rest() ~is "empty"
+fun ignore(_, _, & _): 9
+check ignore(1, 2, 3, 4) ~is 9
+fun mutate(mutable x, [mutable y], & mutable tail):
+  x := x + 1
+  y := y + x
+  tail := tail ++ [y]
+  [x, y, tail]
+check mutate(1, [3], 4) ~is [2, 5, [4, 5]]
+def source = [3]
+check mutate(1, source) ~is [2, 5, [5]]
+check source ~is [3]
+check (fun ([x, & tail]): [x, tail])([1, 2, 3]) ~is [1, [2, 3]]
+
+// Matching and default effects happen left to right, once per omitted value.
+def mutable trace = []
+fun note(x):
+  trace := trace ++ [x]
+  x
+fun defaults([a, b] = note([1, 2]), [c] = note([a + b]), _ = note("discard")):
+  [a, b, c]
+check defaults() ~is [1, 2, 3]
+check trace ~is [[1, 2], [3], "discard"]
+trace := []
+check defaults([4, 5], [6], #false) ~is [4, 5, 6]
+check trace ~is []
+check defaults([4, 5]) ~is [4, 5, 9]
+check trace ~is [[9], "discard"]
+fun update_default(mutable x = 1, y = (fun (): x := x + 1)()): [x, y]
+check update_default() ~is [2, #void]
+fun default_capture([mutable x] = [7], get = fun (): x):
+  x := x + 1
+  get
+check default_capture()() ~is 8
+
+// Default closures retain the prefix before their own/later/rest/body names.
+def later = 99
+fun scope([get] = [fun (): later], [later] = [2]): get()
+check scope() ~is 99
+def outer = 8
+fun own([outer] = [fun (): outer]): outer()
+check own() ~is 8
+def rest = 9
+fun rest_scope(get = fun (): rest, & [& rest]): [get(), rest]
+check rest_scope() ~is [9, []]
+def body_name = 12
+fun body_scope([get] = [fun (): body_name]):
+  def [body_name] = [2]
+  get()
+check body_scope() ~is 12
+
+// Arguments are evaluated before entry; matching precedes omitted defaults.
+trace := []
+fun eager([x], y): [x, y]
+check eager(note([1]), note(2)) ~is [1, 2]
+check trace ~is [[1], 2]
+fun shadow([x]):
+  let [x] = [x + 1]
+  x
+check shadow([4]) ~is 5
+fun tail_sum(n, [acc, step] = [0, 1], & _):
+  if n == 0
+  | acc
+  | tail_sum(n - 1, [acc + step, step + 1])
+check tail_sum(10000) ~is 50005000
+fun required_tail(n, [acc, step]):
+  if n == 0
+  | acc
+  | required_tail(n - 1, [acc + step, step + 1])
+check required_tail(10000, [0, 1]) ~is 50005000
+println("native parameter-pattern checks passed")

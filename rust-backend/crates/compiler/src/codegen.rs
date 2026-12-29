@@ -157,6 +157,30 @@ impl Generator {
             }
         }
     }
+    fn bind_parameter(
+        &mut self,
+        pattern: &Pattern,
+        value: String,
+        out: &mut String,
+        sequential: bool,
+    ) {
+        let variable = self.temp();
+        writeln!(out, "let {variable} = {value};").unwrap();
+        let mut bindings = vec![];
+        self.match_pattern(pattern, variable, out, &mut bindings);
+        // A default and its closures keep the prior lexical prefix. All names
+        // of the matched pattern become visible together before the next one.
+        if sequential && !bindings.is_empty() {
+            out.push_str("let env = rt.scope(Some(env));\n");
+        }
+        for (name, mutable, value) in bindings {
+            writeln!(
+                out,
+                "rt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {value});"
+            )
+            .unwrap();
+        }
+    }
     fn block(&mut self, body: &Block, out: &mut String, top_level: bool) -> String {
         self.declarations(body, out);
         self.statements(body, out, top_level)
@@ -420,7 +444,6 @@ impl Generator {
                     "let env = rt.scope(Some(captured));\n"
                 });
                 for (i, param) in params.iter().enumerate() {
-                    let name = &param.name;
                     let value = if let Some(default) = &param.default {
                         let mut fallback = String::new();
                         let default = self.expr(default, &mut fallback);
@@ -428,20 +451,14 @@ impl Generator {
                     } else {
                         format!("args[{i}].clone()")
                     };
-                    // Freeze each default's lexical prefix before introducing
-                    // the parameter or any later parameters/body definitions.
-                    if optional {
-                        let variable = self.temp();
-                        writeln!(code, "let {variable} = {value};\nlet env = rt.scope(Some(env));\nrt.bind(env, {name:?}, {variable});").unwrap();
-                    } else {
-                        writeln!(code, "rt.bind(env, {name:?}, {value});").unwrap();
-                    }
+                    self.bind_parameter(&param.pattern, value, &mut code, optional);
                 }
-                if let Some((name, _)) = rest {
-                    if optional {
-                        code.push_str("let env = rt.scope(Some(env));\n");
-                    }
-                    writeln!(code, "rt.bind(env, {name:?}, Value::list(args.get({}..).unwrap_or_default().to_vec()));", params.len()).unwrap();
+                if let Some(pattern) = rest {
+                    let value = format!(
+                        "Value::list(args.get({}..).unwrap_or_default().to_vec())",
+                        params.len()
+                    );
+                    self.bind_parameter(pattern, value, &mut code, optional);
                 }
                 if optional {
                     code.push_str("let env = rt.scope(Some(env));\n");

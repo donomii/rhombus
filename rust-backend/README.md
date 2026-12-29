@@ -60,7 +60,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions and sequential `let` bindings with identifier, discard and
   nested list patterns (including mutable leaves and a final rest pattern); closures,
-  required and trailing optional positional arguments (`= default`), list-rest parameters (`& args`), final
+  required and trailing optional positional parameter patterns (`= default`),
+  list-rest parameter patterns (`& pattern`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
@@ -152,11 +153,10 @@ Nested list checks lower directly to Rust calls; there is no pattern AST
 interpreter in a compiled executable. `examples/binding-patterns.rhm` exercises
 these rules, live module exports and native tail recursion through destructuring.
 
-This is an initial definition-pattern subset. Function-parameter patterns,
-literal/annotation patterns, named `List[...]` patterns, multiple or non-final
-rest patterns, repetition bindings, multiple values and extensible binding
-operators remain unsupported. Wildcard function parameters are rejected rather
-than treated as identifier bindings. Pattern nesting is limited to 128 levels.
+The same pattern subset is available for positional function parameters, as
+described below. Literal/annotation patterns, named `List[...]` patterns, multiple
+or non-final rest patterns, repetition bindings, multiple values and extensible
+binding operators remain unsupported. Pattern nesting is limited to 128 levels.
 The full Rhombus binding-space and static-information protocols remain gaps.
 
 ## Unicode string operations
@@ -314,7 +314,7 @@ check sequence(5, 10) ~is [5, 10, 11]
 check sequence(5, 10, 20) ~is [5, 10, 20]
 ```
 
-Named and anonymous functions accept trailing optional identifier parameters with
+Named and anonymous functions accept trailing optional positional patterns with
 `= expression` defaults. Omitted defaults are evaluated at call time, left to
 right, after the function's arity is checked. Supplied arguments, including
 `#false` and `#void`, skip their defaults. Earlier parameters are visible to a
@@ -331,8 +331,57 @@ Invalid argument counts report the accepted positional range before evaluating
 any defaults; errors within a default retain that expression's source location.
 
 This subset supports `= expression` defaults only. Block-form defaults, keyword
-arguments and parameter binding patterns remain unsupported.
+arguments and binding operators beyond the pattern subset remain unsupported.
 Optional positional parameters must follow every required positional parameter.
+
+## Function parameter patterns
+
+```rhombus
+fun total([x, y] = [1, 2]): x + y
+check total() ~is 3
+check total([4, 5]) ~is 9
+fun split(first, & [second, & tail]): [first, second, tail]
+check split(1, 2, 3, 4) ~is [1, 2, [3, 4]]
+fun ignore(_, _, & _): 9
+check ignore(1, 2, 3) ~is 9
+```
+
+Required, optional and rest parameters in named and anonymous functions accept
+identifiers, mutable names, `_` discards and nested bracket list patterns, using
+the same shape checks as `def`/`let`. Each ordinary parameter consumes exactly
+one positional argument, regardless of how many names its pattern binds. A
+wildcard also consumes one position. The final `& pattern` receives the list of
+remaining positional arguments; `& []` requires no extras, and `& [x, y]` requires
+exactly two. Each nested list pattern can have one final rest subpattern.
+
+The runtime checks positional arity before matching any parameters or evaluating
+omitted defaults. Then it matches and binds each parameter from left to right,
+evaluating an omitted default immediately before matching that parameter. A
+mismatch stops later defaults, the rest match and the body. All supplied argument
+expressions have already been evaluated by the caller, including later supplied
+arguments. Rest shape checks happen after preceding matches/defaults and can
+reject a suffix even when the function's minimum positional arity was satisfied.
+
+Later defaults can read and assign to earlier mutable pattern names. Each
+pattern's names become visible together after its match; closures created by its
+default retain the lexical prefix before its own, later, rest and body bindings.
+Mutable parameter assignments affect the call's bindings, leaving source lists
+unchanged. Escaping closures preserve subsequent mutations. Duplicate names
+within/across parameter patterns, the rest pattern and body definitions are
+rejected; repeated discards are allowed, and local `let` can shadow parameters.
+
+Matching lowers to the existing native Rust shape/extraction calls. Tail-call
+transfers re-enter the same parameter matching path, with no growing Rust stack.
+Mismatch diagnostics retain the parameter pattern's definition location; ordinary
+arity errors retain the call location. `examples/parameter-patterns.rhm` covers
+these rules, exported functions, higher-order captures, rest forwarding and
+10,000 tail transfers through both required and optional destructuring.
+
+This remains the documented pattern subset: literal/annotation patterns,
+keywords, block-form defaults, repetition bindings, multiple function cases and
+extensible binding operators are not implemented. Function rest parameters are
+still restricted to one final `& pattern`; call splicing keeps its separate
+single-final-splice restriction.
 
 ## Rest parameters and call splicing
 
@@ -345,14 +394,14 @@ check with_default(5) ~is [5, 6, []]
 check with_default(& [5, 9, 10]) ~is [5, 9, [10]]
 ```
 
-Named and anonymous functions accept one final `& identifier` parameter. It
-receives an immutable list of positional arguments left after the required and
-optional parameters, or an empty list when none remain. The runtime checks the
-minimum positional arity before entering the body or evaluating defaults, with
+Named and anonymous functions accept one final `& pattern` parameter. Its
+pattern receives an immutable list of positional arguments left after the
+required and optional parameters, or an empty list when none remain. The runtime
+checks the minimum positional arity before entering the body or evaluating defaults, with
 no upper arity bound for rest functions. Defaults cannot see the rest binding;
 an outer binding with the same name remains visible, including in default
-closures. Rest bindings are immutable and cannot duplicate other parameters or
-body definitions.
+closures. Rest pattern names are immutable unless marked `mutable`, and cannot
+duplicate other parameter names or body definitions.
 
 A call can supply ordinary arguments followed by one final `& list_expression`.
 The list's elements become separate positional arguments. An empty list supplies
@@ -368,9 +417,9 @@ This initial subset accepts **only a single final call splice**, optionally
 followed by a trailing comma. Multiple splices and non-final splices are rejected
 explicitly, leaving their more general evaluation rules for a later increment.
 Splice operands currently support immutable lists; other public `Listable` types
-are not yet implemented. Repetition rest parameters, keyword rest arguments and
-function-parameter patterns remain unsupported. Bracket list-construction splices are
-supported separately, as described above.
+are not yet implemented. Repetition rest parameters and keyword rest arguments
+remain unsupported. Bracket list-construction splices are supported separately,
+as described above.
 
 ## Tail calls
 
@@ -481,10 +530,9 @@ Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and bina
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit operators; `def` and
-`def mutable`; sequential `let` and `let mutable`; definition binding patterns as
-described above; assignment; named/anonymous
-positional functions with trailing
-`= expression` defaults and final `& identifier` rest parameters; final
+`def mutable`; sequential `let` and `let mutable`; binding patterns as described
+above; assignment; named/anonymous positional functions with trailing
+`= expression` defaults, parameter patterns and a final `& pattern` rest; final
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; and single
 `check actual ~is expected` statements; file imports and plain-name exports.

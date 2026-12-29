@@ -69,7 +69,7 @@ impl Resolver<'_> {
     fn block(
         &mut self,
         body: &Block,
-        params: &[(String, Span)],
+        params: &[(String, bool, Span)],
         module_body: bool,
     ) -> Result<(), Diagnostic> {
         if self.depth >= 128 {
@@ -82,12 +82,12 @@ impl Resolver<'_> {
         let previous_scopes = self.scopes.len();
         let mut defined = HashSet::new();
         let mut scope = HashMap::new();
-        for (name, span) in params {
+        for (name, mutable, span) in params {
             if scope
                 .insert(
                     name.clone(),
                     Binding {
-                        mutable: false,
+                        mutable: *mutable,
                         module: false,
                     },
                 )
@@ -230,49 +230,37 @@ impl Resolver<'_> {
     fn function(
         &mut self,
         params: &[Parameter],
-        rest: &Option<(String, Span)>,
+        rest: &Option<Pattern>,
         body: &Block,
     ) -> Result<(), Diagnostic> {
         let mut seen = HashSet::new();
-        for param in params {
-            if !seen.insert(&param.name) {
-                return Err(Diagnostic::new(
-                    param.span,
-                    format!("duplicate parameter {}", param.name),
-                ));
+        let mut bindings = vec![];
+        for pattern in params.iter().map(|p| &p.pattern).chain(rest.iter()) {
+            for (name, mutable, span) in pattern.bindings() {
+                if !seen.insert(name) {
+                    return Err(Diagnostic::new(span, format!("duplicate parameter {name}")));
+                }
+                bindings.push((name.to_owned(), mutable, span));
             }
         }
-        if let Some((name, span)) = rest {
-            if !seen.insert(name) {
-                return Err(Diagnostic::new(
-                    *span,
-                    format!("duplicate parameter {name}"),
-                ));
-            }
-        }
-        // Defaults see preceding parameters, not their own or later bindings,
-        // and never definitions from the function body.
+        // Match each parameter before the next default, which sees the prior
+        // parameters' names and mutability, never its own/later/body bindings.
         self.scopes.push(HashMap::new());
         for param in params {
             if let Some(default) = &param.default {
                 self.expr(default)?;
             }
-            self.scopes.last_mut().unwrap().insert(
-                param.name.clone(),
-                Binding {
-                    mutable: false,
-                    module: false,
-                },
-            );
+            for (name, mutable, _) in param.pattern.bindings() {
+                self.scopes.last_mut().unwrap().insert(
+                    name.to_owned(),
+                    Binding {
+                        mutable,
+                        module: false,
+                    },
+                );
+            }
         }
         self.scopes.pop();
-        let mut bindings = params
-            .iter()
-            .map(|p| (p.name.clone(), p.span))
-            .collect::<Vec<_>>();
-        if let Some(rest) = rest {
-            bindings.push(rest.clone());
-        }
         self.block(body, &bindings, false)
     }
     fn lookup(&self, name: &str, span: Span) -> Result<bool, Diagnostic> {
