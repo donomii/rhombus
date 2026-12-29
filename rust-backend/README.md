@@ -68,7 +68,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   without growing the Rust call stack, including higher-order and module calls.
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
   `contains`, `is_empty`, `to_list`, `to_sequence` and `step_by`, plus
-  list/call range splices and range-based `substring`/`sublist`; lazy parenthesized `for` loops over lists and ranges,
+  list/call range splices and range-based `substring`/`sublist`; lazy parenthesized `for` loops over lists, strings and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
   single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
   `break_when`, `final_when` clauses.
@@ -252,15 +252,16 @@ Calls in a loop body are not tail calls because the iteration must resume;
 function bodies defined inside a loop and calls after a loop retain the usual
 tail-call behavior.
 
-Generated code uses Rust loops, shared list storage and lazy range cursors, without a sequence AST
+Generated code uses Rust loops, shared list/string storage and lazy string/range cursors, without a sequence AST
 interpreter. Iteration bindings and body environments still use the process
 arena and are not reclaimed; iteration therefore does not provide bounded
 memory use. `examples/for.rhm` covers effects, parallel stopping, scope, captures,
 modules, 32,768 iterations and 10,000 subsequent tail transfers.
 
 This initial subset requires one to 64 parenthesized parallel bindings, with an
-optional trailing comma. Immutable lists, finite ascending integer ranges and
-their `to_sequence()`/`step_by(step)` sequence values are accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
+optional trailing comma. Immutable lists, strings, finite ascending integer ranges,
+string/range `to_sequence()` values and range `step_by(step)` values are accepted
+as sequences. Arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, guards interleaved with body statements, `keep_let`, `~into`,
 multiple-valued elements and reducers other than `List`, `any`, `all`, and the
 single-value `fold`/`values` subset described below remain unsupported.
@@ -545,6 +546,40 @@ These are receiver-style operations on immutable strings. Finite range
 normalization, regex matching and the rest of the string API remain unimplemented.
 See `examples/strings.rhm` for Unicode boundaries, empty patterns, encoded byte
 counts, source-order effects and imported values/functions.
+
+
+### String iteration and conversion
+
+```rhombus
+check (for List (c in "a😀"): c) ~is [Char"a", Char"😀"]
+check "é".to_list() ~is [Char"e", Char"́"]
+def letters = "文😀".to_sequence()
+check (for List (c in letters): c) ~is [Char"文", Char"😀"]
+check (for List (c in letters): c) ~is [Char"文", Char"😀"]
+```
+
+Immutable strings can be supplied directly to `for`. Their elements are
+characters in Unicode scalar order, including combining marks, zero-width
+joiners and NUL. A cursor retains shared immutable UTF-8 storage and advances by
+one complete scalar at a time, without copying the text or allocating an
+intermediate list. Each parallel or nested binding gets an independent cursor;
+iteration stops at the shortest sequence as usual. Empty strings yield nothing.
+
+`text.to_sequence()` produces a reusable lazy sequence value over the same
+shared storage. It can be stored, returned, exported and passed through native
+functions. Sequence values compare by identity and display as
+`Sequence.make(...)`. All supported reducers, loop patterns and prefix guards
+work with direct strings and these sequence values. Per-iteration environments
+and collected results still have the memory limitations described above.
+
+`text.to_list()` explicitly copies its characters into an immutable list. Strings
+are not listables, so list/call splices still reject a raw string or a string
+sequence; use `& text.to_list()` when conversion is intended. Both methods take
+zero arguments. String-to-list allocation has the existing list memory
+limitations; the separate range expansion budget does not apply to it.
+`String.from_list`, namespace method forms and general sequence protocols remain
+unsupported. See `examples/string-sequences.rhm` for native and optional
+public-reference checks, including 10,000 tail transfers.
 
 ## Immutable list operations
 
@@ -909,7 +944,7 @@ above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; final
 list/range splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
-finite `..`/`..=` ranges; parenthesized list/range `for` loops and `for List`
+finite `..`/`..=` ranges; parenthesized list/string/range `for` loops and `for List`
 comprehensions; prefix loop guard clauses; `any`/`all` and single-value
 `fold`/`values` reducers; and single
 `check actual ~is expected` statements; file imports and plain-name exports.

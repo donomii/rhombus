@@ -1,4 +1,4 @@
-//! Finite ascending exact-integer ranges and fresh, lazy sequence cursors.
+//! Finite ascending exact-integer ranges and fresh list/string/range cursors.
 use crate::{arity, number::Number, Error, Result, Site, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -136,11 +136,24 @@ fn range_sequence(range: Rc<Range>, step: BigInt) -> Value {
     Value::RangeSequence(Rc::new(RangeSequence { range, step }))
 }
 
+/// Identity-bearing wrapper around shared immutable UTF-8 storage.
+pub struct StringSequence {
+    text: Rc<str>,
+}
+
+pub(crate) fn string_sequence(text: Rc<str>) -> Value {
+    Value::StringSequence(Rc::new(StringSequence { text }))
+}
+
 pub struct Sequence {
     state: State,
 }
 
 enum State {
+    String {
+        text: Rc<str>,
+        byte: usize,
+    },
     List {
         values: Rc<Vec<Value>>,
         index: usize,
@@ -157,6 +170,8 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
             Value::List(values) => State::List { values, index: 0 },
+            Value::String(text) => State::String { text, byte: 0 },
+            Value::StringSequence(sequence) => State::String { text: sequence.text.clone(), byte: 0 },
             Value::Range(range) => State::Range {
                 next: range.start.clone(),
                 sequence: Rc::new(RangeSequence {
@@ -169,7 +184,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
                 sequence,
             },
             _ => return Err(Error::new(
-                "for expected a list or range sequence; other sequence types are not implemented",
+                "for expected a list, string or range sequence; other sequence types are not implemented",
             )
             .at(site)),
         };
@@ -180,6 +195,13 @@ impl Iterator for Sequence {
     type Item = Value;
     fn next(&mut self) -> Option<Value> {
         match &mut self.state {
+            State::String { text, byte } => {
+                // The offset starts at zero and advances by complete UTF-8
+                // scalars only, keeping every cursor position on a boundary.
+                let value = text[*byte..].chars().next()?;
+                *byte += value.len_utf8();
+                Some(Value::Char(value))
+            }
             State::List { values, index } => {
                 let value = values.get(*index)?.clone();
                 *index += 1;

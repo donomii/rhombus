@@ -1,0 +1,8 @@
+#lang rhombus
+export text
+export sequence
+export letters
+
+def text = "文😀"
+def sequence = text.to_sequence()
+fun letters(): text.to_list()

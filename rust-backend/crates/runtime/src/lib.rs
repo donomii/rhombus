@@ -68,6 +68,7 @@ pub enum Value {
     List(Rc<Vec<Value>>),
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
+    StringSequence(Rc<range::StringSequence>),
     Function(Rc<Function>),
     Module(Rc<Module>),
     Builtin(&'static str),
@@ -145,6 +146,7 @@ impl Value {
             }
             (Self::Range(a), Self::Range(b)) => a == b,
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
+            (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
@@ -190,7 +192,7 @@ impl fmt::Display for Value {
         match self {
             Self::Number(n) => write!(f, "{n}"),
             Self::Range(range) => write!(f, "{range}"),
-            Self::RangeSequence(_) => write!(f, "Sequence.make(...)"),
+            Self::RangeSequence(_) | Self::StringSequence(_) => write!(f, "Sequence.make(...)"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
