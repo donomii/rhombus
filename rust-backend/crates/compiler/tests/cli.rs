@@ -29,6 +29,7 @@ fn check_and_emission_handle_paths_with_spaces_and_report_invalid_sources() {
     );
     assert!(directory.join("Cargo.lock").exists());
     assert!(directory.join("runtime/src/number.rs").exists());
+    assert!(directory.join("runtime/src/string.rs").exists());
     assert!(directory.join("licenses/num-bigint-MIT.txt").exists());
     fs::write(&file, "#lang rhombus\nimport rhombus/date\n").unwrap();
     let check = Command::new(env!("CARGO_BIN_EXE_rhombusc"))

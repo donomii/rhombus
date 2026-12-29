@@ -1,0 +1,4 @@
+#lang rhombus
+def text = "a😀é文"
+fun find(s): "module:" ++ s
+export: text find
