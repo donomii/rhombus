@@ -699,7 +699,89 @@ impl Parser {
             span: start.through(self.previous_span()),
         })
     }
+    fn for_suite(&mut self) -> Result<(Vec<ForGuard>, Block), Diagnostic> {
+        self.expect(Kind::Colon, "expected : before a for body")?;
+        let blocked = self.at(&Kind::Newline);
+        if blocked {
+            self.newlines();
+            self.expect(Kind::Indent, "expected an indented for body")?;
+        }
+        let mut guards = vec![];
+        let mut body = vec![];
+        while !(self.at(&Kind::Eof) || blocked && self.at(&Kind::Dedent)) {
+            let start = self.token().span;
+            let kind =
+                match &self.token().kind {
+                    Kind::Ident(name) => match name.as_str() {
+                        "keep_when" => Some(ForGuardKind::Keep),
+                        "skip_when" => Some(ForGuardKind::Skip),
+                        "break_when" => Some(ForGuardKind::Break),
+                        "final_when" => Some(ForGuardKind::Final),
+                        "each" | "keep_let" => return Err(self.error(
+                            "each and keep_let clauses are not implemented by the Rust frontend",
+                        )),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+            if let Some(kind) = kind {
+                if !body.is_empty() {
+                    return Err(self.error(
+                        "for guard clauses must precede body statements in the current subset",
+                    ));
+                }
+                if guards.len() >= 64 {
+                    return Err(self.error("for exceeds the current limit (64 guard clauses)"));
+                }
+                self.bump();
+                let condition = if self.at(&Kind::Colon) {
+                    Expr {
+                        kind: ExprKind::Block(self.suite()?),
+                        span: start.through(self.previous_span()),
+                    }
+                } else {
+                    self.expr(0)?
+                };
+                guards.push(ForGuard {
+                    kind,
+                    condition,
+                    span: start.through(self.previous_span()),
+                });
+            } else {
+                body.push(self.statement()?);
+            }
+            if !blocked {
+                break;
+            }
+            if self.at(&Kind::Newline) {
+                self.newlines();
+            } else if !(self.at(&Kind::Dedent)
+                || self.at(&Kind::Eof)
+                || matches!(self.tokens[self.pos.saturating_sub(1)].kind, Kind::Dedent))
+            {
+                return Err(self.error("expected a new for guard clause or body statement"));
+            }
+        }
+        if blocked {
+            self.expect(Kind::Dedent, "expected end of indented for body")?;
+        }
+        if guards.is_empty() && body.is_empty() {
+            return Err(self.error("expected a nonempty for body"));
+        }
+        Ok((guards, body))
+    }
     fn for_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        // Header, guard suite and body parsing retain several reader frames.
+        // Charge their additional recursion against the shared nesting budget.
+        if self.depth + 3 >= 128 {
+            return Err(self.error("for nesting exceeds the current reader budget (128)"));
+        }
+        self.depth += 3;
+        let result = self.for_expression_inner(start);
+        self.depth -= 3;
+        result
+    }
+    fn for_expression_inner(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let reducer = if self.word("List") {
             self.bump();
             ForReducer::List
@@ -730,7 +812,10 @@ impl Parser {
                 Kind::Right(')'),
                 "expected ) after a single fold initial expression",
             )?;
-            ForReducer::Fold { pattern, initial }
+            ForReducer::Fold {
+                pattern: Box::new(pattern),
+                initial,
+            }
         } else {
             ForReducer::Void
         };
@@ -756,9 +841,9 @@ impl Parser {
             }
         }
         self.expect(Kind::Right(')'), "expected ) after parallel for bindings")?;
-        let body = self.suite()?;
+        let (guards, body) = self.for_suite()?;
         if reducer != ForReducer::Void
-            && body.last().is_some_and(|stmt| {
+            && body.last().is_none_or(|stmt| {
                 matches!(
                     stmt.kind,
                     StmtKind::Define { .. }
@@ -769,13 +854,14 @@ impl Parser {
             })
         {
             return Err(Diagnostic::new(
-                body.last().unwrap().span,
+                body.last().map_or(start, |stmt| stmt.span),
                 "for reducer body must end in an expression",
             ));
         }
         Ok(Expr {
             kind: ExprKind::For {
                 bindings,
+                guards,
                 body,
                 reducer,
             },

@@ -1,0 +1,11 @@
+#lang rhombus
+fun positive_odds(items):
+  for List (n in items):
+    keep_when n > 0
+    skip_when n mod 2 == 0
+    n
+fun sum_until(items, stop):
+  for fold(total = 0) (n in items):
+    final_when n == stop
+    total + n
+export positive_odds sum_until

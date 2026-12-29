@@ -344,6 +344,7 @@ impl Generator {
     fn iteration(
         &mut self,
         bindings: &[IterationBinding],
+        guards: &[ForGuard],
         body: &Block,
         reducer: &ForReducer,
     ) -> String {
@@ -403,6 +404,38 @@ impl Generator {
             )
             .unwrap();
         }
+        let final_flag = if guards.iter().any(|g| g.kind == ForGuardKind::Final) {
+            let flag = self.temp();
+            writeln!(code, "let mut {flag} = false;").unwrap();
+            Some(flag)
+        } else {
+            None
+        };
+        for guard in guards {
+            let test = self.expr(&guard.condition, &mut code);
+            match guard.kind {
+                ForGuardKind::Keep | ForGuardKind::Skip => {
+                    writeln!(
+                        code,
+                        "if {}{test}.truthy() {{",
+                        if guard.kind == ForGuardKind::Keep {
+                            "!"
+                        } else {
+                            ""
+                        }
+                    )
+                    .unwrap();
+                    if let Some(flag) = &final_flag {
+                        writeln!(code, "if {flag} {{ break; }}").unwrap();
+                    }
+                    code.push_str("continue;\n}\n");
+                }
+                ForGuardKind::Break => writeln!(code, "if {test}.truthy() {{ break; }}").unwrap(),
+                ForGuardKind::Final => {
+                    writeln!(code, "{} |= {test}.truthy();", final_flag.as_ref().unwrap()).unwrap()
+                }
+            }
+        }
         let value = self.scoped(body);
         match reducer {
             ForReducer::List => {
@@ -422,6 +455,9 @@ impl Generator {
                 )
                 .unwrap();
             }
+        }
+        if let Some(flag) = &final_flag {
+            writeln!(code, "if {flag} {{ break; }}").unwrap();
         }
         code.push_str("}\n");
         if let ForReducer::Fold { pattern, .. } = reducer {
@@ -629,9 +665,10 @@ impl Generator {
             ExprKind::Block(body) => self.scoped(body),
             ExprKind::For {
                 bindings,
+                guards,
                 body,
                 reducer,
-            } => self.iteration(bindings, body, reducer),
+            } => self.iteration(bindings, guards, body, reducer),
             ExprKind::Match {
                 target,
                 clauses,

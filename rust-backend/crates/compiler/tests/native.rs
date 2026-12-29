@@ -936,3 +936,65 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         assert!(!error.contains("later"), "{error}");
     }
 }
+
+#[test]
+fn native_for_guards_preserve_filters_final_state_reducers_scopes_and_nested_control() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/for-guards.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native for guard checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_for_guard_errors_preserve_pattern_condition_body_order_and_output() {
+    for (source, expected, output) in [
+        ("print(\"before\")\nfor (n in [1]):\n  keep_when 1 / 0\n  n", "case.rhm:3:13: division by zero", "before"),
+        ("print(\"before\")\nfor (n in [1]):\n  skip_when:\n    print(\"guard\")\n    1 / 0\n  n", "case.rhm:5:5: division by zero", "beforeguard"),
+        ("print(\"before\")\nfor (n in [1]):\n  final_when #true\n  keep_when error(\"filter failed\")\n  n", "filter failed", "before"),
+        ("print(\"before\")\nfor ([x] in [[]]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:6: binding pattern expected exactly 1 list element, got 0", "before"),
+        ("print(\"before\")\nfor fold([x] = []) (n in [1]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0", "before"),
+        ("print(\"before\")\nfor (n in [0, 1, 2]):\n  keep_when n == 1\n  print(n)\n  error(\"body failed\")", "body failed", "before1"),
+        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list or range sequence", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_for_supports_the_documented_guard_limit() {
+    let prefix = "  keep_when #true\n".repeat(63);
+    let source = format!("def found = for List (n in 0..10):\n{prefix}  final_when #true\n  n\ncheck found ~is [0]\nprintln(\"guard limit passed\")");
+    let (_temp, binary) = native(&source);
+    let result = Command::new(binary).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"guard limit passed\n");
+}

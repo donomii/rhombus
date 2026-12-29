@@ -69,7 +69,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
   `contains` and `is_empty`; lazy parenthesized `for` loops over lists and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
-  and single-value `fold`/`values` accumulation.
+  single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
+  `break_when`, `final_when` clauses.
 * Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
   `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
   `println`, `to_string`, `List`,
@@ -259,11 +260,62 @@ modules, 32,768 iterations and 10,000 subsequent tail transfers.
 This initial subset requires one to 64 parenthesized parallel bindings, with an
 optional trailing comma. Immutable lists and finite ascending integer ranges are
 accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
-body-level `each` clauses, filters, break/final clauses, `keep_let`, `~into`,
+body-level `each` clauses, guards interleaved with body statements, `keep_let`, `~into`,
 multiple-valued elements and reducers other than `List`, `any`, `all`, and the
 single-value `fold`/`values` subset described below remain unsupported.
 Ordinary nested loops are available, but the full extensible `for` clause and
 reducer protocols remain gaps.
+
+## Prefix loop guard clauses
+
+```rhombus
+def selected = for List (n in 0..10):
+  keep_when n > 1
+  skip_when n == 3
+  break_when n == 5
+  n
+check selected ~is [2, 4]
+```
+
+The current `for` body accepts guard clauses before its ordinary body statements:
+
+* `keep_when test` skips the rest of the iteration when the result is `#false`.
+* `skip_when test` skips the rest when the result is any other value.
+* `break_when test` immediately ends this loop when the result is true.
+* `final_when test` marks the current iteration as the last when the result is true.
+
+Tests run once, in source order, and accept an expression or a `:` block with
+local definitions/expressions. The usual truth rule applies: only `#false` is
+false. Zero, empty lists and void are true values. A skipped
+iteration evaluates no later guards or body statements and contributes no result
+to the reducer. A break excludes the current iteration. A final iteration still
+runs later guards and the body, and then stops. If a later filter skips that
+final iteration, the loop stops without collecting/updating a result. Once marked
+final, later false `final_when` tests do not unset the mark.
+
+Iteration and fold-pattern bindings are available to guards, including mutable
+bindings. Element and accumulator patterns are checked before guards. A skipped
+fold leaves its accumulated value unchanged; an entirely filtered loop preserves
+the reducer's empty result. All sequence expressions are still evaluated and
+validated before guards. Guard blocks keep their definitions local. Ordinary
+body definitions have their own scope and are not visible to preceding guards;
+those guards can still see an outer name that the body later shadows. All tests
+and bodies are checked for bindings/imported exports, even after an always-false
+filter. Errors propagate at their original source locations.
+
+Control belongs to the current `for`; a separate nested loop has independent
+filters and termination. The native code uses Rust conditionals, loop control
+and a per-iteration final flag, without a clause interpreter or new dependencies.
+Existing arena environments are not reclaimed, including those created for
+skipped iterations. `examples/for-guards.rhm` covers ordering, blocks, scopes,
+captures, nested control, all reducers, 10,000 iterations and native tail transfers.
+
+This initial subset permits up to 64 prefix guards with a parenthesized iteration
+header. A plain void loop may end with a guard; reducers still require a final
+body expression. Guards after ordinary statements, body-level `each`, `keep_let`
+and custom clause expansion remain unsupported. Nested `for` parsing consumes
+additional units of the shared reader nesting budget so excessive nesting is
+rejected with a diagnostic instead of exhausting the native reader stack.
 
 ## Boolean and single-value fold reducers
 
@@ -316,7 +368,8 @@ modules, 10,000 fold iterations and 10,000 tail transfers.
 Multiple accumulated values, block-form initializers, converting annotations,
 `~into`, custom reducers and the full reducer/binding protocols remain gaps.
 Use the parenthesized iteration header supported by the current reader; body-level
-`each`, filtering and break/final clauses are still not implemented.
+`each` and interleaved guards are still not implemented. Prefix guard clauses
+described above are available.
 
 ## Finite integer ranges
 
@@ -740,7 +793,8 @@ above; assignment; named/anonymous positional functions with trailing
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/range `for` loops and `for List`
-comprehensions; `any`/`all` and single-value `fold`/`values` reducers; and single
+comprehensions; prefix loop guard clauses; `any`/`all` and single-value
+`fold`/`values` reducers; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
