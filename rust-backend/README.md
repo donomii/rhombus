@@ -58,15 +58,16 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
-* Lexical definitions and sequential `let` bindings with identifier, discard and
-  nested list patterns (including mutable leaves and a final rest pattern); closures,
+* Lexical definitions and sequential `let` bindings with identifier, discard,
+  scalar literal and nested list patterns (including mutable leaves and a final rest pattern); closures,
   required and trailing optional positional parameter patterns (`= default`),
   list-rest parameter patterns (`& pattern`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
-* `if`, `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
+* Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
+  `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
   `println`, `to_string`, `List`,
   `error`, and `check actual ~is expected`. Module expression results are printed
   in expression mode, with void results suppressed.
@@ -131,7 +132,7 @@ check [left, right] ~is [2, 1]
 ```
 
 `def` and `let` accept identifier bindings, `mutable identifier`, `_` discards,
-and nested bracket list patterns. A list pattern without a rest requires exactly
+number/string/boolean/void literal patterns, and nested bracket list patterns. A list pattern without a rest requires exactly
 as many elements as its fixed subpatterns. One final `& pattern` matches the
 remaining suffix as a list, including an empty suffix. The rest pattern can
 itself be a list pattern, name, mutable name or discard. `[]` matches only an
@@ -154,10 +155,61 @@ interpreter in a compiled executable. `examples/binding-patterns.rhm` exercises
 these rules, live module exports and native tail recursion through destructuring.
 
 The same pattern subset is available for positional function parameters, as
-described below. Literal/annotation patterns, named `List[...]` patterns, multiple
+described below. Annotation patterns, named `List[...]` patterns, multiple
 or non-final rest patterns, repetition bindings, multiple values and extensible
 binding operators remain unsupported. Pattern nesting is limited to 128 levels.
 The full Rhombus binding-space and static-information protocols remain gaps.
+
+## Ordered matching and literal patterns
+
+```rhombus
+fun unwrap(result):
+  match result
+  | ["ok", value]: value
+  | ["error", message, & _]: message
+  | ~else: #false
+check unwrap(["ok", 9]) ~is 9
+check unwrap(["error", "bad", 1, 2]) ~is "bad"
+```
+
+`match target` evaluates the target once, tries clauses in source order and runs
+only the first matching body. A final `~else: body` or `~else expression` provides
+a default. Without a match or default, execution reports a source-located
+language error at `match`, independently of any shadowing of the `error` builtin.
+Failed list shapes or literal comparisons continue to the next clause; they do
+not initialize bindings or execute a body. Once selected, a body's errors
+propagate instead of falling through to another clause.
+
+The current patterns are names, mutable names, `_`, scalar literals and nested
+bracket lists with one final rest subpattern. Supported literals are numbers,
+strings, booleans and `#void`. They use ordinary `==` equality: exact and inexact
+numbers remain distinct, as do positive and negative floating-point zero. String
+matching compares the original contents without Unicode normalization. Literal
+patterns bind no names and also work in `def`, `let` and positional parameters;
+a mismatch in those required-binding contexts reports an error at the literal.
+
+Clause bindings surround the selected body's own scope. Names can repeat in
+different clauses but not within one pattern. A body `def` can shadow a pattern
+name, with normal forward visibility and initialization checks; a body `let` can
+refer to the pattern binding before introducing its shadow. Mutable pattern
+bindings and escaping closures retain their lexical environments. Names never
+leak into another clause or outside the expression. All bodies are checked for
+bindings and known imported exports, including unreachable bodies.
+
+Selected bodies inherit tail position, including calls through nested matches
+and imported functions. Native code lowers patterns to Rust shape checks and
+literal comparisons; it contains no pattern AST interpreter. Failed attempts
+allocate no lexical environments, though probing list shapes currently copies
+vectors/suffixes. Selected environments still live in the process arena.
+`examples/match.rhm` covers ordering, scope, equality, literal bindings, defaults,
+exported functions and 20,000 tail transfers.
+
+The bounded reader accepts inline or vertically aligned `| pattern: body`
+clauses, up to 64 patterns plus an optional final `~else`. As with `cond`, use
+parentheses or explicit blocks to disambiguate nested alternatives. Colon headers
+and `~arity` declarations, multiple target values, binding guards (`when`/`unless`),
+annotations, syntax-object patterns and extensible binding operators remain
+unsupported. This is an initial matching subset, without exhaustiveness analysis.
 
 ## Unicode string operations
 
@@ -347,7 +399,7 @@ check ignore(1, 2, 3) ~is 9
 ```
 
 Required, optional and rest parameters in named and anonymous functions accept
-identifiers, mutable names, `_` discards and nested bracket list patterns, using
+identifiers, mutable names, `_` discards, scalar literals and nested list patterns, using
 the same shape checks as `def`/`let`. Each ordinary parameter consumes exactly
 one positional argument, regardless of how many names its pattern binds. A
 wildcard also consumes one position. The final `& pattern` receives the list of
@@ -377,7 +429,7 @@ arity errors retain the call location. `examples/parameter-patterns.rhm` covers
 these rules, exported functions, higher-order captures, rest forwarding and
 10,000 tail transfers through both required and optional destructuring.
 
-This remains the documented pattern subset: literal/annotation patterns,
+This remains the documented pattern subset: annotation patterns,
 keywords, block-form defaults, repetition bindings, multiple function cases and
 extensible binding operators are not implemented. Function rest parameters are
 still restricted to one final `& pattern`; call splicing keeps its separate
@@ -534,7 +586,7 @@ arithmetic and comparison operators; short-circuit operators; `def` and
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; final
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
-`when`/`unless` bodies; and single
+`when`/`unless` bodies; ordered `match` clauses and scalar literal patterns; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
@@ -597,6 +649,7 @@ The specification sources are the public files in this repository, especially
 [`reference/def.scrbl`](../rhombus/rhombus/scribblings/reference/def.scrbl),
 [`reference/mutable.scrbl`](../rhombus/rhombus/scribblings/reference/mutable.scrbl),
 [`reference/match.scrbl`](../rhombus/rhombus/scribblings/reference/match.scrbl),
+[`reference/implicit.scrbl`](../rhombus/rhombus/scribblings/reference/implicit.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
 [`reference/string.scrbl`](../rhombus/rhombus/scribblings/reference/string.scrbl),
 [`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),

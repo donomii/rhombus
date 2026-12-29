@@ -576,23 +576,34 @@ pub fn destructure_list(
     rest: bool,
     site: Site,
 ) -> Result<Vec<Value>> {
+    if let Some(matched) = try_destructure_list(&value, required, rest) {
+        return Ok(matched);
+    }
     let Value::List(values) = value else {
         return Err(Error::new("binding pattern expected a list").at(site));
     };
+    let count = if rest { "at least" } else { "exactly" };
+    let noun = if required == 1 { "element" } else { "elements" };
+    Err(Error::new(format!(
+        "binding pattern expected {count} {required} list {noun}, got {}",
+        values.len()
+    ))
+    .at(site))
+}
+
+/// Probe a shape without creating bindings or turning a mismatch into an error.
+pub fn try_destructure_list(value: &Value, required: usize, rest: bool) -> Option<Vec<Value>> {
+    let Value::List(values) = value else {
+        return None;
+    };
     if values.len() < required || (!rest && values.len() != required) {
-        let count = if rest { "at least" } else { "exactly" };
-        let noun = if required == 1 { "element" } else { "elements" };
-        return Err(Error::new(format!(
-            "binding pattern expected {count} {required} list {noun}, got {}",
-            values.len()
-        ))
-        .at(site));
+        return None;
     }
     let mut matched = values[..required].to_vec();
     if rest {
         matched.push(Value::list(values[required..].to_vec()));
     }
-    Ok(matched)
+    Some(matched)
 }
 
 /// Append one call/list splice, reporting failure at its & source location.

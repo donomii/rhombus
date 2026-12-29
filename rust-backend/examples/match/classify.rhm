@@ -1,0 +1,11 @@
+#lang rhombus
+export: classify only_seven
+fun classify(value):
+  match value
+  | ["ok", x]: x
+  | ["error", message, & rest]: [message, rest]
+  | []: "empty"
+  | #false: "false"
+  | #void: "void"
+  | ~else: "other"
+fun only_seven(7): 7

@@ -624,7 +624,6 @@ fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
         "def [x, & tail, y] = []",
         "def [& xs, & ys] = []",
         "def [x, &] = []",
-        "def [1, x] = [1, 2]",
         "def List[x] = [1]",
         "def mutable [x] = [1]",
         "def [x :: Int] = [1]",
@@ -725,7 +724,6 @@ fn parameter_pattern_names_obey_duplicate_mutability_and_default_scope_rules() {
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }
     for source in [
-        "fun f([1]): 1",
         "fun f([x :: Int]): x",
         "fun f([x, ...]): x",
         "fun f(& [x, & tail, y]): x",
@@ -756,4 +754,102 @@ fn imported_member_checks_use_parameter_pattern_prefixes() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["data.items", "data.items"]);
+}
+
+#[test]
+fn match_clauses_and_literal_patterns_have_explicit_source_located_ast() {
+    let ExprKind::Match {
+        target,
+        clauses,
+        otherwise,
+    } = expression("match 1 | 1: 2 | [\"tag\", x]: x | ~else: 3").kind
+    else {
+        panic!("expected match")
+    };
+    assert!(matches!(target.kind, ExprKind::Number(_)));
+    assert_eq!(clauses.len(), 2);
+    assert!(matches!(clauses[0].0.kind, PatternKind::Literal(Literal::Number(ref n)) if n == "1"));
+    assert_eq!(clauses[0].0.span.column, 11);
+    assert_eq!(
+        clauses[1]
+            .0
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["x"]
+    );
+    assert!(otherwise.is_some());
+    check(include_str!("../../../examples/match.rhm")).unwrap();
+    check("match [1]\n| [x]:\n    def x = 2\n    x").unwrap();
+    check("match [1]\n| [x]:\n    let x = x + 1\n    x").unwrap();
+}
+
+#[test]
+fn malformed_match_forms_and_clause_scope_leaks_are_diagnostics() {
+    for (source, expected) in [
+        ("match 1", "expected at least one | clause"),
+        ("match missing | _: 1", "unbound identifier missing"),
+        ("match [1] | [x, x]: x", "duplicate match binding x"),
+        ("match [1] | [x]: x\nx", "unbound identifier x"),
+        ("match [1] | [x]: x | _: x", "unbound identifier x"),
+        ("match [1] | [x]: x := 2", "immutable binding x"),
+        (
+            "match 1 | 1: 2 | ~else: missing",
+            "unbound identifier missing",
+        ),
+        (
+            "match 1 | ~else: 2 | _: 3",
+            "~else must be the last match clause",
+        ),
+        ("match 1:\n| _: 2", "match colon headers"),
+        ("match 1 | x when #true: x", "expected :"),
+        ("match 1 | 1 2", "expected :"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn scalar_literal_patterns_work_in_definitions_lets_parameters_and_rest() {
+    for source in [
+        "def 1 = 1\nlet \"ok\" = \"ok\"",
+        "def [-7, 1/2, 1.0, #true, #false, #void, \"文\", x] = []",
+        "fun f(7 = 7): 1\nf()",
+        "fun f([\"ok\", x], & [#true]): x",
+        "def [1, x] = [1, 2]",
+        "fun f([1]): 1",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn imported_member_checks_visit_match_targets_and_unselected_scoped_clauses() {
+    use std::cell::RefCell;
+    let program = check("import \"data.rhm\" as data\nmatch data.items\n| [data]: data.length()\n| []: data.other\n| ~else: data.last").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["data.items", "data.other", "data.last"]
+    );
+}
+
+#[test]
+fn match_accepts_64_pattern_clauses_and_an_optional_final_else() {
+    use std::fmt::Write;
+    let mut clauses = String::new();
+    for n in 0..64 {
+        writeln!(clauses, "| {n}: {n}").unwrap();
+    }
+    check(&format!("match 63\n{clauses}| ~else: 0")).unwrap();
+    check("match 1 | ~else 2").unwrap();
+    let error = check(&format!("match 63\n{clauses}| 64: 64")).unwrap_err();
+    assert!(error.message.contains("64 pattern clauses"), "{error:?}");
 }

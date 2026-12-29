@@ -266,7 +266,17 @@ impl Parser {
     }
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
-        let kind = if self.word("mutable") {
+        let literal = match &self.token().kind {
+            Kind::Number(value) => Some(Literal::Number(value.clone())),
+            Kind::String(value) => Some(Literal::String(value.clone())),
+            Kind::Bool(value) => Some(Literal::Bool(*value)),
+            Kind::Void => Some(Literal::Void),
+            _ => None,
+        };
+        let kind = if let Some(literal) = literal {
+            self.bump();
+            PatternKind::Literal(literal)
+        } else if self.word("mutable") {
             self.bump();
             let (name, _) = self.ident()?;
             PatternKind::Name {
@@ -420,6 +430,7 @@ impl Parser {
             }
             Kind::Ident(ref name) if name == "if" => self.conditional(start)?,
             Kind::Ident(ref name) if name == "cond" => self.cond(start)?,
+            Kind::Ident(ref name) if name == "match" => self.match_expression(start)?,
             Kind::Ident(ref name) if name == "when" || name == "unless" => {
                 self.guarded(start, name == "unless")?
             }
@@ -684,6 +695,57 @@ impl Parser {
         }
         Ok(Expr {
             kind: ExprKind::Cond { clauses, otherwise },
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        let target = Box::new(self.expr(0)?);
+        if self.at(&Kind::Colon) {
+            return Err(self.error("match colon headers and arity declarations are not implemented; follow the target with | clauses"));
+        }
+        self.newlines();
+        let first = self.token().span;
+        self.expect(
+            Kind::Bar,
+            "expected at least one | clause after match target",
+        )?;
+        let mut clauses = vec![];
+        let mut otherwise = None;
+        loop {
+            if self.at(&Kind::Keyword("else".into())) {
+                self.bump();
+                otherwise = Some(if self.at(&Kind::Colon) {
+                    self.suite()?
+                } else {
+                    let expr = self.expr(0)?;
+                    let span = expr.span;
+                    vec![Stmt {
+                        kind: StmtKind::Expr(expr),
+                        span,
+                    }]
+                });
+            } else {
+                if clauses.len() >= 64 {
+                    return Err(self.error("match exceeds the current limit (64 pattern clauses)"));
+                }
+                let pattern = self.pattern()?;
+                let body = self.suite()?;
+                clauses.push((pattern, body));
+            }
+            if !self.cond_bar(first) {
+                break;
+            }
+            if otherwise.is_some() {
+                return Err(self.error("~else must be the last match clause"));
+            }
+            self.bump();
+        }
+        Ok(Expr {
+            kind: ExprKind::Match {
+                target,
+                clauses,
+                otherwise,
+            },
             span: start.through(self.previous_span()),
         })
     }
