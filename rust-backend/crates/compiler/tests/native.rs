@@ -307,7 +307,7 @@ fn native_invalid_list_bounds_do_not_panic_or_discard_prior_output() {
         ("[1].sublist(1, 0)", "invalid list sublist bounds"),
         (
             "[1].slice(-999999999999999999999999999999999999)",
-            "list slice index out of range",
+            "slice index out of range",
         ),
         ("[1].append([], #false)", "expected a list"),
     ] {
@@ -349,4 +349,56 @@ fn linked_modules_preserve_value_methods_prefixes_and_lexical_shadowing() {
     );
     assert_eq!(result.stdout, b"native module-linking checks passed\n");
     assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_methods_use_scalar_positions_with_no_runtime_on_path() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/strings.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string-operation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_errors_keep_the_source_location_and_prior_output() {
+    for (expression, expected) in [
+        ("\"😀\".substring(0, 2)", "string index out of range"),
+        (
+            "\"😀\".slice(-999999999999999999999999999999)",
+            "slice index out of range",
+        ),
+        ("\"😀\".utf8_length(1, 0)", "invalid string bounds"),
+        ("\"a\".append(1)", "expected a string"),
+        ("\"a\".find(#false)", "expected a string"),
+    ] {
+        let (_temp, binary) = native(&format!("print(\"before\")\n{expression}"));
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains(&format!("case.rhm:2:1: {expected}")),
+            "{expression}: {error}"
+        );
+        assert!(!error.contains("panicked"), "{error}");
+    }
 }

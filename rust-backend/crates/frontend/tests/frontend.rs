@@ -429,3 +429,22 @@ fn imported_member_checks_visit_dead_code_defaults_and_nested_functions() {
         assert!(error.span.line >= 2);
     }
 }
+
+#[test]
+fn unicode_string_methods_resolve_their_arguments() {
+    check(include_str!("../../../examples/strings.rhm")).unwrap();
+    for method in [
+        "substring",
+        "find",
+        "contains",
+        "starts_with",
+        "ends_with",
+        "utf8_length",
+    ] {
+        let error = check(&format!("\"text\".{method}(missing)")).unwrap_err();
+        assert!(
+            error.message.contains("unbound identifier missing"),
+            "{method}: {error:?}"
+        );
+    }
+}

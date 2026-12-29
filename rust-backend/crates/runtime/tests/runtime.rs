@@ -403,8 +403,7 @@ fn invalid_list_arguments_report_language_errors_at_the_method_site() {
             _ => vec![n("0")],
         };
         assert!(
-            rt.method(Value::string("text"), method, args, SITE)
-                .is_err(),
+            rt.method(Value::Bool(false), method, args, SITE).is_err(),
             "{method}"
         );
     }
@@ -432,4 +431,147 @@ fn runtime_module_guards_still_reject_private_members_without_method_fallback() 
             .to_string(),
         "1"
     );
+}
+
+#[test]
+fn unicode_string_boundaries_reconstruct_text_and_count_encoded_bytes() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for text in ["", "ASCII", "a😀é文", "👩‍💻", "\0a\n"] {
+        let value = Value::string(text);
+        let length = text.chars().count();
+        assert_eq!(
+            rt.method(value.clone(), "utf8_length", vec![], SITE)
+                .unwrap()
+                .to_string(),
+            text.len().to_string()
+        );
+        for cut in 0..=length {
+            let left = rt
+                .method(
+                    value.clone(),
+                    "substring",
+                    vec![n("0"), n(&cut.to_string())],
+                    SITE,
+                )
+                .unwrap();
+            let right = rt
+                .method(value.clone(), "slice", vec![n(&cut.to_string())], SITE)
+                .unwrap();
+            let bytes = rt
+                .method(left.clone(), "utf8_length", vec![], SITE)
+                .unwrap();
+            let remaining = rt
+                .method(right.clone(), "utf8_length", vec![], SITE)
+                .unwrap();
+            assert_eq!(
+                binary("+", bytes, remaining, SITE).unwrap().to_string(),
+                text.len().to_string()
+            );
+            assert!(rt
+                .method(left, "append", vec![right], SITE)
+                .unwrap()
+                .equals(&value));
+        }
+        assert_eq!(value.to_string(), text);
+    }
+}
+
+#[test]
+fn string_search_reports_scalar_offsets_and_preserves_empty_pattern_rules() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let text = Value::string("a😀é文");
+    for (pattern, expected) in [
+        ("", "0"),
+        ("a", "0"),
+        ("😀", "1"),
+        ("́", "3"),
+        ("文", "4"),
+        ("missing", "#false"),
+    ] {
+        assert_eq!(
+            rt.method(text.clone(), "find", vec![Value::string(pattern)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    for method in ["contains", "starts_with", "ends_with"] {
+        assert!(rt
+            .method(Value::string(""), method, vec![Value::string("")], SITE)
+            .unwrap()
+            .equals(&Value::Bool(true)));
+    }
+    assert!(rt
+        .method(
+            Value::string("é"),
+            "contains",
+            vec![Value::string("é")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::Bool(false)));
+}
+
+#[test]
+fn string_type_arity_and_bound_failures_remain_source_located_language_errors() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let text = Value::string("a😀");
+    for (method, args) in [
+        ("substring", vec![n("1")]),
+        ("substring", vec![n("2"), n("1")]),
+        ("substring", vec![n("0"), n("3")]),
+        ("slice", vec![]),
+        ("slice", vec![n("-3")]),
+        ("slice", vec![n("0"), n("3")]),
+        ("slice", vec![n("2"), n("1")]),
+        ("utf8_length", vec![n("0"), n("3")]),
+        ("utf8_length", vec![n("1"), n("0")]),
+        ("utf8_length", vec![n("0"), n("1"), n("2")]),
+        ("append", vec![Value::string("valid"), Value::Char('x')]),
+        ("find", vec![]),
+        ("contains", vec![Value::Bool(false)]),
+        ("starts_with", vec![Value::list(vec![])]),
+        ("ends_with", vec![Value::string("a"), Value::string("b")]),
+    ] {
+        let error = rt.method(text.clone(), method, args, SITE).err().unwrap();
+        assert!(
+            error.to_string().starts_with("unit.rhm:3:7:"),
+            "{method}: {error}"
+        );
+    }
+    for method in ["substring", "slice", "utf8_length"] {
+        for bad in [
+            n("1.0"),
+            n("1/2"),
+            n("99999999999999999999999999999999"),
+            n("-99999999999999999999999999999999"),
+        ] {
+            let args = if method == "substring" {
+                vec![bad, n("2")]
+            } else {
+                vec![bad]
+            };
+            assert!(
+                rt.method(text.clone(), method, args, SITE).is_err(),
+                "{method}"
+            );
+        }
+    }
+    for method in [
+        "substring",
+        "find",
+        "contains",
+        "starts_with",
+        "ends_with",
+        "utf8_length",
+    ] {
+        assert!(
+            rt.method(Value::Bool(false), method, vec![], SITE).is_err(),
+            "{method}"
+        );
+    }
+    assert_eq!(text.to_string(), "a😀");
 }

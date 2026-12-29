@@ -51,7 +51,10 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers, arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing.
-* Strings and Unicode scalar indexing/length; immutable lists, indexing and
+* Strings with Unicode scalar indexing/length, `substring`, signed `slice`,
+  `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
+  `utf8_length` methods.
+* Immutable lists, indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions, mutable bindings, closures, required and trailing optional
@@ -79,6 +82,48 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Unicode string operations
+
+```rhombus
+def text = "a😀文"
+check text.length() ~is 3
+check text.substring(1, 2) ~is "😀"
+check text.slice(-1) ~is "文"
+check text.find("文") ~is 2
+check text.contains("😀") ~is #true
+check text.utf8_length() ~is 8
+check text.utf8_length(1, 2) ~is 4
+check "a".append("😀", "文") ~is text
+```
+
+String indices and returned search positions count Unicode scalar values, not
+UTF-8 bytes or grapheme clusters. Combining marks and zero-width joiners each
+occupy a position. `substring(start, end)` selects an inclusive start and exclusive
+end with nonnegative exact integer indices; `slice(start, end = length)` also
+accepts negative indices relative to the scalar length. Both require normalized
+`0 <= start <= end <= length`. Bounds are validated before UTF-8 slicing, so
+invalid, reversed or huge indices report language errors rather than splitting a
+code point, wrapping or being silently clamped. Empty slices at the end are valid.
+
+`find(substring)` returns its first scalar position, or `#false` when absent.
+`contains`, `starts_with` and `ends_with` return booleans. Matching is literal and
+case-sensitive, without Unicode normalization. An empty search string is found
+at position zero; empty substring/prefix/suffix tests succeed. `append(string, ...)`
+concatenates strings in order and preserves every original string; non-string
+arguments are rejected. A final call splice can supply append arguments.
+
+`utf8_length(start = 0, end = length)` reports the encoded byte count for the
+selected scalar interval without creating a byte string. Unlike `slice`, its
+bounds must be nonnegative exact integers. Search and bound translation scan
+UTF-8 text with Rust's standard library, without new dependencies. Substrings and
+concatenations currently allocate copied strings rather than shared string views.
+
+These are receiver-style operations on immutable strings. Range overloads,
+`String.method(...)` namespace forms, mutable strings, grapheme operations,
+normalization, regex matching and the rest of the string API remain unimplemented.
+See `examples/strings.rhm` for Unicode boundaries, empty patterns, encoded byte
+counts, source-order effects and imported values/functions.
 
 ## Immutable list operations
 
@@ -390,6 +435,7 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
+[`reference/string.scrbl`](../rhombus/rhombus/scribblings/reference/string.scrbl),
 [`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),
 [`reference/function-call.scrbl`](../rhombus/rhombus/scribblings/reference/function-call.scrbl),
 [`reference/listable.scrbl`](../rhombus/rhombus/scribblings/reference/listable.scrbl),

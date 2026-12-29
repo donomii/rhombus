@@ -1,0 +1,63 @@
+#lang rhombus
+import "strings/words.rhm" as words
+def text = words.text
+check text.length() ~is 5
+check text.substring(1, 4) ~is "😀é"
+check text.substring(5, 5) ~is ""
+check text.substring(0, 5) ~is text
+check text.slice(-2) ~is "́文"
+check text.slice(1, -1) ~is "😀é"
+check text.slice(-5) ~is text
+check text.slice(5) ~is ""
+check text.slice(-1, -1) ~is ""
+check "".substring(0, 0).slice(0) ~is ""
+check text.substring(& [1, 2]) ~is "😀"
+
+check text.find("文") ~is 4
+check text.find("́") ~is 3
+check text.find("😀e") ~is 1
+check text.find("missing") ~is #false
+check text.find("") ~is 0
+check "".find("") ~is 0
+check "".find("a") ~is #false
+check text.contains("😀é") ~is #true
+check text.contains("e文") ~is #false
+check text.starts_with("a😀") ~is #true
+check text.ends_with("́文") ~is #true
+check text.starts_with("文") ~is #false
+check text.ends_with("a") ~is #false
+check "".contains("") ~is #true
+check "".starts_with("") ~is #true
+check "".ends_with("") ~is #true
+check "Hello".contains("hello") ~is #false
+// No normalization or grapheme segmentation is implied.
+check "é".contains("é") ~is #false
+check "👩‍💻".length() ~is 3
+check "👩‍💻".slice(1, 2) ~is "‍"
+check "👩‍💻".find("💻") ~is 2
+
+check text.utf8_length() ~is 11
+check text.utf8_length(1) ~is 10
+check text.utf8_length(1, 2) ~is 4
+check text.utf8_length(1, 4) ~is 7
+check text.utf8_length(5, 5) ~is 0
+check "".utf8_length() ~is 0
+check "a".append("😀", "é", "文") ~is text
+check text.append() ~is text
+check "".append(& ["a", "😀"]) ~is "a😀"
+check text ~is "a😀é文"
+check words.find("needle") ~is "module:needle"
+
+// Receiver and arguments are evaluated once in textual order.
+def mutable events = []
+fun source():
+  events := events.add("receiver")
+  text
+fun bound(n):
+  events := events.add(n)
+  n
+check source().substring(bound(1), bound(4)) ~is "😀é"
+check events ~is ["receiver", 1, 4]
+fun ending(s): s.slice(-1)
+check ending(text) ~is "文"
+println("native string-operation checks passed")

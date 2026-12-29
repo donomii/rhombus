@@ -1,5 +1,6 @@
 //! Runtime for the initial native Rhombus subset. No Racket/Scheme linkage.
 pub mod number;
+mod string;
 
 use number::Number;
 use std::{collections::HashMap, fmt, io::Write, rc::Rc};
@@ -149,6 +150,13 @@ impl Value {
     }
     fn index(&self) -> Result<usize> {
         self.as_number()?.index()
+    }
+    fn as_string(&self) -> Result<&str> {
+        if let Self::String(s) = self {
+            Ok(s)
+        } else {
+            Err(Error::new("expected a string"))
+        }
     }
     fn as_list(&self) -> Result<&Vec<Value>> {
         if let Self::List(l) = self {
@@ -403,6 +411,9 @@ impl<'a> Runtime<'a> {
         if matches!(receiver, Value::Module(_)) {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
+        }
+        if let Some(result) = string::method(&receiver, name, &args) {
+            return result;
         }
         match name {
             "length" => {

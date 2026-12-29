@@ -20,6 +20,12 @@ pub const METHODS: &[&str] = &[
     "drop_last",
     "sublist",
     "slice",
+    "substring",
+    "find",
+    "contains",
+    "starts_with",
+    "ends_with",
+    "utf8_length",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {

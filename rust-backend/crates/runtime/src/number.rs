@@ -66,7 +66,7 @@ impl Number {
         };
         n.to_usize()
             .filter(|n| *n <= length)
-            .ok_or_else(|| Error::new("list slice index out of range"))
+            .ok_or_else(|| Error::new("slice index out of range"))
     }
     pub fn as_f64(&self) -> f64 {
         match self {
