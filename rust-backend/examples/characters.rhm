@@ -1,0 +1,48 @@
+#lang rhombus
+import "characters/source.rhm" as source
+
+check Char"a" ~is "abc"[0]
+check Char "😀" ~is "a😀文"[1]
+check Char"\n".to_int() ~is 10
+check Char"\0".to_int() ~is 0
+check Char"\"".to_int() ~is 34
+check Char"\\".to_int() ~is 92
+check Char"\u0301".to_int() ~is 769
+check Char"\U0010FFFF".to_int() ~is 1114111
+check Char"文".to_int() ~is 25991
+check to_string(Char"😀") ~is "😀"
+check Char"a" == "a" ~is #false
+check Char"a" < Char"b" ~is #true
+check Char"b" <= Char"b" ~is #true
+check Char"文" > Char"a" ~is #true
+check Char"😀" >= Char"文" ~is #true
+check Char"😀" < Char"文" ~is #false
+check source.letter ~is Char"文"
+check source.accept(Char"文") ~is Char"😀"
+
+def Char"a" = "abc"[0]
+let [Char"😀", next] = ["😀"[0], Char"文"]
+check next ~is Char"文"
+fun classify(ch):
+  match ch
+  | Char"a": 1
+  | Char"😀": 2
+  | ~else: 3
+check classify(Char"a") ~is 1
+check classify(Char"😀") ~is 2
+check classify("a") ~is 3
+fun require_char(Char"a", option = Char"文", & rest): [option, rest]
+check require_char(Char"a", & [Char"😀", Char"文"]) ~is [Char"😀", [Char"文"]]
+def selected = for List (Char"a" in [Char"a", Char"a"]): Char"😀"
+check selected ~is [Char"😀", Char"😀"]
+check (for fold (Char"a" = Char"a") (_ in [1]): Char"a") ~is Char"a"
+
+def captures = for List (ch in [Char"a", Char"😀"]): fun (): ch
+check captures[0]() ~is Char"a"
+check captures[1]() ~is Char"😀"
+fun relay(n, ch):
+  if n == 0
+  | ch.to_int()
+  | relay(n-1, ch)
+check relay(10000, Char"😀") ~is 128512
+println("native character checks passed")

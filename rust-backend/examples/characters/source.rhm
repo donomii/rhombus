@@ -1,0 +1,6 @@
+#lang rhombus
+export letter
+export accept
+
+def letter = Char"文"
+fun accept(Char"文", other = Char"😀"): other

@@ -266,6 +266,14 @@ impl Parser {
     }
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
+        if self.word("Char") {
+            self.bump();
+            let (value, end) = self.character_literal()?;
+            return Ok(Pattern {
+                kind: PatternKind::Literal(Literal::Char(value)),
+                span: start.through(end),
+            });
+        }
         let literal = match &self.token().kind {
             Kind::Number(value) => Some(Literal::Number(value.clone())),
             Kind::String(value) => Some(Literal::String(value.clone())),
@@ -331,6 +339,19 @@ impl Parser {
             kind,
             span: start.through(self.previous_span()),
         })
+    }
+    fn character_literal(&mut self) -> Result<(char, Span), Diagnostic> {
+        let token = self.token();
+        let Kind::String(text) = &token.kind else {
+            return Err(self.error("Char requires a literal string containing one Unicode scalar"));
+        };
+        let mut scalars = text.chars();
+        let value = scalars
+            .next()
+            .filter(|_| scalars.next().is_none())
+            .ok_or_else(|| self.error("Char literal must contain exactly one Unicode scalar"))?;
+        let span = self.bump().span;
+        Ok((value, span))
     }
     fn function(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         self.expect(Kind::Left('('), "expected function parameter list")?;
@@ -418,6 +439,13 @@ impl Parser {
                 Expr {
                     span: start.through(value.span),
                     kind: ExprKind::Unary { op, value },
+                }
+            }
+            Kind::Ident(ref name) if name == "Char" => {
+                let (value, end) = self.character_literal()?;
+                Expr {
+                    kind: ExprKind::Char(value),
+                    span: start.through(end),
                 }
             }
             Kind::Ident(ref name) if name == "fun" => self.function(start)?,

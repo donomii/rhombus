@@ -444,6 +444,13 @@ impl<'a> Runtime<'a> {
                 };
                 Ok(Value::Number(Number::integer(n)))
             }
+            "to_int" => {
+                arity(&args, 0)?;
+                let Value::Char(value) = receiver else {
+                    return Err(Error::new("to_int expected a character"));
+                };
+                Ok(Value::Number(Number::integer(value as usize)))
+            }
             "to_string" => {
                 arity(&args, 0)?;
                 Ok(Value::string(&receiver.to_string()))
@@ -655,7 +662,15 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
         "==" => Ok(Value::Bool(left.equals(&right))),
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {
-            let order = left.as_number()?.compare(right.as_number()?);
+            let order = match (&left, &right) {
+                (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
+                (Value::Char(_), _) | (_, Value::Char(_)) => {
+                    return Err(Error::new(
+                        "comparison expected two numbers or two characters",
+                    ));
+                }
+                _ => left.as_number()?.compare(right.as_number()?),
+            };
             use std::cmp::Ordering::*;
             Ok(Value::Bool(match op {
                 "<" => order == Some(Less),

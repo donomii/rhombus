@@ -59,7 +59,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions and sequential `let` bindings with identifier, discard,
-  scalar literal and nested list patterns (including mutable leaves and a final rest pattern); closures,
+  character literals, scalar literal and nested list patterns (including mutable leaves and a final rest pattern); closures,
   required and trailing optional positional parameter patterns (`= default`),
   list-rest parameter patterns (`& pattern`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
@@ -138,7 +138,7 @@ check [left, right] ~is [2, 1]
 ```
 
 `def` and `let` accept identifier bindings, `mutable identifier`, `_` discards,
-number/string/boolean/void literal patterns, and nested bracket list patterns. A list pattern without a rest requires exactly
+number/string/character/boolean/void literal patterns, and nested bracket list patterns. A list pattern without a rest requires exactly
 as many elements as its fixed subpatterns. One final `& pattern` matches the
 remaining suffix as a list, including an empty suffix. The rest pattern can
 itself be a list pattern, name, mutable name or discard. `[]` matches only an
@@ -188,7 +188,7 @@ propagate instead of falling through to another clause.
 
 The current patterns are names, mutable names, `_`, scalar literals and nested
 bracket lists with one final rest subpattern. Supported literals are numbers,
-strings, booleans and `#void`. They use ordinary `==` equality: exact and inexact
+strings, `Char"…"` characters, booleans and `#void`. They use ordinary `==` equality: exact and inexact
 numbers remain distinct, as do positive and negative floating-point zero. String
 matching compares the original contents without Unicode normalization. Literal
 patterns bind no names and also work in `def`, `let` and positional parameters;
@@ -468,6 +468,41 @@ memory limitations described above. This implements only the two range methods,
 not general `Sequence` construction, protocols, methods or other sequence types.
 `examples/range-sequences.rhm` covers these rules, modules, shortest parallel
 stopping, enormous steps, scoped captures and 10,000 native tail transfers.
+
+
+## Characters
+
+```rhombus
+check Char"😀" ~is "a😀文"[1]
+check Char"文".to_int() ~is 25991
+check Char"a" < Char"文" ~is #true
+check (match Char"😀" | Char"a": 1 | Char"😀": 2 | ~else: 3) ~is 2
+```
+
+`Char"…"` (or `Char "…"`) produces a character from a literal string containing
+exactly one Unicode scalar. Supported string escapes also work here, including
+newline, NUL, quote, backslash and four/eight-digit Unicode escapes. Empty
+strings, multiple scalars (including a base plus combining mark), nonliteral
+arguments and invalid Unicode scalars are rejected before native compilation.
+The source span covers both `Char` and its string operand.
+
+The same form is a literal pattern in definitions, sequential bindings,
+parameters, ordered matches, loop bindings and single-value folds. It binds no
+names and uses character equality; the string `"a"` differs from `Char"a"`.
+Failed match clauses continue normally, while a failed required literal binding
+reports an error at the pattern. Characters can be captured, stored in lists,
+exported and passed through native functions and tail transfers.
+
+Characters compare by Unicode scalar value with `<`, `<=`, `>` and `>=`.
+Comparisons with other value kinds are errors. `ch.to_int()` returns the exact
+nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
+`to_string(ch)` continues to return the single-character string.
+
+This implements the fixed character literal form, patterns, ordering and
+receiver-style `to_int` operation. `Char.from_int`, `Char.method(...)` namespace
+forms, annotations, repetitions, case conversion, Unicode classifications and
+grapheme operations remain unsupported. See `examples/characters.rhm` for native
+and optional public-reference checks, including 10,000 tail transfers.
 
 ## Unicode string operations
 
@@ -866,7 +901,7 @@ parameters, lexical scope, mutable assignment, and import/export declarations.
 No third-party dependencies are used in this frontend.
 
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
-numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
+numbers, rational and signed numeric literals; strings and `Char"…"` characters; `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
@@ -945,6 +980,7 @@ The specification sources are the public files in this repository, especially
 [`reference/implicit.scrbl`](../rhombus/rhombus/scribblings/reference/implicit.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
 [`reference/string.scrbl`](../rhombus/rhombus/scribblings/reference/string.scrbl),
+[`reference/char.scrbl`](../rhombus/rhombus/scribblings/reference/char.scrbl),
 [`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),
 [`reference/function-call.scrbl`](../rhombus/rhombus/scribblings/reference/function-call.scrbl),
 [`reference/listable.scrbl`](../rhombus/rhombus/scribblings/reference/listable.scrbl),

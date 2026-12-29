@@ -1150,3 +1150,60 @@ fn native_range_slice_failures_preserve_output_and_method_sites() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_characters_support_literals_patterns_order_modules_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/characters.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_errors_preserve_prior_output_and_source_locations() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\nChar\"a\" < 1",
+            "case.rhm:2:1: comparison expected two numbers or two characters",
+        ),
+        (
+            "print(\"before\")\n\"a\".to_int()",
+            "case.rhm:2:1: to_int expected a character",
+        ),
+        (
+            "print(\"before\")\nChar\"a\".to_int(1)",
+            "case.rhm:2:1: expected 0 arguments",
+        ),
+        (
+            "fun f(Char\"a\"): error(\"body\")\nprint(\"before\")\nf(Char\"b\")",
+            "case.rhm:1:7: literal binding pattern did not match",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
