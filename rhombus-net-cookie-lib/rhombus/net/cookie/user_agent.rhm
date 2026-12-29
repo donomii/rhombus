@@ -98,7 +98,11 @@ class CookieJar(private _handle):
     url :: URL,
     ~is_secure = (URL.scheme(url) == "https")
   ) :~ List.of(user_agent.Cookie):
-    (rkt_obj.send _handle.#{cookies-matching}(url.to_handle(), is_secure) :~ PairList).to_list()
+    // The cookie-jar interface permits only the URL argument. Its scheme
+    // controls secure-cookie matching; the host and path are unchanged.
+    let match_url = url with (scheme = if is_secure | "https" | "http")
+    let PairList[c, ...] = rkt_obj.send _handle.#{cookies-matching}(match_url.to_handle())
+    [Cookie.from_handle(c), ...]
 
   method cookie_header(
     url :: URL,

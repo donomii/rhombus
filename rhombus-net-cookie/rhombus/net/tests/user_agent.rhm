@@ -1,0 +1,39 @@
+#lang rhombus
+import:
+  net/cookie/user_agent
+  net/url
+
+def now = system.seconds()
+def cookie = user_agent.Cookie("session", "value",
+                               ~domain: "example.com",
+                               ~path: "/",
+                               ~expiration_time: now + 3600,
+                               ~creation_time: now,
+                               ~access_time: now,
+                               ~is_persistent: #true,
+                               ~is_host_only: #true,
+                               ~is_secure_only: #true,
+                               ~is_http_only: #true)
+def jar = user_agent.CookieJar()
+def secure_url = url.URL.from_string("https://example.com/path")
+
+check jar.cookies_matching(secure_url) ~is []
+jar.save_cookie(cookie)
+def matches = jar.cookies_matching(secure_url)
+check matches ~is_a List.of(user_agent.Cookie)
+check matches.length() ~is 1
+check matches[0].name ~is "session"
+check matches[0].value ~is "value"
+check matches[0].is_expired(now) ~is #false
+check matches[0].handle === cookie.handle ~is #true
+check jar.cookies_matching(url.URL.from_string("http://example.com/path")) ~is []
+check jar.cookies_matching(secure_url, ~is_secure: #false) ~is []
+check jar.cookies_matching(url.URL.from_string("http://example.com/path"), ~is_secure: #true).length() ~is 1
+check jar.cookies_matching(url.URL.from_string("https://other.example/path")) ~is []
+check jar.cookie_header(secure_url) ~is_now #"session=value"
+
+jar.save_cookie(cookie with (name = "plain", path = "/private", is_secure_only = #false))
+def private_url = url.URL.from_string("https://example.com/private/page")
+check jar.cookies_matching(secure_url).length() ~is 1
+check jar.cookies_matching(private_url).map(fun (c): c.name) ~is ["plain", "session"]
+check jar.cookies_matching(private_url, ~is_secure: #false).map(fun (c): c.name) ~is ["plain"]
