@@ -278,3 +278,28 @@ fn for_sequences_keep_outer_imports_and_empty_loop_bodies_still_link() {
     let error = modules::load(&entry).err().unwrap();
     assert!(error.contains("does not export private"), "{error}");
 }
+
+#[test]
+fn range_bounds_validate_imported_exports_and_empty_range_bodies_still_link() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(
+        temp.0.join("data.rhm"),
+        "def start = 0\ndef end = 0\nexport start end",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        &entry,
+        "import \"data.rhm\" as data\nfor (data in data.start..data.end): data + 1",
+    )
+    .unwrap();
+    modules::load(&entry).unwrap();
+    for source in [
+        "import \"data.rhm\" as data\nfor (x in data.start..data.private): x",
+        "import \"data.rhm\" as data\nfor (x in 0..0): data.private",
+    ] {
+        fs::write(&entry, source).unwrap();
+        let error = modules::load(&entry).err().unwrap();
+        assert!(error.contains("does not export private"), "{error}");
+    }
+}

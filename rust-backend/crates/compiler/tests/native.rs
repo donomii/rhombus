@@ -722,12 +722,12 @@ fn native_for_errors_stop_later_effects_and_preserve_sequence_pattern_and_body_s
     for (source, expected, output) in [
         (
             "print(\"before\")\nfor (x in 1, y in error(\"later\")): print(\"body\")",
-            "case.rhm:2:11: for expected a list sequence",
+            "case.rhm:2:11: for expected a list or range sequence",
             "before",
         ),
         (
             "print(\"before\")\nfor (x in [], y in 1): print(\"body\")",
-            "case.rhm:2:20: for expected a list sequence",
+            "case.rhm:2:20: for expected a list or range sequence",
             "before",
         ),
         (
@@ -784,4 +784,68 @@ fn native_for_supports_the_documented_parallel_binding_limit() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(result.stdout, b"parallel limit passed\n");
+}
+
+#[test]
+fn native_ranges_are_lazy_exact_reusable_and_work_with_lists_modules_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ranges.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_errors_keep_prior_output_and_stop_later_sequences_or_bodies() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\nfor (n in 3..1, _ in error(\"later\")): print(\"body\")",
+            "case.rhm:2:11: range starting point must be less than or equal",
+        ),
+        (
+            "print(\"before\")\nfor (n in 1.0..3): print(\"body\")",
+            "case.rhm:2:11: range expected an exact integer",
+        ),
+        (
+            "print(\"before\")\nfor (n in 1..=3/2): print(\"body\")",
+            "case.rhm:2:11: range expected an exact integer",
+        ),
+        (
+            "print(\"before\")\n(1..3).contains(1.0)",
+            "case.rhm:2:1: range expected an exact integer",
+        ),
+        (
+            "print(\"before\")\n(1..3).is_empty(0)",
+            "case.rhm:2:1: expected 0 arguments",
+        ),
+        (
+            "print(\"before\")\nfor (n in 0..0, _ in 9..2): print(\"body\")",
+            "case.rhm:2:22: range starting point must be less than or equal",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
 }

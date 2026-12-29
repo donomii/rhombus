@@ -24,7 +24,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             Ok(Value::string(&result))
         }
         "substring" => {
-            // The Range overload awaits range values.
+            // The range overload is outside the current string subset.
             arity(args, 2)?;
             let bounds = byte_bounds(text, args[0].index()?, args[1].index()?)?;
             Ok(Value::string(&text[bounds]))
