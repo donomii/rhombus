@@ -576,3 +576,52 @@ fn native_binding_mismatches_keep_the_pattern_site_and_prior_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_parameter_patterns_preserve_defaults_captures_rest_exports_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/parameter-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native parameter-pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn parameter_mismatches_preserve_matching_order_arity_and_source_locations() {
+    for (source, expected, output) in [
+        ("fun f([x], y = error(\"default\")): error(\"body\")\nprint(\"before\")\nf([])", "case.rhm:1:7: binding pattern expected exactly 1 list element, got 0", "before"),
+        ("fun f([x] = 1): error(\"body\")\nprint(\"before\")\nf()", "case.rhm:1:7: binding pattern expected a list", "before"),
+        ("fun f([x, [y]]): x\nprint(\"before\")\nf([1, 2])", "case.rhm:1:11: binding pattern expected a list", "before"),
+        ("fun f(& [x, y]): x\nprint(\"before\")\nf(1)", "case.rhm:1:9: binding pattern expected exactly 2 list elements, got 1", "before"),
+        ("fun f([x], y = error(\"default\")): x\nprint(\"before\")\nf()", "case.rhm:3:1: expected 1 to 2 arguments; got 0", "before"),
+        ("fun mark():\n  print(\"argument\")\n  2\nfun f([x], y = error(\"default\")): error(\"body\")\nprint(\"before\")\nf([], mark())", "case.rhm:4:7: binding pattern expected exactly 1 list element, got 0", "beforeargument"),
+        ("fun mark(): print(\"default\")\nfun f(x = mark(), & [y]): error(\"body\")\nprint(\"before\")\nf()", "case.rhm:2:21: binding pattern expected exactly 1 list element, got 0", "beforedefault"),
+        ("fun f(_, _): 9\nprint(\"before\")\nf(1)", "case.rhm:3:1: expected 2 arguments; got 1", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

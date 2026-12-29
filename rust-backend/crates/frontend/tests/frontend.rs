@@ -215,7 +215,7 @@ fn optional_parameters_preserve_default_expressions_and_earlier_scope() {
         panic!()
     };
     assert!(params[0].default.is_none());
-    assert_eq!(params[1].name, "y");
+    assert_eq!(params[1].pattern.bindings()[0].0, "y");
     assert!(matches!(
         params[1].default.as_ref().unwrap().kind,
         ExprKind::Binary { .. }
@@ -322,7 +322,7 @@ fn rest_parameters_and_call_splices_have_explicit_ast_and_scope() {
         panic!()
     };
     assert_eq!(params.len(), 2);
-    assert_eq!(rest.as_ref().unwrap().0, "rest");
+    assert_eq!(rest.as_ref().unwrap().bindings()[0].0, "rest");
     let StmtKind::Expr(Expr {
         kind: ExprKind::Call { args, .. },
         ..
@@ -629,9 +629,6 @@ fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
         "def mutable [x] = [1]",
         "def [x :: Int] = [1]",
         "def [x, ...] = [1]",
-        "fun f([x]): x",
-        "fun f(_): 1",
-        "fun f(& _): 1",
         "def [x y] = [1, 2]",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -656,4 +653,107 @@ fn imported_member_checks_follow_pattern_shadowing_after_initializers() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["data.items"]);
+}
+
+#[test]
+fn function_parameter_patterns_record_arity_positions_defaults_and_leaf_bindings() {
+    let program = check("fun f([a, mutable b], _ = 1, & [c, & tail]): [a, b, c, tail]").unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!("expected function")
+    };
+    let ExprKind::Function { params, rest, .. } = &value.kind else {
+        panic!("expected function")
+    };
+    assert_eq!(params.len(), 2);
+    assert_eq!(
+        params[0]
+            .pattern
+            .bindings()
+            .iter()
+            .map(|(name, mutable, _)| (*name, *mutable))
+            .collect::<Vec<_>>(),
+        [("a", false), ("b", true)]
+    );
+    assert!(params[1].pattern.bindings().is_empty());
+    assert!(params[1].default.is_some());
+    assert_eq!(
+        rest.as_ref()
+            .unwrap()
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["c", "tail"]
+    );
+    check(include_str!("../../../examples/parameter-patterns.rhm")).unwrap();
+    check("fun f([x,], & [y,]): [x, y]").unwrap();
+    check("fun f(_, _, & _): 1").unwrap();
+}
+
+#[test]
+fn parameter_pattern_names_obey_duplicate_mutability_and_default_scope_rules() {
+    for (source, expected) in [
+        ("fun f([x, x]): x", "duplicate parameter x"),
+        ("fun f([x], x): x", "duplicate parameter x"),
+        ("fun f([x], & [x]): x", "duplicate parameter x"),
+        ("fun f(& [x, [x]]): x", "duplicate parameter x"),
+        (
+            "fun f([x]):\n  def [x] = [1]\n  x",
+            "duplicate definition x",
+        ),
+        ("fun f([x]): x := 1", "immutable binding x"),
+        ("fun f(x, y = (fun (): x := 1)()): y", "immutable binding x"),
+        ("fun f([x] = [x]): x", "unbound identifier x"),
+        (
+            "fun f([x] = [later], [later] = [1]): x",
+            "unbound identifier later",
+        ),
+        (
+            "fun f(get = fun (): tail, & [& tail]): get()",
+            "unbound identifier tail",
+        ),
+        (
+            "fun f([get] = [fun (): hidden]):\n  def hidden = 1\n  get()",
+            "unbound identifier hidden",
+        ),
+        ("fun f(_): _", "unbound identifier _"),
+        ("fun f([x] = [1], [y]): y", "required positional parameters"),
+        ("fun f(& [x], y): y", "rest parameter must be last"),
+        ("fun f([x]): x\nx", "unbound identifier x"),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+    for source in [
+        "fun f([1]): 1",
+        "fun f([x :: Int]): x",
+        "fun f([x, ...]): x",
+        "fun f(& [x, & tail, y]): x",
+        "fun f([x]: [1]): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn parameter_patterns_preserve_mutability_and_outer_prefixes_for_defaults() {
+    check("fun f([mutable x], y = (fun (): x := x + 1)()): [x, y]").unwrap();
+    check("def x = 9\nfun f([x] = [fun (): x]): x()").unwrap();
+    check("def later = 9\nfun f([get] = [fun (): later], [later] = [1]): get()").unwrap();
+    check("def tail = 9\nfun f(get = fun (): tail, & [& tail]): get()").unwrap();
+    check("fun f([x]):\n  let [x] = [x + 1]\n  x").unwrap();
+    check("fun f(mutable x, & mutable tail):\n  x := 2\n  tail := []\n  x").unwrap();
+}
+
+#[test]
+fn imported_member_checks_use_parameter_pattern_prefixes() {
+    use std::cell::RefCell;
+    let program = check("import \"data.rhm\" as data\nfun f(get = fun (): data.items, [data] = [data.items], later = data.length()): get()").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.items", "data.items"]);
 }

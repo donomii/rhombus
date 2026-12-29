@@ -1,0 +1,10 @@
+#lang rhombus
+export: unpack make_counter collect
+fun unpack([a, [mutable b, _], & tail], z = a + b):
+  b := b + 1
+  [a, b, tail, z]
+fun make_counter([mutable n], step = 1):
+  fun ():
+    n := n + step
+    n
+fun collect(first = 0, & [second, & tail]): [first, second, tail]

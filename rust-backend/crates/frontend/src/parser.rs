@@ -331,29 +331,16 @@ impl Parser {
             loop {
                 if self.op("&") {
                     self.bump();
-                    let binding = self.ident()?;
-                    if binding.0 == "_" {
-                        return Err(Diagnostic::new(
-                            binding.1,
-                            "wildcard function parameters are not implemented yet",
-                        ));
-                    }
-                    rest = Some(binding);
+                    rest = Some(self.pattern()?);
                     if self.at(&Kind::Comma) {
                         self.bump();
                     }
                     if !self.at(&Kind::Right(')')) {
-                        return Err(self.error("a single & identifier rest parameter must be last"));
+                        return Err(self.error("a single & rest parameter must be last"));
                     }
                     break;
                 }
-                let (name, span) = self.ident()?;
-                if name == "_" {
-                    return Err(Diagnostic::new(
-                        span,
-                        "wildcard function parameters are not implemented yet",
-                    ));
-                }
+                let pattern = self.pattern()?;
                 let default = if self.op("=") {
                     self.bump();
                     optional = true;
@@ -361,17 +348,13 @@ impl Parser {
                 } else {
                     if optional {
                         return Err(Diagnostic::new(
-                            span,
+                            pattern.span,
                             "required positional parameters must precede optional parameters",
                         ));
                     }
                     None
                 };
-                params.push(Parameter {
-                    name,
-                    span,
-                    default,
-                });
+                params.push(Parameter { pattern, default });
                 if !self.at(&Kind::Comma) {
                     break;
                 }
@@ -383,7 +366,7 @@ impl Parser {
         }
         self.expect(
             Kind::Right(')'),
-            "expected ); supported parameters are identifiers with optional = defaults and a final & rest identifier",
+            "expected ); supported parameters are binding patterns with optional = defaults and a final & rest pattern",
         )?;
         let body = self.suite()?;
         Ok(Expr {
