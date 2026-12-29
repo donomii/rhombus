@@ -6,7 +6,18 @@ use std::{collections::HashMap, fmt, io::Write, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
-pub type Code = fn(&mut Runtime<'_>, EnvId, Vec<Value>) -> Result<Value>;
+pub type Code = fn(&mut Runtime<'_>, EnvId, Vec<Value>) -> Result<Step>;
+
+/// A compiled function either finishes or transfers control to another call.
+/// Tail transfers are driven by Runtime::call without another Rust stack frame.
+pub enum Step {
+    Return(Value),
+    TailCall {
+        function: Value,
+        args: Vec<Value>,
+        site: Site,
+    },
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Site {
@@ -289,21 +300,41 @@ impl<'a> Runtime<'a> {
     }
     pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
         if self.call_depth >= 256 {
-            return Err(Error::new("native call depth limit reached (256); tail-call elimination is not implemented yet").at(site));
+            return Err(Error::new("native non-tail call depth limit reached (256)").at(site));
         }
         self.call_depth += 1;
-        let result = match function {
-            Value::Function(f) if args.len() == f.arity => (f.code)(self, f.captured, args),
-            Value::Function(f) => Err(Error::new(format!(
-                "expected {} arguments; got {}",
-                f.arity,
-                args.len()
-            ))),
-            Value::Builtin(name) => self.builtin(name, args),
-            _ => Err(Error::new("value is not callable")),
-        };
+        let result = self.call_loop(function, args, site);
         self.call_depth -= 1;
-        result.map_err(|e| e.at(site))
+        result
+    }
+    fn call_loop(
+        &mut self,
+        mut function: Value,
+        mut args: Vec<Value>,
+        mut site: Site,
+    ) -> Result<Value> {
+        loop {
+            let step = match function {
+                Value::Function(f) => {
+                    arity(&args, f.arity).map_err(|e| e.at(site))?;
+                    (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
+                }
+                Value::Builtin(name) => return self.builtin(name, args).map_err(|e| e.at(site)),
+                _ => return Err(Error::new("value is not callable").at(site)),
+            };
+            match step {
+                Step::Return(value) => return Ok(value),
+                Step::TailCall {
+                    function: next,
+                    args: next_args,
+                    site: next_site,
+                } => {
+                    function = next;
+                    args = next_args;
+                    site = next_site;
+                }
+            }
+        }
     }
     fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
         match name {

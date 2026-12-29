@@ -1,0 +1,3 @@
+#lang rhombus
+export bounce
+fun bounce(next, n): next(n)

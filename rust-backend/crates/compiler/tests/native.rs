@@ -61,7 +61,10 @@ fn dynamic_failures_exit_with_language_errors_instead_of_panicking() {
         ("[1][2]", "list index out of range"),
         ("check 1 ~is 2", "check failed"),
         ("\"text\" + 1", "expected a number"),
-        ("fun loop(): loop()\nloop()", "native call depth limit"),
+        (
+            "fun loop(): 1 + loop()\nloop()",
+            "native non-tail call depth limit",
+        ),
     ] {
         let (_temp, binary) = native(source);
         let result = Command::new(binary).output().unwrap();
@@ -69,5 +72,49 @@ fn dynamic_failures_exit_with_language_errors_instead_of_panicking() {
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains(message), "{source}: {error}");
         assert!(!error.contains("panicked"), "{source}: {error}");
+    }
+}
+
+#[test]
+fn deep_tail_calls_through_branches_blocks_closures_and_modules_are_native() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/tailcalls.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native tail-call checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn errors_after_tail_transfers_keep_the_inner_call_site_and_prior_output() {
+    for (source, expected) in [
+        ("fun run(n):\n  if n == 0\n  | error(\"stopped\")\n  | run(n - 1)\nprint(\"before\")\nrun(10000)", "case.rhm:3:5: stopped"),
+        ("fun target(x): x\nfun run(n):\n  if n == 0\n  | target()\n  | run(n - 1)\nprint(\"before\")\nrun(10000)", "case.rhm:4:5: expected 1 arguments; got 0"),
+        ("fun run(n):\n  if n == 0\n  | 42()\n  | run(n - 1)\nprint(\"before\")\nrun(10000)", "case.rhm:3:5: value is not callable"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
     }
 }
