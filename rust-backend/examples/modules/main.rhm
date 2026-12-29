@@ -1,0 +1,16 @@
+#lang rhombus
+import:
+  "left.rhm"
+  "right.rhm" as other
+  "state.rhm"
+check state.count ~is 0
+check left.bump() ~is 1
+check other.count() ~is 1
+check left.state.count ~is 1
+check state.length() ~is 17
+def increment = state.bump
+check increment() ~is 2
+check other.count() ~is 2
+check state.selected(state.replace()) ~is "original"
+check state.selected(0) ~is "replacement"
+println("native module checks passed")

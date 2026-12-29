@@ -39,7 +39,42 @@ fn check_and_emission_handle_paths_with_spaces_and_report_invalid_sources() {
     assert!(!check.status.success());
     let error = String::from_utf8_lossy(&check.stderr);
     assert!(
-        error.contains(":2:1: error: import is not implemented"),
+        error.contains("expected a quoted local .rhm file path"),
         "{error}"
+    );
+}
+
+#[test]
+fn check_visits_imports_and_reports_the_dependency_filename() {
+    let temp = Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    fs::write(
+        &entry,
+        "import \"dependency.rhm\"\nprintln(dependency.value)",
+    )
+    .unwrap();
+    let dependency = temp.0.join("dependency.rhm");
+    fs::write(&dependency, "def value = missing\nexport value").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_rhombusc"))
+        .arg("check")
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("dependency.rhm:1:13: error: unbound identifier missing"),
+        "{error}"
+    );
+    fs::write(&dependency, "def value = 42\nexport value").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_rhombusc"))
+        .arg("check")
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
     );
 }

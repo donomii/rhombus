@@ -60,14 +60,11 @@ fn run() -> Result<(), String> {
     if command == "check" && output.is_some() {
         return Err("check does not accept -o".into());
     }
-    let source = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let filename = file.to_string_lossy();
-    let program =
-        rhombus_rust_frontend::check(&source).map_err(|e| e.render(&filename, &source))?;
+    let graph = rhombus_rust_compiler::modules::load(&file)?;
     if command == "check" {
         return Ok(());
     }
-    let rust = rhombus_rust_compiler::codegen::generate(&program, &filename);
+    let rust = rhombus_rust_compiler::codegen::generate_graph(&graph);
     match command {
         "emit-rust" => match output {
             Some(path) => {

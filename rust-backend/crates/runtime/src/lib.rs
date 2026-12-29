@@ -53,8 +53,14 @@ pub enum Value {
     Char(char),
     List(Rc<Vec<Value>>),
     Function(Rc<Function>),
+    Module(Rc<Module>),
     Builtin(&'static str),
     Void,
+}
+
+pub struct Module {
+    env: EnvId,
+    exports: Vec<String>,
 }
 
 pub struct Function {
@@ -80,6 +86,9 @@ impl Value {
             code,
         }))
     }
+    pub fn module(env: EnvId, exports: Vec<String>) -> Self {
+        Self::Module(Rc::new(Module { env, exports }))
+    }
     pub fn truthy(&self) -> bool {
         !matches!(self, Self::Bool(false))
     }
@@ -93,6 +102,7 @@ impl Value {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
+            (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
             (Self::Void, Self::Void) => true,
             _ => false,
@@ -133,6 +143,7 @@ impl fmt::Display for Value {
             Self::Char(c) => write!(f, "{c}"),
             Self::Void => write!(f, "#void"),
             Self::Function(_) => write!(f, "#<function>"),
+            Self::Module(_) => write!(f, "#<module>"),
             Self::Builtin(name) => write!(f, "#<function:{name}>"),
             Self::List(xs) => {
                 write!(f, "[")?;
@@ -162,6 +173,7 @@ struct Environment {
 /// Dead environments are not reclaimed yet; see the compatibility roadmap.
 pub struct Runtime<'a> {
     environments: Vec<Environment>,
+    modules: Vec<Value>,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -170,9 +182,37 @@ impl<'a> Runtime<'a> {
     pub fn new(output: &'a mut dyn Write) -> Self {
         Self {
             environments: vec![],
+            modules: vec![],
             output,
             call_depth: 0,
         }
+    }
+    pub fn install_module(&mut self, module: Value) {
+        self.modules.push(module);
+    }
+    pub fn module(&self, id: usize) -> Result<Value> {
+        self.modules
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::new("module dependency is not initialized"))
+    }
+    /// Resolve exported functions before evaluating their call arguments.
+    /// A non-module receiver continues through the ordinary method path.
+    pub fn module_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
+        if matches!(receiver, Value::Module(_)) {
+            self.member(receiver.clone(), name, site).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+    pub fn member(&self, receiver: Value, name: &str, site: Site) -> Result<Value> {
+        let Value::Module(module) = receiver else {
+            return Err(Error::new("expected an imported module prefix").at(site));
+        };
+        if !module.exports.iter().any(|export| export == name) {
+            return Err(Error::new(format!("module does not export {name}")).at(site));
+        }
+        self.get(module.env, name, site)
     }
     /// A module prints each non-void expression result in expression mode.
     pub fn display_result(&mut self, value: Value, site: Site) -> Result<()> {
@@ -308,6 +348,10 @@ impl<'a> Runtime<'a> {
         args: Vec<Value>,
         site: Site,
     ) -> Result<Value> {
+        if matches!(receiver, Value::Module(_)) {
+            let function = self.member(receiver, name, site)?;
+            return self.call(function, args, site);
+        }
         match name {
             "length" => {
                 arity(&args, 0)?;

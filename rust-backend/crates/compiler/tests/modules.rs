@@ -1,0 +1,138 @@
+use rhombus_rust_compiler::{build, compile_file, modules};
+use std::{fs, path::Path, process::Command};
+
+#[test]
+fn graph_resolves_relative_to_importer_and_shares_canonical_dependencies() {
+    let temp = build::Temp::new().unwrap();
+    fs::create_dir(temp.0.join("sub")).unwrap();
+    fs::write(
+        temp.0.join("main.rhm"),
+        "import:\n  \"sub/left.rhm\"\n  \"right.rhm\"\n",
+    )
+    .unwrap();
+    fs::write(temp.0.join("sub/left.rhm"), "import \"../state.rhm\"").unwrap();
+    fs::write(temp.0.join("right.rhm"), "import \"./state.rhm\"").unwrap();
+    fs::write(temp.0.join("state.rhm"), "def value = 1\nexport value").unwrap();
+    let graph = modules::load(&temp.0.join("main.rhm")).unwrap();
+    assert_eq!(graph.units.len(), 4);
+    assert_eq!(graph.units[1].imports["state"], 0);
+    assert_eq!(graph.units[2].imports["state"], 0);
+    assert!(graph.units[3].file.ends_with("main.rhm"));
+}
+
+#[test]
+fn graph_errors_identify_import_sites_and_dependency_sources() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    let dependency = temp.0.join("dependency.rhm");
+    fs::write(&entry, "import \"missing.rhm\"").unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(
+        error.contains("main.rhm:1:8: error: cannot import missing.rhm"),
+        "{error}"
+    );
+    fs::write(&entry, "import \"dependency.rhm\"").unwrap();
+    fs::write(&dependency, "import \"main.rhm\"").unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(
+        error.contains("dependency.rhm:1:8: error: cyclic file imports"),
+        "{error}"
+    );
+    fs::write(&dependency, "unknown").unwrap();
+    let error = modules::load(&entry).err().unwrap();
+    assert!(
+        error.contains("dependency.rhm:1:1: error: unbound identifier unknown"),
+        "{error}"
+    );
+    fs::write(&dependency, [0xff]).unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("dependency.rhm"));
+    fs::write(&entry, "import \"library.rkt\"").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("only local .rhm"));
+}
+
+#[test]
+fn native_module_graph_shares_live_bindings_and_needs_no_source_at_runtime() {
+    let temp = build::Temp::new().unwrap();
+    let sources = temp.0.join("sources");
+    fs::create_dir(&sources).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/modules");
+    for name in ["main", "left", "right", "state"] {
+        fs::copy(
+            examples.join(format!("{name}.rhm")),
+            sources.join(format!("{name}.rhm")),
+        )
+        .unwrap();
+    }
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &compile_file(&sources.join("main.rhm")).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    fs::remove_dir_all(sources).unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .current_dir(&temp.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"state initialized\nnative module checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn module_access_never_exposes_private_bindings_or_falls_back_to_methods() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("private.rhm"), "def hidden = 42").unwrap();
+    for name in ["hidden", "length()"] {
+        let entry = temp.0.join("main.rhm");
+        fs::write(&entry, format!("import \"private.rhm\"\nprivate.{name}\n")).unwrap();
+        let binary = temp.0.join(format!(
+            "native-{}{}",
+            name.len(),
+            std::env::consts::EXE_SUFFIX
+        ));
+        build::build(&compile_file(&entry).unwrap(), &binary, true).unwrap();
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("main.rhm:2:1: module does not export"),
+            "{error}"
+        );
+        assert!(!error.contains("panicked"));
+    }
+}
+
+#[test]
+fn excessive_dependency_depth_is_a_diagnostic() {
+    let temp = build::Temp::new().unwrap();
+    for i in 0..65 {
+        fs::write(
+            temp.0.join(format!("m{i}.rhm")),
+            format!("import \"m{}.rhm\"", i + 1),
+        )
+        .unwrap();
+    }
+    let error = modules::load(&temp.0.join("m0.rhm")).err().unwrap();
+    assert!(
+        error.contains("module graph exceeds the current limit"),
+        "{error}"
+    );
+}

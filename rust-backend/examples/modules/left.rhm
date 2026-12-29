@@ -1,0 +1,4 @@
+#lang rhombus
+import "state.rhm"
+export: bump state
+fun bump(): state.bump()

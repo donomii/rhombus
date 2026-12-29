@@ -82,7 +82,48 @@ impl Parser {
     }
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         let start = self.token().span;
-        let kind = if self.word("def") {
+        let kind = if self.word("import") || self.word("export") {
+            let importing = self.word("import");
+            self.bump();
+            let mut imports = vec![];
+            let mut exports = vec![];
+            let colon = self.at(&Kind::Colon);
+            if colon {
+                self.bump();
+            }
+            let blocked = colon && self.at(&Kind::Newline);
+            if blocked {
+                self.bump();
+                self.newlines();
+                self.expect(Kind::Indent, "expected indented import/export clauses")?;
+            }
+            loop {
+                if importing {
+                    imports.push(self.import_clause()?);
+                } else {
+                    exports.push(self.ident()?);
+                    while matches!(&self.token().kind, Kind::Ident(name) if !reserved(name)) {
+                        exports.push(self.ident()?);
+                    }
+                }
+                if !blocked {
+                    break;
+                }
+                if !self.at(&Kind::Dedent) {
+                    self.expect(Kind::Newline, "expected one import/export clause per line")?;
+                }
+                self.newlines();
+                if self.at(&Kind::Dedent) {
+                    self.bump();
+                    break;
+                }
+            }
+            if importing {
+                StmtKind::Import(imports)
+            } else {
+                StmtKind::Export(exports)
+            }
+        } else if self.word("def") {
             self.bump();
             let mutable = if self.word("mutable") {
                 self.bump();
@@ -155,6 +196,45 @@ impl Parser {
     }
     fn previous_span(&self) -> Span {
         self.tokens[self.pos.saturating_sub(1)].span
+    }
+    fn import_clause(&mut self) -> Result<Import, Diagnostic> {
+        let token = self.bump();
+        let Kind::String(path) = token.kind else {
+            return Err(Diagnostic::new(token.span, "expected a quoted local .rhm file path; package and Scheme imports are not supported"));
+        };
+        if path.is_empty() || path.contains('\0') {
+            return Err(Diagnostic::new(
+                token.span,
+                "import path must be nonempty and contain no null characters",
+            ));
+        }
+        let alias = if self.word("as") {
+            self.bump();
+            self.ident()?.0
+        } else {
+            let stem = std::path::Path::new(&path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            if !stem
+                .chars()
+                .next()
+                .is_some_and(|c| c == '_' || c.is_alphabetic())
+                || !stem.chars().all(|c| c == '_' || c.is_alphanumeric())
+                || reserved(stem)
+            {
+                return Err(Diagnostic::new(
+                    token.span,
+                    "cannot derive an import prefix from this filename; use as identifier",
+                ));
+            }
+            stem.to_owned()
+        };
+        Ok(Import {
+            path,
+            alias,
+            span: token.span,
+        })
     }
     fn suite(&mut self) -> Result<Block, Diagnostic> {
         self.expect(Kind::Colon, "expected : before a block")?;
@@ -296,16 +376,20 @@ impl Parser {
                     Kind::Dot => {
                         self.bump();
                         let (name, _) = self.ident()?;
-                        self.expect(
-                            Kind::Left('('),
-                            "only method calls are supported after . for now",
-                        )?;
-                        let args = self.arguments(')')?;
-                        Some(ExprKind::Method {
-                            receiver: Box::new(left.clone()),
-                            name,
-                            args,
-                        })
+                        if self.at(&Kind::Left('(')) {
+                            self.bump();
+                            let args = self.arguments(')')?;
+                            Some(ExprKind::Method {
+                                receiver: Box::new(left.clone()),
+                                name,
+                                args,
+                            })
+                        } else {
+                            Some(ExprKind::Member {
+                                receiver: Box::new(left.clone()),
+                                name,
+                            })
+                        }
                     }
                     _ => None,
                 };

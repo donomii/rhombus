@@ -28,7 +28,9 @@ empty compiler/runtime search path.
 
 Commands:
 
-* `rhombusc check FILE.rhm`: parse and resolve the supported subset.
+* `rhombusc check FILE.rhm`: load local dependencies and check syntax and lexical
+  bindings throughout the graph. Exported-member existence is currently checked
+  at runtime.
 * `rhombusc emit-rust FILE.rhm [-o NEW_FILE.rs]`: inspect generated Rust source.
 * `rhombusc emit-project FILE.rhm -o NEW_DIRECTORY`: export a self-contained
   Cargo project including runtime source, lockfile and dependency license notices.
@@ -56,6 +58,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * `if`, short-circuit `&&`/`||`, blocks, `print`, `println`, `to_string`, `List`,
   `error`, and `check actual ~is expected`. Module expression results are printed
   in expression mode, with void results suppressed.
+* Local file imports with default prefixes or `as`, plain-name exports, qualified
+  member access/calls, and re-exported module prefixes. Shared dependencies are
+  instantiated once, and exported mutable bindings remain live.
 * Source file/line/column diagnostics and nonzero exit status for errors.
 
 The implementation lowers expressions and function bodies directly to Rust.
@@ -68,6 +73,47 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Local modules
+
+```rhombus
+// math.rhm
+#lang rhombus
+export: square pi
+fun square(x): x * x
+def pi = 3.14
+```
+
+```rhombus
+// main.rhm
+#lang rhombus
+import "math.rhm" as math
+check math.square(4) ~is 16
+println(math.pi)
+```
+
+Imports and exports support a single-line form or a colon followed by indented
+clauses. Quoted `.rhm` paths resolve relative to the importing file, independently
+of the compiler's working directory. Dependencies are canonicalized, loaded and
+compiled into the executable; no Rhombus source files are read at runtime. A
+module's definitions are private unless exported. Qualified function values can
+be passed to other functions, and exported prefixes can be re-exported.
+
+Try `build examples/modules/main.rhm -o modules-demo --offline` with `rhombusc`.
+The example exercises a diamond dependency, initialization once, shared mutable
+state, prefix re-exports, and function lookup before argument evaluation.
+
+This is the initial file-module subset, not the full Rhombus module system.
+Imports are restricted to module bodies and `.rhm` files. Package/Scheme imports,
+submodules, compile-time phases, `open`, `expose`, renaming exports, `all_from`,
+and `export def`/`export fun` are not implemented. Cycles are rejected with an
+import-chain diagnostic; graphs are limited to 64 levels and 1,024 files.
+Default prefixes must be supported identifiers; otherwise use `as`. Namespace
+declarations and the full static namespace protocol are not implemented; prefixes
+are currently represented by internal runtime values. Missing/private exported
+members currently produce runtime diagnostics,
+while missing files, syntax errors, duplicate aliases/exports and unbound exports
+are diagnosed before native code generation.
 
 ## Frontend
 
@@ -82,37 +128,40 @@ cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 `rhombus-rust-frontend::check(source)` returns a source-located AST or a diagnostic.
 The reader supports an explicit, bounded subset of Shrubbery layout. The parser
 uses the built-in Rhombus operator precedences; the resolver checks definitions,
-parameters, lexical scope, and mutable assignment. No third-party dependencies
-are used in this frontend.
+parameters, lexical scope, mutable assignment, and import/export declarations.
+No third-party dependencies are used in this frontend.
 
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
-numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`; lists; indexing and selected method
-calls; arithmetic and comparison operators; short-circuit operators; `def` and
+numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
+lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; assignment; named/anonymous positional functions; inline and
 indented blocks; inline and vertically aligned `if` alternatives; and single
-`check actual ~is expected` statements. LF/CRLF, `//` comments, nested `/* */`
-comments, and Unicode identifiers/string contents have dedicated tests.
+`check actual ~is expected` statements; file imports and plain-name exports.
+LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
-custom operators, annotations, binding patterns, repetitions, module imports,
+custom operators, annotations, binding patterns, repetitions, the full module system,
 classes/interfaces, keyword/optional arguments, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
 
 ## Architecture and next increments
 
-1. **Frontend** (this increment): source spans, lexer/layout, AST, parser and
-   lexical resolver.
-2. **Native compilation** (initial subset implemented): lower checked AST to Rust and compile native executables
-   with a Rust runtime; exact integers/rationals, values, functions and core I/O.
-3. **Reader/expander**: a faithful Shrubbery tree, source preservation, binding
+1. **Frontend** (initial subset implemented): source spans, lexer/layout, AST,
+   parser and lexical resolver.
+2. **Native compilation** (initial subset implemented): lower checked AST to Rust
+   and compile native executables with a Rust runtime; exact integers/rationals,
+   values, functions and core I/O.
+3. **Local modules** (initial subset implemented): compile a dependency graph of
+   file imports, exports and qualified references; extend the full module protocol.
+4. **Reader/expander**: a faithful Shrubbery tree, source preservation, binding
    spaces, syntax objects, hygienic expansion and extensible precedence.
-4. **Core language**: binding/annotation protocols, repetitions, module graph,
+5. **Core language**: binding/annotation protocols, repetitions,
    classes/interfaces and control forms.
-5. **Runtime and libraries**: garbage collection, tail calls, threads/events,
+6. **Runtime and libraries**: garbage collection, tail calls, threads/events,
    exceptions, ports, collections, Unicode operations and package interoperability.
-6. **Compatibility**: port existing tests and use optional differential tests
+7. **Compatibility**: port existing tests and use optional differential tests
    against the public reference implementation; the Rust compiler and compiled
    programs must run with no Racket installation.
 
@@ -140,6 +189,8 @@ The specification sources are the public files in this repository, especially
 [`shrubbery-lib/shrubbery/parse.rkt`](../shrubbery-lib/shrubbery/parse.rkt),
 [`rhombus/rhombus/scribblings/guide/function.scrbl`](../rhombus/rhombus/scribblings/guide/function.scrbl),
 [`rhombus/rhombus/tests/arithmetic.rhm`](../rhombus/rhombus/tests/arithmetic.rhm),
+[`guide/module-import.scrbl`](../rhombus/rhombus/scribblings/guide/module-import.scrbl),
+[`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 and the [public Rhombus reference](https://docs.racket-lang.org/rhombus-reference/).
 The new Rust code is original code under the repository's MIT OR Apache-2.0
 license. Private or unpublished third-party works are not technical inputs.

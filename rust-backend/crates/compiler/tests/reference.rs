@@ -1,5 +1,5 @@
 //! Optional development oracle, never a compiler/runtime dependency.
-use rhombus_rust_compiler::{build, emit_rust};
+use rhombus_rust_compiler::{build, compile_file};
 use std::{path::Path, process::Command};
 
 #[test]
@@ -9,18 +9,14 @@ fn native_output_matches_the_public_reference() {
         std::env::var_os("RHOMBUS_REFERENCE_RACKET").expect("RHOMBUS_REFERENCE_RACKET is required");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let temp = build::Temp::new().unwrap();
-    for name in ["core", "factorial", "expressions"] {
+    for name in ["core", "factorial", "expressions", "modules/main"] {
         let source = root.join(format!("{name}.rhm"));
-        let text = std::fs::read_to_string(&source).unwrap();
-        let binary = temp
-            .0
-            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        build::build(
-            &emit_rust(&text, &source.to_string_lossy()).unwrap(),
-            &binary,
-            true,
-        )
-        .unwrap();
+        let binary = temp.0.join(format!(
+            "{}{}",
+            name.replace('/', "-"),
+            std::env::consts::EXE_SUFFIX
+        ));
+        build::build(&compile_file(&source).unwrap(), &binary, true).unwrap();
         let native = Command::new(binary).output().unwrap();
         let reference = Command::new(&racket).arg(&source).output().unwrap();
         assert!(

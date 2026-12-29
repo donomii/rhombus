@@ -1,0 +1,4 @@
+#lang rhombus
+import: "./state.rhm" as counter
+export count
+fun count(): counter.count
