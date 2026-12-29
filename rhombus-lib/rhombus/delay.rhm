@@ -21,9 +21,9 @@ class Delay(private _handle):
 
   method force() :~ Any.like_result(this):
     promise.force(_handle)
-  method is_forced() :~ Any.like_result(this):
+  method is_forced() :~ Boolean:
     promise.#{promise-forced?}(_handle)
-  method is_running() :~ Any.like_result(this):
+  method is_running() :~ Boolean:
     promise.#{promise-running?}(_handle)
 
   method evt(~pool: pool :: maybe(thread.Thread.Pool || Any.of(#'own)) = #false) :~ thread.Evt:

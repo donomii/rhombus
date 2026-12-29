@@ -31,7 +31,27 @@ check:
 
 block:
   let d :: Delay.assume_of(String) = delay: "hello"
+  check d.is_forced() ~is #false
+  check d.is_running() ~is #false
   check d.force().length() ~is 5
+  check d.is_forced() ~is #true
+  check d.is_running() ~is #false
+
+check:
+  ~eval
+  import rhombus/delay open
+  use_static
+  def d :: Delay.assume_of(String) = delay: "hello"
+  d.is_forced().length()
+  ~throws values("no such field or method", "based on static information")
+
+check:
+  ~eval
+  import rhombus/delay open
+  use_static
+  def d :: Delay.assume_of(String) = delay: "hello"
+  d.is_running().length()
+  ~throws values("no such field or method", "based on static information")
 
 block:
   let d :: Delay.assume_of(String) = dynamic(delay: "hello")
