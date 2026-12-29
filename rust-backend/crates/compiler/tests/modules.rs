@@ -325,3 +325,24 @@ fn reducer_initializers_keep_imports_and_skipped_bodies_still_validate_exports()
         assert!(error.contains("does not export private"), "{error}");
     }
 }
+
+#[test]
+fn guard_tests_link_before_body_definitions_and_skipped_tests_still_check_exports() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(
+        temp.0.join("data.rhm"),
+        "def enabled = #false\nexport enabled",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(&entry, "import \"data.rhm\" as data\nfor List (n in []):\n  keep_when data.enabled\n  def data = n\n  data").unwrap();
+    modules::load(&entry).unwrap();
+    for source in [
+        "import \"data.rhm\" as data\nfor (n in []):\n  keep_when #false\n  skip_when data.private\n  n",
+        "import \"data.rhm\" as data\nfor (n in []):\n  break_when data.private\n  def data = n\n  data",
+    ] {
+        fs::write(&entry, source).unwrap();
+        let error = modules::load(&entry).err().unwrap();
+        assert!(error.contains("does not export private"), "{error}");
+    }
+}

@@ -162,8 +162,18 @@ fn empty_file_and_trailing_comments_are_valid() {
 
 #[test]
 fn excessive_expression_nesting_is_a_diagnostic() {
-    let source = format!("{}1{}", "(".repeat(200), ")".repeat(200));
-    assert!(check(&source).unwrap_err().message.contains("nesting"));
+    for source in [
+        format!("{}1{}", "(".repeat(200), ")".repeat(200)),
+        format!("{}0", "for (n in []): ".repeat(200)),
+        format!(
+            "{}{}0{}",
+            "(".repeat(100),
+            "for (n in []): ".repeat(200),
+            ")".repeat(100)
+        ),
+    ] {
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
 }
 
 #[test]
@@ -864,6 +874,7 @@ fn parallel_for_bindings_have_source_located_patterns_and_distinct_body_scope() 
         bindings,
         body,
         reducer,
+        ..
     } = expr.kind
     else {
         panic!("expected for")
@@ -1098,4 +1109,104 @@ fn imported_reducer_initializers_and_sequences_keep_outer_prefix_metadata() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["data.start", "data.items"]);
+}
+
+#[test]
+fn for_guards_record_order_source_and_block_tests_before_body_scope() {
+    let expr = expression("for List (n in 0..3):\n  keep_when n > 0\n  skip_when #false\n  break_when n == 2\n  final_when:\n    n == 1\n  n");
+    let ExprKind::For { guards, body, .. } = expr.kind else {
+        panic!("expected for")
+    };
+    assert_eq!(
+        guards.iter().map(|g| g.kind).collect::<Vec<_>>(),
+        [
+            ForGuardKind::Keep,
+            ForGuardKind::Skip,
+            ForGuardKind::Break,
+            ForGuardKind::Final
+        ]
+    );
+    assert_eq!((guards[0].span.line, guards[0].span.column), (2, 3));
+    assert!(matches!(guards[3].condition.kind, ExprKind::Block(_)));
+    assert_eq!(body.len(), 1);
+    check("for fold(acc = 0) (n in 0..3):\n  keep_when acc < 3\n  acc + n").unwrap();
+    check("for (n in []): break_when #true").unwrap();
+    check("for (mutable n in [1]):\n  keep_when:\n    n := n + 1\n    #true\n  n").unwrap();
+}
+
+#[test]
+fn malformed_or_interleaved_for_guards_and_scope_leaks_are_diagnostics() {
+    for (source, expected) in [
+        (
+            "for List (n in []): keep_when #false",
+            "must end in an expression",
+        ),
+        (
+            "for any (n in []): final_when #true",
+            "must end in an expression",
+        ),
+        (
+            "for (n in []):\n  keep_when missing\n  n",
+            "unbound identifier missing",
+        ),
+        (
+            "for (n in []):\n  keep_when later\n  def later = #true\n  n",
+            "unbound identifier later",
+        ),
+        (
+            "for (n in []):\n  keep_when:\n    def local = #true\n    local\n  local",
+            "unbound identifier local",
+        ),
+        (
+            "for (n in []):\n  n\n  skip_when #false",
+            "guard clauses must precede body statements",
+        ),
+        (
+            "for (n in []):\n  let x = n\n  final_when #true\n  x",
+            "guard clauses must precede body statements",
+        ),
+        (
+            "for (n in []):\n  each x in [1]\n  x",
+            "each and keep_let clauses are not implemented",
+        ),
+        (
+            "for (n in []):\n  keep_let x = n\n  x",
+            "each and keep_let clauses are not implemented",
+        ),
+        (
+            "for (n in []):\n  keep_when:\n    n := 1\n    #true\n  n",
+            "cannot assign to immutable binding n",
+        ),
+        (
+            "for (n in []):\n  keep_when #false\n  skip_when missing\n  n",
+            "unbound identifier missing",
+        ),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn imported_member_checks_visit_skipped_guard_tests_with_outer_body_prefixes() {
+    use std::cell::RefCell;
+    let program = check("import \"data.rhm\" as data\nfor List (n in []):\n  keep_when #false\n  skip_when data.enabled\n  def data = n\n  data").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["data.enabled"]);
+}
+
+#[test]
+fn for_accepts_64_prefix_guards_and_rejects_larger_prefixes() {
+    let prefix = "  keep_when #true\n".repeat(64);
+    check(&format!("for List (n in []):\n{prefix}  n")).unwrap();
+    let error = check(&format!(
+        "for List (n in []):\n{prefix}  skip_when #false\n  n"
+    ))
+    .unwrap_err();
+    assert!(error.message.contains("64 guard clauses"), "{error:?}");
 }

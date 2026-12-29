@@ -1,0 +1,113 @@
+#lang rhombus
+import "for-guards/select.rhm" as select
+
+def filtered = for List (n in 0..10):
+  keep_when n > 1
+  skip_when n == 3
+  break_when n == 5
+  n
+check filtered ~is [2, 4]
+check select.positive_odds([-1, 0, 1, 2, 3, 4, 5]) ~is [1, 3, 5]
+check select.sum_until(1..10, 4) ~is 10
+// final_when completes the iteration but still stops if a later filter skips it.
+def final_skip = for List (n in 0..10):
+  final_when n == 3
+  skip_when n == 3
+  n
+check final_skip ~is [0, 1, 2]
+def final_keep = for List (n in 0..10):
+  final_when n == 3
+  keep_when n < 3
+  n
+check final_keep ~is [0, 1, 2]
+def sticky = for List (n in 0..10):
+  final_when n == 2
+  final_when #false
+  n
+check sticky ~is [0, 1, 2]
+def skipped_final = for List (n in 0..5):
+  skip_when n == 2
+  final_when n == 2
+  n
+check skipped_final ~is [0, 1, 3, 4]
+// Tests evaluate once in source order and later clauses/bodies are skipped.
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+def ordered = for List (n in 0..4):
+  keep_when mark("k", n > 0)
+  skip_when mark("s", n == 2)
+  final_when mark("f", n == 3)
+  log := log +& "b"
+  n
+check ordered ~is [1, 3]
+check log ~is "kksfbksksfb"
+def empty_filtered = for all (n in [1, 2]):
+  keep_when #false
+  error("unreachable")
+check empty_filtered ~is #true
+def empty_any = for any (n in [1, 2]):
+  skip_when 0
+  error("unreachable")
+check empty_any ~is #false
+def first_any = for any (n in 0..10):
+  keep_when n > 3
+  n
+check first_any ~is 4
+def all_before_break = for all (n in 1..10):
+  break_when n == 3
+  n
+check all_before_break ~is 2
+// Guard blocks have local scope; guard tests cannot see later body definitions.
+def condition_blocks = for List (n in 0..5):
+  keep_when:
+    let even = n mod 2 == 0
+    even
+  final_when:
+    n == 2
+  def answer = n + 1
+  answer
+check condition_blocks ~is [1, 3]
+def later = #false
+def hidden_body = for List (n in [1]):
+  keep_when later
+  def later = #true
+  n
+check hidden_body ~is []
+// Fold bindings are visible in guards and stay unchanged on skipped iterations.
+def folded = for fold(total = 0) (n in 0..10):
+  keep_when total < 3
+  total + n
+check folded ~is 3
+def final_fold_skip = for fold(total = 10) (n in 0..5):
+  final_when n == 2
+  skip_when n == 2
+  total + n
+check final_fold_skip ~is 11
+// Separate nested loops own their guard control, so inner breaks cannot exit outer loops.
+def nested = for List (outer in 1..4):
+  for List (inner in 0..10):
+    break_when inner == outer
+    [outer, inner]
+check nested ~is [[[1, 0]], [[2, 0], [2, 1]], [[3, 0], [3, 1], [3, 2]]]
+def mutable saved = []
+def closures = for List (mutable n in 0..5):
+  keep_when:
+    saved := saved.add(fun (): n)
+    n mod 2 == 0
+  n
+check closures ~is [0, 2, 4]
+check saved[0]() ~is 0
+check saved[4]() ~is 4
+// A plain loop may end with just a clause, and always returns void.
+check (for (n in 0..3): break_when n == 1) ~is #void
+check (for (n in 0..3): keep_when #false) ~is #void
+def total = for fold(acc = 0) (n in 0..10000):
+  keep_when n mod 2 == 0
+  acc + n
+check total ~is 24995000
+fun relay(n):
+  if n == 0 | select.sum_until(1..10, 3) | relay(n - 1)
+check relay(10000) ~is 6
+println("native for guard checks passed")

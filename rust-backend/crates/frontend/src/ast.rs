@@ -103,13 +103,29 @@ pub struct IterationBinding {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ForGuard {
+    pub kind: ForGuardKind,
+    pub condition: Expr,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ForGuardKind {
+    Keep,
+    Skip,
+    Break,
+    Final,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ForReducer {
     Void,
     List,
     Any,
     All,
     Fold {
-        pattern: Pattern,
+        // Keep expression variants small enough for the bounded reader stack.
+        pattern: Box<Pattern>,
         initial: Box<Expr>,
     },
 }
@@ -161,6 +177,7 @@ pub enum ExprKind {
     },
     For {
         bindings: Vec<IterationBinding>,
+        guards: Vec<ForGuard>,
         body: Block,
         reducer: ForReducer,
     },

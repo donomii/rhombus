@@ -365,6 +365,7 @@ impl Resolver<'_> {
             ExprKind::Block(body) => self.block(body, &[], false)?,
             ExprKind::For {
                 bindings,
+                guards,
                 body,
                 reducer,
             } => {
@@ -403,6 +404,9 @@ impl Resolver<'_> {
                     }
                 }
                 self.scopes.push(scope);
+                for guard in guards {
+                    self.expr(&guard.condition)?;
+                }
                 self.block(body, &[], false)?;
                 self.scopes.pop();
             }
