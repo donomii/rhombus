@@ -1,0 +1,9 @@
+#lang rhombus
+fun doubles(items):
+  for List (item in items): item * 2
+fun capture(items):
+  for List ([mutable count] in items):
+    fun ():
+      count := count + 1
+      count
+export doubles capture

@@ -97,6 +97,18 @@ pub struct Argument {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct IterationBinding {
+    pub pattern: Pattern,
+    pub sequence: Expr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ForReducer {
+    Void,
+    List,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -140,6 +152,11 @@ pub enum ExprKind {
         params: Vec<Parameter>,
         rest: Option<Pattern>,
         body: Block,
+    },
+    For {
+        bindings: Vec<IterationBinding>,
+        body: Block,
+        reducer: ForReducer,
     },
     Match {
         target: Box<Expr>,

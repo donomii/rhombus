@@ -362,6 +362,35 @@ impl Resolver<'_> {
             }
             ExprKind::Function { params, rest, body } => self.function(params, rest, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
+            ExprKind::For { bindings, body, .. } => {
+                // Every parallel sequence is outside the iteration scope.
+                for binding in bindings {
+                    self.expr(&binding.sequence)?;
+                }
+                let mut scope = HashMap::new();
+                for binding in bindings {
+                    for (name, mutable, span) in binding.pattern.bindings() {
+                        if scope
+                            .insert(
+                                name.to_owned(),
+                                Binding {
+                                    mutable,
+                                    module: false,
+                                },
+                            )
+                            .is_some()
+                        {
+                            return Err(Diagnostic::new(
+                                span,
+                                format!("duplicate for binding {name}"),
+                            ));
+                        }
+                    }
+                }
+                self.scopes.push(scope);
+                self.block(body, &[], false)?;
+                self.scopes.pop();
+            }
             ExprKind::Match {
                 target,
                 clauses,

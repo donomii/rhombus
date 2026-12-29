@@ -677,3 +677,26 @@ fn list_shape_probes_distinguish_mismatch_from_success_without_modifying_values(
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn list_iteration_retains_shared_storage_and_locates_unsupported_sequences() {
+    use std::rc::Rc;
+    let values = Rc::new(vec![n("1"), Value::string("日本語")]);
+    let retained = iteration_list(Value::List(values.clone()), SITE).unwrap();
+    assert!(Rc::ptr_eq(&values, &retained));
+    assert_eq!(retained[0].to_string(), "1");
+    assert!(iteration_list(Value::list(vec![]), SITE)
+        .unwrap()
+        .is_empty());
+    for value in [
+        n("1"),
+        Value::string("abc"),
+        Value::Void,
+        Value::Bool(false),
+    ] {
+        let error = iteration_list(value, SITE).err().unwrap();
+        assert!(error
+            .to_string()
+            .starts_with("unit.rhm:3:7: for expected a list sequence"));
+    }
+}
