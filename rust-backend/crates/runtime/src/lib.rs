@@ -520,12 +520,7 @@ impl<'a> Runtime<'a> {
                 Ok(Value::list(xs[range].to_vec()))
             }
             "sublist" | "slice" => {
-                if name == "slice" {
-                    arity_range(&args, 1, 2)?;
-                } else {
-                    // The one-argument Range overload awaits range values.
-                    arity(&args, 2)?;
-                }
+                arity_range(&args, 1, 2)?;
                 let xs = receiver.as_list()?;
                 let (start, end) = if name == "slice" {
                     let start = args[0].as_number()?.relative_index(xs.len())?;
@@ -534,6 +529,12 @@ impl<'a> Runtime<'a> {
                         None => xs.len(),
                     };
                     (start, end)
+                } else if args.len() == 1 {
+                    let Value::Range(range) = &args[0] else {
+                        return Err(Error::new("sublist with one argument expected a range"));
+                    };
+                    let bounds = range.slice_bounds(xs.len())?;
+                    (bounds.start, bounds.end)
                 } else {
                     (args[0].index()?, args[1].index()?)
                 };
