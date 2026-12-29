@@ -76,6 +76,7 @@ pub struct Module {
 
 pub struct Function {
     pub arity: usize,
+    pub required: usize,
     pub captured: EnvId,
     pub code: Code,
 }
@@ -91,8 +92,18 @@ impl Value {
         Self::List(Rc::new(xs))
     }
     pub fn function(arity: usize, captured: EnvId, code: Code) -> Self {
+        Self::function_with_defaults(arity, arity, captured, code)
+    }
+    /// The compiled body supplies defaults for omitted trailing arguments.
+    pub fn function_with_defaults(
+        required: usize,
+        arity: usize,
+        captured: EnvId,
+        code: Code,
+    ) -> Self {
         Self::Function(Rc::new(Function {
             arity,
+            required,
             captured,
             code,
         }))
@@ -316,7 +327,7 @@ impl<'a> Runtime<'a> {
         loop {
             let step = match function {
                 Value::Function(f) => {
-                    arity(&args, f.arity).map_err(|e| e.at(site))?;
+                    arity_range(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
                 }
                 Value::Builtin(name) => return self.builtin(name, args).map_err(|e| e.at(site)),
@@ -441,9 +452,17 @@ fn io_error(e: std::io::Error) -> Error {
     Error::new(format!("output failed: {e}"))
 }
 fn arity(args: &[Value], expected: usize) -> Result<()> {
-    if args.len() == expected {
+    arity_range(args, expected, expected)
+}
+fn arity_range(args: &[Value], minimum: usize, maximum: usize) -> Result<()> {
+    if (minimum..=maximum).contains(&args.len()) {
         Ok(())
     } else {
+        let expected = if minimum == maximum {
+            minimum.to_string()
+        } else {
+            format!("{minimum} to {maximum}")
+        };
         Err(Error::new(format!(
             "expected {expected} arguments; got {}",
             args.len()

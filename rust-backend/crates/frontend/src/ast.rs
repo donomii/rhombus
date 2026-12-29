@@ -41,6 +41,13 @@ pub struct Import {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub span: Span,
+    pub default: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -81,7 +88,7 @@ pub enum ExprKind {
         index: Box<Expr>,
     },
     Function {
-        params: Vec<(String, Span)>,
+        params: Vec<Parameter>,
         body: Block,
     },
     If {

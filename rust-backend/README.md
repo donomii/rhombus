@@ -53,8 +53,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   exact integer to a float before comparing.
 * Strings and Unicode scalar indexing/length; immutable lists, indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map` methods; `++` and `+&`.
-* Lexical definitions, mutable bindings, closures, positional arguments, direct
-  and mutual recursion; initialization checks and runtime arity checks. Tail calls
+* Lexical definitions, mutable bindings, closures, required and trailing optional
+  positional arguments (`= default`), direct and mutual recursion; initialization
+  checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
 * `if`, short-circuit `&&`/`||`, blocks, `print`, `println`, `to_string`, `List`,
@@ -75,6 +76,35 @@ exact exponents are bounded to absolute value 1,000,000; exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
+
+## Optional positional arguments
+
+```rhombus
+fun sequence(x, y = x + 1, z = y + 1): [x, y, z]
+check sequence(5) ~is [5, 6, 7]
+check sequence(5, 10) ~is [5, 10, 11]
+check sequence(5, 10, 20) ~is [5, 10, 20]
+```
+
+Named and anonymous functions accept trailing optional identifier parameters with
+`= expression` defaults. Omitted defaults are evaluated at call time, left to
+right, after the function's arity is checked. Supplied arguments, including
+`#false` and `#void`, skip their defaults. Earlier parameters are visible to a
+default; its own parameter, later parameters and function-body definitions are
+not. Outer bindings with those names remain visible, including to closures
+created by defaults. Defaults are evaluated on each call, including tail calls,
+and can read current mutable captured bindings.
+
+Native code keeps a separate lexical prefix for each optional function's
+parameters so default closures cannot accidentally see later/body bindings.
+`examples/defaults.rhm` exercises timing, side effects, closure scope, exported
+functions, higher-order calls and 10,000 tail transfers with omitted arguments.
+Invalid argument counts report the accepted positional range before evaluating
+any defaults; errors within a default retain that expression's source location.
+
+This subset supports `= expression` defaults only. Block-form defaults, keyword
+arguments, rest arguments and parameter binding patterns remain unsupported.
+Optional positional parameters must follow every required positional parameter.
 
 ## Tail calls
 
@@ -165,7 +195,8 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
 lists; indexing and selected method calls; arithmetic and comparison operators; short-circuit operators; `def` and
-`def mutable`; assignment; named/anonymous positional functions; inline and
+`def mutable`; assignment; named/anonymous positional functions with trailing
+`= expression` defaults; inline and
 indented blocks; inline and vertically aligned `if` alternatives; and single
 `check actual ~is expected` statements; file imports and plain-name exports.
 LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string contents have dedicated tests.
@@ -173,7 +204,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, annotations, binding patterns, repetitions, the full module system,
-classes/interfaces, keyword/optional arguments, exceptions, or the standard
+classes/interfaces, keyword/rest arguments, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
 

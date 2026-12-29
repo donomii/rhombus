@@ -254,9 +254,28 @@ impl Parser {
     fn function(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         self.expect(Kind::Left('('), "expected function parameter list")?;
         let mut params = vec![];
+        let mut optional = false;
         if !self.at(&Kind::Right(')')) {
             loop {
-                params.push(self.ident()?);
+                let (name, span) = self.ident()?;
+                let default = if self.op("=") {
+                    self.bump();
+                    optional = true;
+                    Some(self.expr(0)?)
+                } else {
+                    if optional {
+                        return Err(Diagnostic::new(
+                            span,
+                            "required positional parameters must precede optional parameters",
+                        ));
+                    }
+                    None
+                };
+                params.push(Parameter {
+                    name,
+                    span,
+                    default,
+                });
                 if !self.at(&Kind::Comma) {
                     break;
                 }
@@ -268,7 +287,7 @@ impl Parser {
         }
         self.expect(
             Kind::Right(')'),
-            "expected ); only positional identifier parameters are supported yet",
+            "expected ); only positional identifier parameters with optional = defaults are supported yet",
         )?;
         let body = self.suite()?;
         Ok(Expr {
