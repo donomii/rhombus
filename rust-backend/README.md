@@ -58,7 +58,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
-* Lexical definitions, sequential `let`/`let mutable` bindings, closures,
+* Lexical definitions and sequential `let` bindings with identifier, discard and
+  nested list patterns (including mutable leaves and a final rest pattern); closures,
   required and trailing optional positional arguments (`= default`), list-rest parameters (`& args`), final
   positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
   initialization checks and runtime arity checks. Tail calls
@@ -110,12 +111,53 @@ between sequential bindings, and each initializer captures its source position's
 rejected. Each export retains the binding visible at that export statement,
 even when a later `let` repeats its name; exported mutable bindings remain live.
 
-This increment supports identifier bindings only, without binding patterns,
-annotations, repetition bindings or multiple values. It uses the existing native
-value-binding model, not Rhombus's full binding-space protocol. Every sequential
-binding currently allocates another arena environment; reclamation remains a
-runtime gap. See `examples/let.rhm` for closures, defaults, mutation, exports and
-10,000 tail transfers through sequential bindings.
+Sequential bindings accept the pattern subset described below. An initializer
+produces one value; multiple values and annotations remain unsupported. The
+implementation uses the existing native value-binding model, not Rhombus's full
+binding-space protocol. Each sequential pattern that binds names allocates one
+arena environment; reclamation remains a runtime gap. See `examples/let.rhm` for
+closures, defaults, mutation, exports and 10,000 tail transfers.
+
+## Definition binding patterns
+
+```rhombus
+def [first, [mutable second, _], & tail] = [1, [2, 99], 3, 4]
+second := second + 1
+check [first, second, tail] ~is [1, 3, [3, 4]]
+let [left, right] = [1, 2]
+let [left, right] = [right, left]
+check [left, right] ~is [2, 1]
+```
+
+`def` and `let` accept identifier bindings, `mutable identifier`, `_` discards,
+and nested bracket list patterns. A list pattern without a rest requires exactly
+as many elements as its fixed subpatterns. One final `& pattern` matches the
+remaining suffix as a list, including an empty suffix. The rest pattern can
+itself be a list pattern, name, mutable name or discard. `[]` matches only an
+empty list. Optional trailing commas are accepted.
+
+The initializer is evaluated once. Native code checks every nested list shape
+before initializing any of the pattern's names. Type and length mismatches report
+language errors at the failing pattern's opening bracket; initializer failures
+retain their own expression locations. Discards create no bindings and still
+evaluate their initializer and check enclosing list shapes. Duplicate names
+within a pattern are rejected, while repeated discards are allowed. Source lists
+remain unchanged, and rest extraction currently copies the suffix.
+
+All `def` pattern names are visible throughout their body, with access before
+initialization checked at runtime. All `let` pattern names become visible
+together after the initializer, so a swap can refer to the preceding bindings.
+Mutable names retain their selected lexical binding across closures and exports.
+Nested list checks lower directly to Rust calls; there is no pattern AST
+interpreter in a compiled executable. `examples/binding-patterns.rhm` exercises
+these rules, live module exports and native tail recursion through destructuring.
+
+This is an initial definition-pattern subset. Function-parameter patterns,
+literal/annotation patterns, named `List[...]` patterns, multiple or non-final
+rest patterns, repetition bindings, multiple values and extensible binding
+operators remain unsupported. Wildcard function parameters are rejected rather
+than treated as identifier bindings. Pattern nesting is limited to 128 levels.
+The full Rhombus binding-space and static-information protocols remain gaps.
 
 ## Unicode string operations
 
@@ -223,8 +265,8 @@ closures, exports and 10,000 native tail transfers.
 
 This increment implements bracket constructions with immutable list operands.
 Other public `Listable` types, repetition splices (`...`), named `List[...]`
-syntax, and binding-pattern splices remain unsupported. Lists still use copied
-Rust vectors rather than persistent tree lists. Function calls continue to accept
+syntax, and multiple/non-final binding rest splices remain unsupported. Lists
+still use copied Rust vectors rather than persistent tree lists. Function calls continue to accept
 only one final splice; bracket constructions have no such position/count limit.
 
 ## Conditional forms
@@ -327,7 +369,7 @@ followed by a trailing comma. Multiple splices and non-final splices are rejecte
 explicitly, leaving their more general evaluation rules for a later increment.
 Splice operands currently support immutable lists; other public `Listable` types
 are not yet implemented. Repetition rest parameters, keyword rest arguments and
-binding patterns remain unsupported. Bracket list-construction splices are
+function-parameter patterns remain unsupported. Bracket list-construction splices are
 supported separately, as described above.
 
 ## Tail calls
@@ -439,7 +481,8 @@ Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and bina
 numbers, rational and signed numeric literals; strings; `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit operators; `def` and
-`def mutable`; sequential `let` and `let mutable`; assignment; named/anonymous
+`def mutable`; sequential `let` and `let mutable`; definition binding patterns as
+described above; assignment; named/anonymous
 positional functions with trailing
 `= expression` defaults and final `& identifier` rest parameters; final
 list splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
@@ -449,7 +492,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
-custom operators, annotations, binding patterns, repetitions, the full module system,
+custom operators, annotations, general binding patterns, repetitions, the full module system,
 classes/interfaces, keyword arguments, repetition rest patterns, general call
 splicing, repetition list splicing, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
@@ -504,6 +547,8 @@ The specification sources are the public files in this repository, especially
 [`guide/module-export.scrbl`](../rhombus/rhombus/scribblings/guide/module-export.scrbl),
 [`guide/for.scrbl`](../rhombus/rhombus/scribblings/guide/for.scrbl),
 [`reference/def.scrbl`](../rhombus/rhombus/scribblings/reference/def.scrbl),
+[`reference/mutable.scrbl`](../rhombus/rhombus/scribblings/reference/mutable.scrbl),
+[`reference/match.scrbl`](../rhombus/rhombus/scribblings/reference/match.scrbl),
 [`reference/function.scrbl`](../rhombus/rhombus/scribblings/reference/function.scrbl),
 [`reference/string.scrbl`](../rhombus/rhombus/scribblings/reference/string.scrbl),
 [`reference/list.scrbl`](../rhombus/rhombus/scribblings/reference/list.scrbl),

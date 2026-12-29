@@ -597,3 +597,60 @@ fn module_exports_capture_lexical_environments_and_keep_selected_bindings_live()
         "100"
     );
 }
+
+#[test]
+fn list_pattern_extraction_checks_shapes_and_preserves_the_original() {
+    let source = Value::list(vec![n("1"), n("2"), n("3")]);
+    let selected = destructure_list(source.clone(), 2, true, SITE).unwrap();
+    assert_eq!(Value::list(selected).to_string(), "[1, 2, [3]]");
+    assert_eq!(source.to_string(), "[1, 2, 3]");
+    assert!(destructure_list(Value::list(vec![]), 0, false, SITE)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        Value::list(destructure_list(Value::list(vec![]), 0, true, SITE).unwrap()).to_string(),
+        "[[]]"
+    );
+    assert_eq!(
+        Value::list(destructure_list(source, 3, true, SITE).unwrap()).to_string(),
+        "[1, 2, 3, []]"
+    );
+}
+
+#[test]
+fn invalid_list_patterns_report_type_count_and_source_without_panics() {
+    for (value, required, rest, expected) in [
+        (n("1"), 0, false, "binding pattern expected a list"),
+        (
+            Value::list(vec![n("1")]),
+            2,
+            false,
+            "expected exactly 2 list elements, got 1",
+        ),
+        (
+            Value::list(vec![n("1")]),
+            0,
+            false,
+            "expected exactly 0 list elements, got 1",
+        ),
+        (
+            Value::list(vec![]),
+            1,
+            true,
+            "expected at least 1 list element, got 0",
+        ),
+        (
+            Value::list(vec![]),
+            usize::MAX,
+            true,
+            "binding pattern expected at least",
+        ),
+    ] {
+        let error = destructure_list(value, required, rest, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+}

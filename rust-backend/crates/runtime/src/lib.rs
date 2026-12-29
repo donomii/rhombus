@@ -568,6 +568,33 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
     }
 }
 
+/// Validate one list-pattern shape before exposing any of its bindings.
+/// A rest match returns one extra value containing the unmatched suffix.
+pub fn destructure_list(
+    value: Value,
+    required: usize,
+    rest: bool,
+    site: Site,
+) -> Result<Vec<Value>> {
+    let Value::List(values) = value else {
+        return Err(Error::new("binding pattern expected a list").at(site));
+    };
+    if values.len() < required || (!rest && values.len() != required) {
+        let count = if rest { "at least" } else { "exactly" };
+        let noun = if required == 1 { "element" } else { "elements" };
+        return Err(Error::new(format!(
+            "binding pattern expected {count} {required} list {noun}, got {}",
+            values.len()
+        ))
+        .at(site));
+    }
+    let mut matched = values[..required].to_vec();
+    if rest {
+        matched.push(Value::list(values[required..].to_vec()));
+    }
+    Ok(matched)
+}
+
 /// Append one call/list splice, reporting failure at its & source location.
 pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Result<()> {
     let values = value.as_list().map_err(|e| e.at(site))?;

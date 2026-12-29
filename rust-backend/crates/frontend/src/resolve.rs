@@ -100,22 +100,24 @@ impl Resolver<'_> {
             }
         }
         for stmt in body {
-            if let StmtKind::Define { name, mutable, .. } = &stmt.kind {
-                defined.insert(name.as_str());
-                if scope
-                    .insert(
-                        name.clone(),
-                        Binding {
-                            mutable: *mutable,
-                            module: false,
-                        },
-                    )
-                    .is_some()
-                {
-                    return Err(Diagnostic::new(
-                        stmt.span,
-                        format!("duplicate definition {name}"),
-                    ));
+            if let StmtKind::Define { pattern, .. } = &stmt.kind {
+                for (name, mutable, span) in pattern.bindings() {
+                    defined.insert(name);
+                    if scope
+                        .insert(
+                            name.to_owned(),
+                            Binding {
+                                mutable,
+                                module: false,
+                            },
+                        )
+                        .is_some()
+                    {
+                        return Err(Diagnostic::new(
+                            span,
+                            format!("duplicate definition {name}"),
+                        ));
+                    }
                 }
             }
             if let StmtKind::Import(imports) = &stmt.kind {
@@ -163,27 +165,37 @@ impl Resolver<'_> {
                         }
                     }
                 }
-                StmtKind::Let {
-                    name,
-                    mutable,
-                    value,
-                } => {
-                    if defined.contains(name.as_str()) {
-                        return Err(Diagnostic::new(
-                            stmt.span,
-                            format!("cannot bind {name} with both def and let in the same body"),
-                        ));
+                StmtKind::Let { pattern, value } => {
+                    let mut scope = HashMap::new();
+                    for (name, mutable, span) in pattern.bindings() {
+                        if defined.contains(name) {
+                            return Err(Diagnostic::new(
+                                span,
+                                format!(
+                                    "cannot bind {name} with both def and let in the same body"
+                                ),
+                            ));
+                        }
+                        if scope
+                            .insert(
+                                name.to_owned(),
+                                Binding {
+                                    mutable,
+                                    module: false,
+                                },
+                            )
+                            .is_some()
+                        {
+                            return Err(Diagnostic::new(
+                                span,
+                                format!("duplicate binding {name} in let pattern"),
+                            ));
+                        }
                     }
                     self.expr(value)?;
-                    // Each initializer and any closure it creates keep the old
-                    // lexical prefix; only subsequent statements see this binding.
-                    self.scopes.push(HashMap::from([(
-                        name.clone(),
-                        Binding {
-                            mutable: *mutable,
-                            module: false,
-                        },
-                    )]));
+                    // All names in a pattern become visible together, only
+                    // after its initializer has used the old lexical prefix.
+                    self.scopes.push(scope);
                 }
                 StmtKind::Define { value, .. } | StmtKind::Expr(value) => self.expr(value)?,
                 StmtKind::Assign { name, value } => {

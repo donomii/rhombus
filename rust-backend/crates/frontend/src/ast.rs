@@ -17,25 +17,53 @@ pub struct Stmt {
 pub enum StmtKind {
     Import(Vec<Import>),
     Export(Vec<(String, Span)>),
-    Define {
-        name: String,
-        mutable: bool,
-        value: Expr,
-    },
-    Let {
-        name: String,
-        mutable: bool,
-        value: Expr,
-    },
-    Assign {
-        name: String,
-        value: Expr,
-    },
-    Check {
-        actual: Expr,
-        expected: Expr,
-    },
+    Define { pattern: Pattern, value: Expr },
+    Let { pattern: Pattern, value: Expr },
+    Assign { name: String, value: Expr },
+    Check { actual: Expr, expected: Expr },
     Expr(Expr),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern {
+    pub kind: PatternKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatternKind {
+    Name {
+        name: String,
+        mutable: bool,
+    },
+    Discard,
+    List {
+        elements: Vec<Pattern>,
+        rest: Option<Box<Pattern>>,
+    },
+}
+
+impl Pattern {
+    /// Names in source order, excluding discards. Iterative for AST consumers.
+    pub fn bindings(&self) -> Vec<(&str, bool, Span)> {
+        let mut pending = vec![self];
+        let mut bindings = vec![];
+        while let Some(pattern) = pending.pop() {
+            match &pattern.kind {
+                PatternKind::Name { name, mutable } => {
+                    bindings.push((name.as_str(), *mutable, pattern.span));
+                }
+                PatternKind::Discard => {}
+                PatternKind::List { elements, rest } => {
+                    if let Some(rest) = rest {
+                        pending.push(rest);
+                    }
+                    pending.extend(elements.iter().rev());
+                }
+            }
+        }
+        bindings
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
