@@ -10,8 +10,16 @@ pub fn generate(program: &Program, filename: &str) -> String {
         functions: vec![],
         imports: HashMap::new(),
     };
-    let mut main = String::new();
+    let exports = has_exports(&program.body);
+    let mut main = if exports {
+        "let mut exports = Vec::new();\n".to_owned()
+    } else {
+        String::new()
+    };
     let result = generator.block(&program.body, &mut main, true);
+    if exports {
+        main.push_str("let _ = exports;\n");
+    }
     finish(
         generator.functions,
         format!("let env = rt.scope(None);\n{main}Ok({result})"),
@@ -30,24 +38,14 @@ pub fn generate_graph(graph: &Graph) -> String {
         generator.filename = unit.file.to_string_lossy().into_owned();
         generator.imports = unit.imports.clone();
         let mut body = "let env = rt.scope(None);\n".to_owned();
+        let exports = if has_exports(&unit.program.body) {
+            body.push_str("let mut exports = Vec::new();\n");
+            "exports"
+        } else {
+            "vec![]"
+        };
         generator.block(&unit.program.body, &mut body, true);
-        let exports = unit
-            .program
-            .body
-            .iter()
-            .filter_map(|s| match &s.kind {
-                StmtKind::Export(names) => Some(
-                    names
-                        .iter()
-                        .map(|(name, _)| format!("{name:?}.to_owned()"))
-                        .collect::<Vec<_>>(),
-                ),
-                _ => None,
-            })
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(", ");
-        generator.functions.push(format!("fn module_{id}(rt: &mut Runtime<'_>) -> Result<Value> {{\n{body}Ok(Value::module(env, vec![{exports}]))\n}}"));
+        generator.functions.push(format!("fn module_{id}(rt: &mut Runtime<'_>) -> Result<Value> {{\n{body}Ok(Value::module_bindings({exports}))\n}}"));
         writeln!(
             initialization,
             "let module = module_{id}(rt)?; rt.install_module(module);"
@@ -56,6 +54,11 @@ pub fn generate_graph(graph: &Graph) -> String {
     }
     initialization.push_str("Ok(Value::Void)");
     finish(generator.functions, initialization)
+}
+
+fn has_exports(body: &Block) -> bool {
+    body.iter()
+        .any(|stmt| matches!(stmt.kind, StmtKind::Export(_)))
 }
 
 fn finish(functions: Vec<String>, main: String) -> String {
@@ -100,6 +103,12 @@ impl Generator {
         )
     }
     fn declarations(&mut self, body: &Block, out: &mut String) {
+        if body
+            .iter()
+            .any(|stmt| matches!(stmt.kind, StmtKind::Define { .. }))
+        {
+            out.push_str("let defs = env;\n");
+        }
         for stmt in body {
             if let StmtKind::Import(imports) = &stmt.kind {
                 for import in imports {
@@ -120,10 +129,25 @@ impl Generator {
         let mut last = "Value::Void".to_owned();
         for stmt in body {
             last = match &stmt.kind {
-                StmtKind::Import(_) | StmtKind::Export(_) => "Value::Void".into(),
+                StmtKind::Import(_) => "Value::Void".into(),
+                StmtKind::Export(names) => {
+                    for (name, _) in names {
+                        writeln!(out, "exports.push(({name:?}.to_owned(), env));").unwrap();
+                    }
+                    "Value::Void".into()
+                }
+                StmtKind::Let {
+                    name,
+                    mutable,
+                    value,
+                } => {
+                    let value = self.expr(value, out);
+                    writeln!(out, "let env = rt.scope(Some(env));\nrt.declare(env, {name:?}, {mutable});\nrt.initialize(env, {name:?}, {value});").unwrap();
+                    "Value::Void".into()
+                }
                 StmtKind::Define { name, value, .. } => {
                     let value = self.expr(value, out);
-                    writeln!(out, "rt.initialize(env, {name:?}, {value});").unwrap();
+                    writeln!(out, "rt.initialize(defs, {name:?}, {value});").unwrap();
                     "Value::Void".to_owned()
                 }
                 StmtKind::Assign { name, value } => {

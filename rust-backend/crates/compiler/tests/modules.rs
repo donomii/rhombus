@@ -189,3 +189,24 @@ fn linking_checks_dependencies_even_when_the_importer_uses_no_members() {
         "{error}"
     );
 }
+
+#[test]
+fn export_metadata_uses_the_sequential_binding_visible_at_each_export() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(temp.0.join("state.rhm"), "def shown = 1\nexport shown").unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        &entry,
+        "import \"state.rhm\" as state\nexport state\nlet state = []",
+    )
+    .unwrap();
+    let graph = modules::load(&entry).unwrap();
+    assert_eq!(graph.units[1].exports["state"], modules::Export::Module(0));
+    fs::write(
+        &entry,
+        "import \"state.rhm\" as state\nlet state = []\nexport state",
+    )
+    .unwrap();
+    let graph = modules::load(&entry).unwrap();
+    assert_eq!(graph.units[1].exports["state"], modules::Export::Value);
+}

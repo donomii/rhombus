@@ -5,7 +5,7 @@ use rhombus_rust_frontend::{
     resolve::resolve_with_member_check,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -99,24 +99,28 @@ impl Loader {
             check_member(&self.units, &imports, path, span)
         })
         .map_err(|e| e.render(&file.to_string_lossy(), &source))?;
-        let exports = program
-            .body
-            .iter()
-            .filter_map(|stmt| {
-                if let StmtKind::Export(names) = &stmt.kind {
-                    Some(names)
-                } else {
-                    None
+        let mut exports = HashMap::new();
+        let mut sequential = HashSet::new();
+        for stmt in &program.body {
+            match &stmt.kind {
+                StmtKind::Let { name, .. } => {
+                    sequential.insert(name);
                 }
-            })
-            .flatten()
-            .map(|(name, _)| {
-                let export = imports
-                    .get(name)
-                    .map_or(Export::Value, |id| Export::Module(*id));
-                (name.clone(), export)
-            })
-            .collect();
+                StmtKind::Export(names) => {
+                    for (name, _) in names {
+                        let export = if sequential.contains(name) {
+                            Export::Value
+                        } else {
+                            imports
+                                .get(name)
+                                .map_or(Export::Value, |id| Export::Module(*id))
+                        };
+                        exports.insert(name.clone(), export);
+                    }
+                }
+                _ => {}
+            }
+        }
         self.active.pop();
         let id = self.units.len();
         self.done.insert(file.clone(), id);

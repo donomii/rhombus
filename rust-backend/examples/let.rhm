@@ -1,0 +1,79 @@
+#lang rhombus
+import "let/state.rhm" as state
+let number = 1
+check number ~is 1
+let number = number + 1
+check number ~is 2
+let total:
+  let a = 3
+  let b = a + number
+  a + b
+check total ~is 8
+
+// Definitions stay mutually visible, while their values capture let prefixes.
+def captures:
+  let x = 9
+  fun first(): x
+  let x = x + 1
+  fun second(): x
+  [first(), second(), x]
+check captures ~is [9, 10, 10]
+def initializers:
+  let x = 1
+  def a = x
+  let x = 2
+  def b = x
+  [a, b]
+check initializers ~is [1, 2]
+def forward:
+  fun early(): later()
+  let x = 21
+  fun later(): x
+  early()
+check forward ~is 21
+
+// A closure in a let initializer cannot see the binding being introduced.
+def outside = 8
+def initializer_scope:
+  let get = fun (): outside
+  let outside = 2
+  get()
+check initializer_scope ~is 8
+fun parameter(x):
+  let x = x + 1
+  x
+check parameter(4) ~is 5
+fun defaults(x = 7):
+  let x = x + 1
+  x
+check defaults() ~is 8
+
+def mutable_capture:
+  let mutable x = 1
+  fun inc():
+    x := x + 1
+    x
+  let x = 100
+  inc()
+  [x, inc()]
+check mutable_capture ~is [100, 3]
+fun branch():
+  if #true
+  | let x = 4
+    x + 1
+  | 0
+check branch() ~is 5
+fun sum(n, acc = 0):
+  let next = acc + n
+  if n == 0
+  | acc
+  | sum(n - 1, next)
+check sum(10000) ~is 50005000
+
+// Exports retain the binding at their own source position, and remain live.
+check state.chosen ~is 1
+check state.late() ~is 100
+check state.advance() ~is 2
+check state.chosen ~is 2
+check state.late() ~is 100
+println("native sequential-binding checks passed")

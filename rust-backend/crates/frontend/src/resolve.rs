@@ -79,6 +79,8 @@ impl Resolver<'_> {
             ));
         }
         self.depth += 1;
+        let previous_scopes = self.scopes.len();
+        let mut defined = HashSet::new();
         let mut scope = HashMap::new();
         for (name, span) in params {
             if scope
@@ -99,6 +101,7 @@ impl Resolver<'_> {
         }
         for stmt in body {
             if let StmtKind::Define { name, mutable, .. } = &stmt.kind {
+                defined.insert(name.as_str());
                 if scope
                     .insert(
                         name.clone(),
@@ -160,6 +163,28 @@ impl Resolver<'_> {
                         }
                     }
                 }
+                StmtKind::Let {
+                    name,
+                    mutable,
+                    value,
+                } => {
+                    if defined.contains(name.as_str()) {
+                        return Err(Diagnostic::new(
+                            stmt.span,
+                            format!("cannot bind {name} with both def and let in the same body"),
+                        ));
+                    }
+                    self.expr(value)?;
+                    // Each initializer and any closure it creates keep the old
+                    // lexical prefix; only subsequent statements see this binding.
+                    self.scopes.push(HashMap::from([(
+                        name.clone(),
+                        Binding {
+                            mutable: *mutable,
+                            module: false,
+                        },
+                    )]));
+                }
                 StmtKind::Define { value, .. } | StmtKind::Expr(value) => self.expr(value)?,
                 StmtKind::Assign { name, value } => {
                     if !self.lookup(name, stmt.span)? {
@@ -176,7 +201,17 @@ impl Resolver<'_> {
                 }
             }
         }
-        self.scopes.pop();
+        if !module_body
+            && body
+                .last()
+                .is_some_and(|stmt| matches!(stmt.kind, StmtKind::Let { .. }))
+        {
+            return Err(Diagnostic::new(
+                body.last().unwrap().span,
+                "a local body cannot end with let; add a final expression",
+            ));
+        }
+        self.scopes.truncate(previous_scopes);
         self.depth -= 1;
         Ok(())
     }
