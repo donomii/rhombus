@@ -450,3 +450,64 @@ fn let_initializers_keep_errors_at_their_source_and_def_initialization_checks() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_splices_preserve_values_order_imports_defaults_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-splices.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list-splicing checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn invalid_list_splices_stop_before_later_effects_and_keep_the_ampersand_site() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n[1, & 2, print(\"after\")]",
+            "case.rhm:2:5: expected a list",
+            "before",
+        ),
+        (
+            "print(\"before\")\n[& [], & \"abc\", print(\"after\")]",
+            "case.rhm:2:8: expected a list",
+            "before",
+        ),
+        (
+            "print(\"before\")\n[& [], 1, & #false, print(\"after\")]",
+            "case.rhm:2:11: expected a list",
+            "before",
+        ),
+        (
+            "fun item(n):\n  print(n)\n  n\n[item(1), & item(2), item(3)]",
+            "case.rhm:4:11: expected a list",
+            "12",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

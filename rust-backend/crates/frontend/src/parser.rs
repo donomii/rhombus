@@ -384,7 +384,7 @@ impl Parser {
                 }
             }
             Kind::Left('[') => {
-                let values = self.arguments(']')?;
+                let values = self.arguments(']', false)?;
                 Expr {
                     kind: ExprKind::List(values),
                     span: start.through(self.previous_span()),
@@ -402,7 +402,7 @@ impl Parser {
                 let end = match self.token().kind {
                     Kind::Left('(') => {
                         self.bump();
-                        let args = self.call_arguments()?;
+                        let args = self.arguments(')', true)?;
                         Some(ExprKind::Call {
                             function: Box::new(left.clone()),
                             args,
@@ -422,7 +422,7 @@ impl Parser {
                         let (name, _) = self.ident()?;
                         if self.at(&Kind::Left('(')) {
                             self.bump();
-                            let args = self.call_arguments()?;
+                            let args = self.arguments(')', true)?;
                             Some(ExprKind::Method {
                                 receiver: Box::new(left.clone()),
                                 name,
@@ -482,9 +482,13 @@ impl Parser {
         }
         Ok(left)
     }
-    fn call_arguments(&mut self) -> Result<Vec<Argument>, Diagnostic> {
+    fn arguments(
+        &mut self,
+        closer: char,
+        final_splice_only: bool,
+    ) -> Result<Vec<Argument>, Diagnostic> {
         let mut args = vec![];
-        if !self.at(&Kind::Right(')')) {
+        if !self.at(&Kind::Right(closer)) {
             loop {
                 let start = self.token().span;
                 let splice = self.op("&");
@@ -501,34 +505,24 @@ impl Parser {
                     break;
                 }
                 self.bump();
-                if self.at(&Kind::Right(')')) {
+                if self.at(&Kind::Right(closer)) {
                     break;
                 }
-                if splice {
+                if splice && final_splice_only {
                     return Err(
                         self.error("only a single final & list argument is currently supported")
                     );
                 }
             }
         }
-        self.expect(Kind::Right(')'), "expected comma or ) after call argument")?;
-        Ok(args)
-    }
-    fn arguments(&mut self, closer: char) -> Result<Vec<Expr>, Diagnostic> {
-        let mut args = vec![];
-        if !self.at(&Kind::Right(closer)) {
-            loop {
-                args.push(self.expr(0)?);
-                if !self.at(&Kind::Comma) {
-                    break;
-                }
-                self.bump();
-                if self.at(&Kind::Right(closer)) {
-                    break;
-                }
-            }
-        }
-        self.expect(Kind::Right(closer), "expected comma or closing delimiter")?;
+        self.expect(
+            Kind::Right(closer),
+            if final_splice_only {
+                "expected comma or ) after call argument"
+            } else {
+                "expected comma or ] after list element"
+            },
+        )?;
         Ok(args)
     }
     fn bar(&mut self) -> Result<(), Diagnostic> {
