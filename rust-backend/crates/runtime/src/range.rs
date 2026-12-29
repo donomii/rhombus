@@ -76,11 +76,24 @@ impl fmt::Display for Range {
     }
 }
 
-pub(crate) fn method(range: &Range, name: &str, args: &[Value]) -> Option<Result<Value>> {
+pub(crate) fn method(range: &Rc<Range>, name: &str, args: &[Value]) -> Option<Result<Value>> {
     match name {
         "is_empty" => {
             Some(arity(args, 0).map(|()| Value::Bool(!range.inclusive && range.start == range.end)))
         }
+        "to_sequence" => Some((|| {
+            arity(args, 0)?;
+            Ok(range_sequence(range.clone(), BigInt::from(1)))
+        })()),
+        "step_by" => Some((|| {
+            arity(args, 1)?;
+            let error = || Error::new("range step_by expected a positive exact integer");
+            let step = integer(&args[0]).map_err(|_| error())?;
+            if step <= BigInt::from(0) {
+                return Err(error());
+            }
+            Ok(range_sequence(range.clone(), step))
+        })()),
         "to_list" => Some((|| {
             arity(args, 0)?;
             Ok(Value::list(range.to_list()?))
@@ -93,6 +106,17 @@ pub(crate) fn method(range: &Range, name: &str, args: &[Value]) -> Option<Result
     }
 }
 
+/// Immutable, reusable sequence description. Cursor position is never stored
+/// here, so aliases and parallel/nested loop bindings iterate independently.
+pub struct RangeSequence {
+    range: Rc<Range>,
+    step: BigInt,
+}
+
+fn range_sequence(range: Rc<Range>, step: BigInt) -> Value {
+    Value::RangeSequence(Rc::new(RangeSequence { range, step }))
+}
+
 pub struct Sequence {
     state: State,
 }
@@ -103,7 +127,7 @@ enum State {
         index: usize,
     },
     Range {
-        range: Rc<Range>,
+        sequence: Rc<RangeSequence>,
         next: BigInt,
     },
 }
@@ -116,7 +140,14 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
             Value::List(values) => State::List { values, index: 0 },
             Value::Range(range) => State::Range {
                 next: range.start.clone(),
-                range,
+                sequence: Rc::new(RangeSequence {
+                    range,
+                    step: BigInt::from(1),
+                }),
+            },
+            Value::RangeSequence(sequence) => State::Range {
+                next: sequence.range.start.clone(),
+                sequence,
             },
             _ => return Err(Error::new(
                 "for expected a list or range sequence; other sequence types are not implemented",
@@ -135,12 +166,12 @@ impl Iterator for Sequence {
                 *index += 1;
                 Some(value)
             }
-            State::Range { range, next } => {
-                if !range.includes(next) {
+            State::Range { sequence, next } => {
+                if !sequence.range.includes(next) {
                     return None;
                 }
                 let value = Value::Number(Number::Exact(BigRational::from_integer(next.clone())));
-                *next += 1;
+                *next += &sequence.step;
                 Some(value)
             }
         }

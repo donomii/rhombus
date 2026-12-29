@@ -67,7 +67,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
 * Finite ascending exact-integer ranges (`start..end`, `start..=end`),
-  `contains`, `is_empty` and `to_list`, plus list/call range splices; lazy parenthesized `for` loops over lists and ranges,
+  `contains`, `is_empty`, `to_list`, `to_sequence` and `step_by`, plus
+  list/call range splices; lazy parenthesized `for` loops over lists and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers,
   single-value `fold`/`values` accumulation, and prefix `keep_when`, `skip_when`,
   `break_when`, `final_when` clauses.
@@ -258,8 +259,8 @@ memory use. `examples/for.rhm` covers effects, parallel stopping, scope, capture
 modules, 32,768 iterations and 10,000 subsequent tail transfers.
 
 This initial subset requires one to 64 parenthesized parallel bindings, with an
-optional trailing comma. Immutable lists and finite ascending integer ranges are
-accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
+optional trailing comma. Immutable lists, finite ascending integer ranges and
+their `to_sequence()`/`step_by(step)` sequence values are accepted as sequences. Strings, arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, guards interleaved with body statements, `keep_let`, `~into`,
 multiple-valued elements and reducers other than `List`, `any`, `all`, and the
 single-value `fold`/`values` subset described below remain unsupported.
@@ -410,7 +411,7 @@ parentheses when combining range and comparison/equality operators, for example
 `(1..3) == (1..3)`, and rejects chained ranges. Use parentheses around a range
 receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Open-ended ranges, omitted lower bounds, exclusive lower bounds,
-descending ranges, stepping, range binding patterns, `in` membership syntax,
+descending ranges, range binding patterns, `in` membership syntax,
 constructors and the remaining range methods are not implemented. The
 general public `Listable` protocol and range-based string/list indexing and slicing
 overloads remain gaps.
@@ -432,6 +433,40 @@ endpoints with small differences still work. The limit does not apply to lazy
 of a list assembled from multiple splices. Other allocation paths retain the
 runtime's existing memory limitations. `examples/range-lists.rhm` covers range
 conversion, reusable splices, defaults, ordered effects and native tail calls.
+
+
+### Lazy range sequence values
+
+```rhombus
+def odds = (1..10).step_by(2)
+check (for List (n in odds): n) ~is [1, 3, 5, 7, 9]
+check (for List (n in odds): n) ~is [1, 3, 5, 7, 9]
+check (for List (n in (1..4).to_sequence()): n) ~is [1, 2, 3]
+```
+
+`r.to_sequence()` returns a reusable lazy sequence over the supported finite
+ascending integer range. `r.step_by(step)` returns a sequence starting at the
+same lower bound and advancing by a positive exact integer. Endpoint inclusion
+still comes from the original range. A step larger than the interval yields
+only its first integer, unless the range is empty. Zero, negative, inexact and
+non-integer steps fail at the method site, even when the range is empty.
+
+Construction evaluates bounds and the step once, without enumerating integers
+or allocating an intermediate list. Endpoints, cursor positions and steps use
+arbitrary-size exact integers. Each loop binding gets its own cursor, so aliases,
+parallel bindings and nested loops never consume one another's positions.
+Sequences can be stored, returned, exported and passed through functions.
+They work with all supported reducers and prefix guards. Like the public
+reference sequence values, they compare by identity and print as
+`Sequence.make(...)`.
+
+These sequence values are not ranges or listables: range methods and list/call
+splices do not apply to them. The eager range conversion budget does not limit
+lazy cursors. Collected results and per-iteration environments still have the
+memory limitations described above. This implements only the two range methods,
+not general `Sequence` construction, protocols, methods or other sequence types.
+`examples/range-sequences.rhm` covers these rules, modules, shortest parallel
+stopping, enormous steps, scoped captures and 10,000 native tail transfers.
 
 ## Unicode string operations
 

@@ -1,0 +1,6 @@
+#lang rhombus
+export interval
+export stepped
+
+def interval = 2..=10
+fun stepped(step): interval.step_by(step)

@@ -28,6 +28,8 @@ pub const METHODS: &[&str] = &[
     "utf8_length",
     "is_empty",
     "to_list",
+    "to_sequence",
+    "step_by",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
