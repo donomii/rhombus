@@ -1043,3 +1043,48 @@ fn native_range_list_failures_stop_later_effects_with_conversion_or_ampersand_si
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_sequences_support_reuse_modules_reducers_and_exact_lazy_stepping() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-sequences.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range sequence checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_sequence_errors_validate_before_later_sequences_and_loop_effects() {
+    for (source, expected) in [
+        ("print(\"before\")\nfor (n in (0..5).step_by(0), _ in error(\"later\")): error(\"body\")", "case.rhm:2:11: range step_by expected a positive exact integer"),
+        ("print(\"before\")\nfor (_ in [], n in (0..0).step_by(2.0)): error(\"body\")", "range step_by expected a positive exact integer"),
+        ("print(\"before\")\n(0..1).to_sequence(2)", "case.rhm:2:1: expected 0 arguments"),
+        ("print(\"before\")\n[& (0..5).step_by(2), print(\"later\")]", "case.rhm:2:2: expected a list"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

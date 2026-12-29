@@ -1,0 +1,59 @@
+#lang rhombus
+import "range-sequences/source.rhm" as source
+
+check (for List (n in (1..6).step_by(2)): n) ~is [1, 3, 5]
+check (for List (n in (1..=5).step_by(2)): n) ~is [1, 3, 5]
+check (for List (n in (-5 ..= -1).step_by(2)): n) ~is [-5, -3, -1]
+check (for List (n in (3..3).step_by(2)): error("empty")) ~is []
+check (for List (n in (3..=3).step_by(2)): n) ~is [3]
+check (for List (n in (1..5).step_by(100)): n) ~is [1]
+check (for List (n in (1..4).step_by(2/2)): n) ~is [1, 2, 3]
+check (for List (n in (1..4).to_sequence()): n) ~is [1, 2, 3]
+check (for List (n in source.interval.to_sequence()): n) ~is [2, 3, 4, 5, 6, 7, 8, 9, 10]
+check (for List (n in source.stepped(3)): n) ~is [2, 5, 8]
+
+def s = (0..7).step_by(3)
+def alias = s
+check s ~is alias
+check s == (0..7).step_by(3) ~is #false
+check s == (0..7) ~is #false
+check to_string(s) ~is "Sequence.make(...)"
+check (for List (n in s): n) ~is [0, 3, 6]
+check (for List (n in alias): n) ~is [0, 3, 6]
+check (for List (n in s, m in s): [n, m]) ~is [[0, 0], [3, 3], [6, 6]]
+check (for List (n in s, _ in [1, 2]): n) ~is [0, 3]
+check (for List (_ in [1, 2], n in s): n) ~is [0, 3]
+check (for List (n in s): for List (m in s): n+m) ~is [[0, 3, 6], [3, 6, 9], [6, 9, 12]]
+
+def huge = 10000000000000000000000000000000000000000
+check (for List (n in (0..huge).step_by(huge/2)): n) ~is [0, huge/2]
+check (for List (n in (huge..=huge+3).step_by(2)): n-huge) ~is [0, 2]
+check (for List (n in (-huge ..= huge).step_by(huge)): n) ~is [-huge, 0, huge]
+check (for List (n in (0..huge).to_sequence(), _ in [1, 2, 3]): n) ~is [0, 1, 2]
+check (for fold (total = 0) (n in s): total+n) ~is 9
+def filtered = for List (n in (0..=20).step_by(3)):
+  keep_when n > 2
+  final_when n >= 8
+  n
+check filtered ~is [3, 6, 9]
+
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+def ordered = for List (n in (mark("a", 0)..mark("b", 5)).step_by(mark("c", 2))):
+  log := log +& "d"
+  n
+check ordered ~is [0, 2, 4]
+check log ~is "abcddd"
+
+def captures = for List (n in s): fun (): n
+check captures[0]() ~is 0
+check captures[1]() ~is 3
+check captures[2]() ~is 6
+fun relay(n, seq):
+  if n == 0
+  | for List (x in seq): x
+  | relay(n-1, seq)
+check relay(10000, s) ~is [0, 3, 6]
+println("native range sequence checks passed")

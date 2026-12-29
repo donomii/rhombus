@@ -928,3 +928,117 @@ fn range_splices_append_empty_inclusive_and_reusable_ranges() {
     splice_arguments(&mut args, range, SITE).unwrap();
     assert_eq!(Value::list(args).to_string(), "[9, -2, -1, 0, -2, -1, 0]");
 }
+
+#[test]
+fn stepped_range_cursors_are_lazy_independent_exact_and_fused() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (operator, start, end, step, expected) in [
+        ("..", "1", "6", "2", "[1, 3, 5]"),
+        ("..=", "1", "5", "2", "[1, 3, 5]"),
+        ("..=", "-5", "-1", "2", "[-5, -3, -1]"),
+        ("..", "3", "3", "2", "[]"),
+        ("..=", "3", "3", "2", "[3]"),
+        (
+            "..",
+            "1",
+            "5",
+            "100000000000000000000000000000000000000",
+            "[1]",
+        ),
+        ("..", "1", "4", "2/2", "[1, 2, 3]"),
+        (
+            "..=",
+            "1000000000000000000000000000000",
+            "1000000000000000000000000000003",
+            "2",
+            "[1000000000000000000000000000000, 1000000000000000000000000000002]",
+        ),
+    ] {
+        let seq = rt
+            .method(op(operator, start, end), "step_by", vec![n(step)], SITE)
+            .unwrap();
+        let mut a = iteration_sequence(seq.clone(), SITE).unwrap();
+        let b = iteration_sequence(seq, SITE).unwrap();
+        assert_eq!(Value::list(a.by_ref().collect()).to_string(), expected);
+        assert!(a.next().is_none());
+        assert!(a.next().is_none());
+        assert_eq!(Value::list(b.collect()).to_string(), expected);
+    }
+    let seq = rt
+        .method(
+            op("..", "0", "100000000000000000000000000000000000000"),
+            "to_sequence",
+            vec![],
+            SITE,
+        )
+        .unwrap();
+    let mut a = iteration_sequence(seq.clone(), SITE).unwrap();
+    let mut b = iteration_sequence(seq, SITE).unwrap();
+    assert_eq!(a.next().unwrap().to_string(), "0");
+    assert_eq!(a.next().unwrap().to_string(), "1");
+    assert_eq!(b.next().unwrap().to_string(), "0");
+}
+
+#[test]
+fn range_sequences_preserve_identity_and_are_not_implicit_listables() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let range = op("..", "0", "5");
+    for method in ["to_sequence", "step_by"] {
+        let args = if method == "step_by" {
+            vec![n("2")]
+        } else {
+            vec![]
+        };
+        let seq = rt
+            .method(range.clone(), method, args.clone(), SITE)
+            .unwrap();
+        let other = rt.method(range.clone(), method, args, SITE).unwrap();
+        assert!(seq.equals(&seq.clone()));
+        assert!(!seq.equals(&other));
+        assert!(!seq.equals(&range));
+        assert_eq!(seq.to_string(), "Sequence.make(...)");
+        let mut arguments = vec![n("7")];
+        let error = splice_arguments(&mut arguments, seq, SITE).unwrap_err();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a list");
+        assert_eq!(arguments.len(), 1);
+    }
+}
+
+#[test]
+fn range_sequence_methods_check_positive_exact_steps_and_arity_even_when_empty() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for range in [op("..", "0", "5"), op("..", "0", "0")] {
+        for step in [
+            n("0"),
+            n("-1"),
+            n("2.0"),
+            n("1/2"),
+            Value::Bool(false),
+            Value::string("2"),
+        ] {
+            let error = rt
+                .method(range.clone(), "step_by", vec![step], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: range step_by expected a positive exact integer"
+            );
+        }
+        for (method, args, message) in [
+            ("step_by", vec![], "expected 1 arguments; got 0"),
+            (
+                "step_by",
+                vec![n("1"), n("2")],
+                "expected 1 arguments; got 2",
+            ),
+            ("to_sequence", vec![n("1")], "expected 0 arguments; got 1"),
+        ] {
+            let error = rt.method(range.clone(), method, args, SITE).err().unwrap();
+            assert_eq!(error.to_string(), format!("unit.rhm:3:7: {message}"));
+        }
+    }
+}
