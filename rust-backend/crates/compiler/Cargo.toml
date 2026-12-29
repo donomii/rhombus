@@ -1,0 +1,18 @@
+[package]
+name = "rhombus-rust-compiler"
+description = "Native Rust compiler driver for the initial Rhombus subset"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rhombusc"
+path = "src/main.rs"
+
+[dependencies]
+rhombus-rust-frontend = { path = "../frontend" }
+
+[lints]
+workspace = true

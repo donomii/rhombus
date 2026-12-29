@@ -1,0 +1,194 @@
+use crate::{Error, Result};
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{Signed, ToPrimitive, Zero};
+use std::{cmp::Ordering, fmt};
+
+#[derive(Clone, Debug)]
+pub enum Number {
+    Exact(BigRational),
+    Inexact(f64),
+}
+
+impl Number {
+    pub fn parse(source: &str) -> Result<Self> {
+        let s = source.replace('_', "");
+        if let Some((numerator, denominator)) = s.split_once('/') {
+            let n = BigInt::parse_bytes(numerator.as_bytes(), 10)
+                .ok_or_else(|| Error::new("invalid rational numerator"))?;
+            let d = BigInt::parse_bytes(denominator.as_bytes(), 10)
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| Error::new("invalid rational denominator"))?;
+            return Ok(Self::Exact(BigRational::new(n, d)));
+        }
+        let negative = s.starts_with('-');
+        let unsigned = s.trim_start_matches(['+', '-']);
+        let (digits, radix) = if let Some(s) = unsigned.strip_prefix("0x") {
+            (s, 16)
+        } else if let Some(s) = unsigned.strip_prefix("0o") {
+            (s, 8)
+        } else if let Some(s) = unsigned.strip_prefix("0b") {
+            (s, 2)
+        } else {
+            (unsigned, 10)
+        };
+        if radix == 10 && s.contains(['.', 'e', 'E']) {
+            return s
+                .parse()
+                .map(Self::Inexact)
+                .map_err(|_| Error::new("invalid inexact number"));
+        }
+        BigInt::parse_bytes(digits.as_bytes(), radix)
+            .map(|n| Self::Exact(BigRational::from_integer(if negative { -n } else { n })))
+            .ok_or_else(|| Error::new("invalid exact number"))
+    }
+    pub fn integer(n: usize) -> Self {
+        Self::Exact(BigRational::from_integer(n.into()))
+    }
+    pub fn index(&self) -> Result<usize> {
+        match self {
+            Self::Exact(n) if n.is_integer() => n.to_integer().to_usize(),
+            _ => None,
+        }
+        .ok_or_else(|| Error::new("expected a nonnegative exact index that fits in memory"))
+    }
+    pub fn as_f64(&self) -> f64 {
+        match self {
+            Self::Inexact(n) => *n,
+            Self::Exact(n) => n.to_f64().unwrap_or_else(|| {
+                if n.is_negative() {
+                    f64::NEG_INFINITY
+                } else {
+                    f64::INFINITY
+                }
+            }),
+        }
+    }
+    pub fn negate(&self) -> Self {
+        match self {
+            Self::Exact(n) => Self::Exact(-n),
+            Self::Inexact(n) => Self::Inexact(-n),
+        }
+    }
+    pub fn binary(&self, op: &str, other: &Self) -> Result<Self> {
+        if matches!(op, "div" | "mod" | "rem") {
+            return self.integer_binary(op, other);
+        }
+        if op == "**" {
+            if let (Self::Exact(base), Self::Exact(exponent)) = (self, other) {
+                if exponent.is_integer() {
+                    // Resource bound is explicit, not integer truncation or wrapping.
+                    let n = exponent.to_integer().to_i32().filter(|n| n.unsigned_abs() <= 1_000_000)
+                        .ok_or_else(|| Error::new("exact exponent exceeds the current native resource limit (1000000)"))?;
+                    if base.is_zero() && n < 0 {
+                        return Err(Error::new("division by zero"));
+                    }
+                    return Ok(Self::Exact(base.pow(n)));
+                }
+                return Err(Error::new(
+                    "exact fractional exponents are not implemented yet",
+                ));
+            }
+            let value = self.as_f64().powf(other.as_f64());
+            if value.is_nan() && self.as_f64() < 0.0 {
+                return Err(Error::new(
+                    "complex exponent results are not implemented yet",
+                ));
+            }
+            return Ok(Self::Inexact(value));
+        }
+        if let (Self::Exact(a), Self::Exact(b)) = (self, other) {
+            return Ok(Self::Exact(match op {
+                "+" => a + b,
+                "-" => a - b,
+                "*" => a * b,
+                "/" if !b.is_zero() => a / b,
+                "/" => return Err(Error::new("division by zero")),
+                _ => return Err(Error::new(format!("unknown numeric operation {op}"))),
+            }));
+        }
+        let (a, b) = (self.as_f64(), other.as_f64());
+        Ok(Self::Inexact(match op {
+            "+" => a + b,
+            "-" => a - b,
+            "*" => a * b,
+            "/" => a / b,
+            _ => return Err(Error::new(format!("unknown numeric operation {op}"))),
+        }))
+    }
+    fn integer_binary(&self, op: &str, other: &Self) -> Result<Self> {
+        fn integer(n: &Number) -> Result<BigInt> {
+            match n {
+                Number::Exact(n) if n.is_integer() => Ok(n.to_integer()),
+                Number::Inexact(n) if n.is_finite() && n.fract() == 0.0 => {
+                    Ok(BigRational::from_float(*n).unwrap().to_integer())
+                }
+                _ => Err(Error::new("expected integer operands")),
+            }
+        }
+        let (a, b) = (integer(self)?, integer(other)?);
+        if b.is_zero() {
+            return Err(Error::new("division by zero"));
+        }
+        let n = match op {
+            "div" => &a / &b,
+            "rem" => &a % &b,
+            "mod" => {
+                let r = &a % &b;
+                if !r.is_zero() && r.is_negative() != b.is_negative() {
+                    r + &b
+                } else {
+                    r
+                }
+            }
+            _ => unreachable!(),
+        };
+        let exact = Self::Exact(BigRational::from_integer(n));
+        if matches!(self, Self::Inexact(_)) || matches!(other, Self::Inexact(_)) {
+            Ok(Self::Inexact(exact.as_f64()))
+        } else {
+            Ok(exact)
+        }
+    }
+    pub fn compare(&self, other: &Self) -> Option<Ordering> {
+        match (self, other) {
+            (Self::Exact(a), Self::Exact(b)) => Some(a.cmp(b)),
+            (Self::Inexact(a), Self::Inexact(b)) => a.partial_cmp(b),
+            (Self::Exact(a), Self::Inexact(b)) => {
+                if b.is_nan() {
+                    None
+                } else if *b == f64::INFINITY {
+                    Some(Ordering::Less)
+                } else if *b == f64::NEG_INFINITY {
+                    Some(Ordering::Greater)
+                } else {
+                    Some(a.cmp(&BigRational::from_float(*b).unwrap()))
+                }
+            }
+            (Self::Inexact(_), Self::Exact(_)) => other.compare(self).map(Ordering::reverse),
+        }
+    }
+    /// Rhombus equality distinguishes exactness and signed zero.
+    pub fn equals(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Exact(a), Self::Exact(b)) => a == b,
+            (Self::Inexact(a), Self::Inexact(b)) => {
+                a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan()
+            }
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Display for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exact(n) if n.is_integer() => write!(f, "{}", n.to_integer()),
+            Self::Exact(n) => write!(f, "{n}"),
+            Self::Inexact(n) if n.is_nan() => write!(f, "#nan"),
+            Self::Inexact(n) if *n == f64::INFINITY => write!(f, "#inf"),
+            Self::Inexact(n) if *n == f64::NEG_INFINITY => write!(f, "#neginf"),
+            Self::Inexact(n) => write!(f, "{n:?}"),
+        }
+    }
+}

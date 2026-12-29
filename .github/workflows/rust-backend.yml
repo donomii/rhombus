@@ -10,12 +10,15 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        toolchain: [stable, '1.85.0']
     defaults:
       run:
         working-directory: rust-backend
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-      - run: cargo +stable fmt --all -- --check
-      - run: cargo +stable test --workspace --locked
-      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy --component rustfmt
+      - run: cargo +${{ matrix.toolchain }} fmt --all -- --check
+      - run: cargo +${{ matrix.toolchain }} test --workspace --locked
+      - run: cargo +${{ matrix.toolchain }} clippy --workspace --all-targets --locked -- -D warnings

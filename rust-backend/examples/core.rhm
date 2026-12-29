@@ -1,0 +1,60 @@
+#lang rhombus
+check 1/3 + 1/6 ~is 1/2
+check (2 ** 200) / (2 ** 199) ~is 2
+check 0xff + 0b10 + 0o10 ~is 265
+check -0xff ~is -255
+check -2 ** 2 ~is 4
+check - 2 ** 2 ~is -4
+check 8 div 2 * 2 ~is 2
+check -1 mod 7 ~is 6
+check -5 rem 2 ~is -1
+check 5 mod -2 ~is -1
+check 5.0 div 2.0 ~is 2.0
+check 1 == 1.0 ~is #false
+check -0.0 == 0.0 ~is #false
+check 9007199254740993 > 9007199254740992.0 ~is #true
+check #false && error("must not run") ~is #false
+check 0 || error("zero is true") ~is 0
+check (if #false | error("must not run") | "ok") ~is "ok"
+check !#false == #false ~is #false
+
+fun factorial(n):
+  if n == 0
+  | 1
+  | n * factorial(n - 1)
+check factorial(30) ~is 265252859812191058636308480000000
+
+fun even(n): if n == 0 | #true | odd(n - 1)
+fun odd(n): if n == 0 | #false | even(n - 1)
+check even(20) ~is #true
+
+fun make_counter():
+  def mutable count = 0
+  fun ():
+    count := count + 1
+    count
+def counter = make_counter()
+check counter() ~is 1
+check counter() ~is 2
+
+fun curried_add(x):
+  fun (y): x + y
+check curried_add(20)(22) ~is 42
+
+def mutable order = ""
+fun mark(s):
+  order := order ++ s
+  1
+check mark("a") + mark("b") ~is 2
+check order ~is "ab"
+
+def xs = [1, 2, 3]
+check xs[1] ~is 2
+check xs.set(1, 20) ~is [1, 20, 3]
+check xs ~is [1, 2, 3]
+check xs.map(fun (x): x * x) ~is [1, 4, 9]
+check xs.add(4).reverse() ~is [4, 3, 2, 1]
+check [1, 2] ++ [3] ~is xs
+check "é😀".length() ~is 2
+check to_string("é😀"[1]) ~is "😀"
+println("native core checks passed")
