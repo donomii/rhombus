@@ -202,7 +202,8 @@ impl Value {
             Self::Function(f) => Some((f.required, f.arity)),
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
-                "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
+                "print" | "println" | "List" | "math.sum" | "math.product" | "math.gcd"
+                | "math.lcm" => Some((0, None)),
                 "to_string"
                 | "error"
                 | "Char.from_int"
@@ -370,6 +371,8 @@ impl<'a> Runtime<'a> {
                 ("inexact", "math.inexact"),
                 ("numerator", "math.numerator"),
                 ("denominator", "math.denominator"),
+                ("gcd", "math.gcd"),
+                ("lcm", "math.lcm"),
             ]),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
@@ -646,6 +649,10 @@ impl<'a> Runtime<'a> {
                 args[0]
                     .as_number()?
                     .unary_math(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.gcd" | "math.lcm" => {
+                Number::rational_divisor(args.iter().map(Value::as_number), name == "math.lcm")
                     .map(Value::Number)
             }
             "math.numerator" | "math.denominator" => {

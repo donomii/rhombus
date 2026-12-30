@@ -61,6 +61,7 @@ fn native_output_matches_the_public_reference() {
         "string-segmentation",
         "rational-components",
         "string-escapes",
+        "rational-divisors",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

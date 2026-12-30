@@ -2442,3 +2442,19 @@ fn string_escape_source_spans_count_spelling_and_keep_layout_on_physical_lines()
         source[..missing.span.start].chars().count() + 1
     );
 }
+
+#[test]
+fn rational_divisors_resolve_variadic_native_functions_and_preserve_shadowing() {
+    check("def divisor = math.gcd\ndef multiple = math.lcm\ndivisor()\nmultiple(& [1/2, 1/3], 2)\n[].map(divisor)\nfun shadow(math): math(1/3)").unwrap();
+    assert!(check("math.gcd(missing)").is_err());
+    assert!(check("math.lcm(1, ~option: #true)").is_err());
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as math\nmath.gcd()\nmath.lcm(1/3)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.gcd", "math.lcm"]);
+}

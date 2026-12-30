@@ -3921,3 +3921,134 @@ fn rational_components_validate_non_finite_values_native_arities_and_callback_co
         }
     }
 }
+
+#[test]
+fn rational_divisors_reduce_arbitrary_precision_fractions_without_narrowing() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (name, sources, expected) in [
+        ("math.gcd", vec![], "0"),
+        ("math.lcm", vec![], "1"),
+        ("math.gcd", vec!["-18"], "18"),
+        ("math.lcm", vec!["-18"], "18"),
+        ("math.gcd", vec!["0", "0"], "0"),
+        ("math.lcm", vec!["0", "0"], "0"),
+        ("math.gcd", vec!["-18", "24", "30"], "6"),
+        ("math.lcm", vec!["-18", "24", "30"], "360"),
+        ("math.gcd", vec!["1/2", "1/3", "1/4"], "1/12"),
+        ("math.lcm", vec!["1/2", "1/3", "1/4"], "1"),
+        ("math.gcd", vec!["-2/3", "4/9"], "2/9"),
+        ("math.lcm", vec!["-2/3", "4/9"], "4/3"),
+    ] {
+        let args = sources.iter().map(|s| n(s)).collect();
+        let result = rt.call(Value::Builtin(name), args, SITE).unwrap();
+        assert!(result.equals(&n(expected)), "{name}({sources:?}): {result}");
+    }
+    let huge = format!("1{}", "0".repeat(400));
+    for (name, args, expected) in [
+        (
+            "math.gcd",
+            vec![
+                n(&format!("3{}", "0".repeat(400))),
+                n(&format!("6{}", "0".repeat(400))),
+            ],
+            n(&format!("3{}", "0".repeat(400))),
+        ),
+        (
+            "math.lcm",
+            vec![n(&format!("3/{huge}")), n(&format!("6/{huge}"))],
+            n(&format!("6/{huge}")),
+        ),
+        ("math.lcm", vec![n(&format!("1/{huge}")), n("0")], n("0")),
+    ] {
+        assert!(rt
+            .call(Value::Builtin(name), args, SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+}
+
+#[test]
+fn rational_divisors_preserve_float_contagion_zero_rules_and_exact_binary_reduction() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (name, sources, expected) in [
+        ("math.gcd", vec!["6.0", "9"], "3.0"),
+        ("math.lcm", vec!["6.0", "9"], "18.0"),
+        ("math.gcd", vec!["0.1", "0.2"], "0.1"),
+        ("math.lcm", vec!["0.1", "0.2"], "0.2"),
+        ("math.gcd", vec!["1/2", "0.25"], "0.25"),
+        ("math.lcm", vec!["1/2", "0.25"], "0.5"),
+        ("math.gcd", vec!["-0.0"], "0.0"),
+        ("math.lcm", vec!["-0.0"], "0.0"),
+        ("math.gcd", vec!["0", "-0.0"], "0.0"),
+        ("math.lcm", vec!["0", "2.5"], "0"),
+        ("math.lcm", vec!["2.5", "0"], "0"),
+        ("math.lcm", vec!["0", "-0.0", "2.5"], "0.0"),
+        ("math.lcm", vec!["0.0", "2.5", "0"], "0.0"),
+        // Native reduction keeps exact denominators even when the public
+        // implementation overflows a floating intermediate and rejects them.
+        ("math.gcd", vec!["5e-324", "1.0"], "5e-324"),
+        ("math.lcm", vec!["5e-324", "1.0"], "1.0"),
+        ("math.gcd", vec!["-5e-324", "0.0"], "5e-324"),
+        ("math.lcm", vec!["-5e-324", "0.0"], "0.0"),
+    ] {
+        let result = rt
+            .call(
+                Value::Builtin(name),
+                sources.iter().map(|s| n(s)).collect(),
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&n(expected)), "{name}({sources:?}): {result}");
+    }
+    // The exact result's numerator and denominator must not be converted
+    // separately to floats (both are larger than the float exponent range).
+    let denominator = format!("1{}", "0".repeat(400));
+    let large = n(&format!("{denominator}1/{denominator}"));
+    let result = rt
+        .call(Value::Builtin("math.gcd"), vec![large, n("0.0")], SITE)
+        .unwrap();
+    assert!(result.equals(&n("10.0")));
+    let a = n("1.7976931348623157e308");
+    let result = rt
+        .call(Value::Builtin("math.lcm"), vec![a, n("3")], SITE)
+        .unwrap();
+    assert!(result.equals(&n("#inf")));
+}
+
+#[test]
+fn rational_divisors_validate_all_inputs_even_after_zero_and_accept_variadic_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let math = rt.get(env, "math", SITE).unwrap();
+    for (member, name) in [("gcd", "math.gcd"), ("lcm", "math.lcm")] {
+        let function = rt.member(math.clone(), member, SITE).unwrap();
+        for method in ["map", "sort"] {
+            rt.method(Value::list(vec![]), method, vec![function.clone()], SITE)
+                .unwrap();
+        }
+        for value in [n("#inf"), n("#neginf"), n("#nan")] {
+            let error = rt
+                .call(Value::Builtin(name), vec![n("0"), value], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                format!("unit.rhm:3:7: {name} expected a finite rational number")
+            );
+        }
+        for value in [
+            Value::Bool(false),
+            Value::string("1/3"),
+            Value::list(vec![]),
+        ] {
+            let error = rt
+                .call(Value::Builtin(name), vec![n("0"), value], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+        }
+    }
+}

@@ -51,7 +51,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, rational `math.numerator`/`math.denominator`, and `Char.from_int` are available as qualified calls and function values.
+  functions, rational `math.gcd`/`math.lcm` and `math.numerator`/`math.denominator`, and `Char.from_int` are available as qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
   `value :: Annotation` checks return the original value or a source-located error.
@@ -1887,3 +1887,47 @@ The specification sources are the public files in this repository, especially
 and the [public Rhombus reference](https://docs.racket-lang.org/rhombus-reference/).
 The new Rust code is original code under the repository's MIT OR Apache-2.0
 license. Private or unpublished third-party works are not technical inputs.
+
+
+## Rational common divisors and multiples
+
+```rhombus
+check math.gcd() ~is 0
+check math.lcm() ~is 1
+check math.gcd(-18, 24, 30) ~is 6
+check math.lcm(1/2, 1/3, 1/4) ~is 1
+check math.gcd(6.0, 9) ~is 3.0
+check [6, -9, 0].map(math.gcd) ~is [6, 9, 0]
+```
+
+`math.gcd` and `math.lcm` accept any number of finite rational numbers. They
+are first-class native functions, usable through imports, defaults, callbacks,
+composition and positional splices. Exact fractions use arbitrary precision;
+the rational gcd combines the gcd of numerators with the lcm of denominators,
+and the rational lcm combines the lcm of numerators with the gcd of denominators.
+Results are nonnegative. All arguments are validated, including those after a
+zero that determines the result. Infinity, NaN and nonnumeric inputs fail at
+the call site.
+
+Float inputs contribute their exact binary fractions, and the final result is
+rounded once to a float if any input is inexact. For `math.lcm`, an exact zero
+instead produces exact zero unless an inexact zero is also present. Zero float
+results are positive zero. This matches the public implementation's observed
+zero behavior, including `math.lcm(0, -0.0)` returning `0.0`.
+
+Float compatibility is incomplete: native reduction retains exact intermediate
+fractions, while the public implementation can round or overflow intermediate
+floating numerators and denominators. For example, native
+`math.gcd(5e-324, 1.0)` returns `5e-324` and `math.lcm(5e-324, 1.0)` returns
+`1.0`; the public reference currently rejects both after an intermediate
+infinity. Other mixed/inexact cases can differ through intermediate rounding.
+Final conversion can overflow to infinity or underflow to zero. No new numeric
+dependencies are required.
+
+`examples/rational-divisors.rhm` covers compatible exact and inexact cases,
+large fractions, signed zero, saved module exports, namespace shadowing,
+callbacks, splices, effect ordering and 10,000 tail calls. Runtime tests also
+cover the documented native-only extreme-float behavior. The public reference
+is used only as an optional development oracle, never by the native build or
+runtime. Public API reference:
+[Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
