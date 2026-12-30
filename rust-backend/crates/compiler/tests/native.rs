@@ -2589,3 +2589,72 @@ fn native_type_predicates_preserve_operand_errors_effects_and_non_tail_call_limi
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_checked_expressions_preserve_values_effects_imports_precedence_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/checked-expressions.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native checked expression checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_checked_expressions_fail_before_following_effects_and_keep_operand_errors() {
+    for (source, expected, output) in [
+        (
+            "fun once():\n  print(\"inside\")\n  1.0\nonce() :: Int\nprint(\"after\")",
+            "case.rhm:4:1: annotation check failed: expected Int; given 1.0",
+            "inside",
+        ),
+        (
+            "fun fail():\n  error(\"operand failed\")\nfail() :: Any",
+            "case.rhm:2:3: operand failed",
+            "",
+        ),
+        (
+            "fun f(x): x\nf(\"wrong\" :: Int, print(\"later argument\"))",
+            "case.rhm:2:3: annotation check failed: expected Int; given \"wrong\"",
+            "",
+        ),
+        (
+            "#void :: Never",
+            "case.rhm:1:1: annotation check failed: expected Never; given #void",
+            "",
+        ),
+        (
+            "fun loop(): loop() :: Any\nloop()",
+            "native non-tail call depth limit",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

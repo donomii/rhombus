@@ -1,0 +1,5 @@
+#lang rhombus
+export checked huge make
+fun checked(v): v :: Int
+def huge = (10 ** 400) :: Nat
+fun make(): (fun (x): x) :: Function

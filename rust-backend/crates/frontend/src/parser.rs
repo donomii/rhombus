@@ -535,8 +535,6 @@ impl Parser {
         let left = self.primary()?;
         self.expr_tail(left, min)
     }
-    // Negated membership is a combination of the ! operator and the in name,
-    // not a new lexer token. Preserve in's existing role in for headers.
     fn primitive_annotation(&mut self) -> Result<(String, Span), Diagnostic> {
         if self.depth >= 128 {
             return Err(self.error("annotation nesting exceeds the current frontend limit (128)"));
@@ -566,6 +564,8 @@ impl Parser {
             )),
         }
     }
+    // Negated membership and type tests combine ! with the following name,
+    // preserving in's existing role in for headers.
     fn infix(&self) -> Option<(String, usize)> {
         if self.op("!") {
             if let Some(Token {
@@ -646,7 +646,20 @@ impl Parser {
                 self.bump();
             }
             let type_test = matches!(op.as_str(), "is_a" | "!is_a");
-            if type_test {
+            if op == "::" {
+                let (annotation, annotation_span) = self.primitive_annotation()?;
+                if self.op("&&") || self.op("||") || self.at(&Kind::Dot) {
+                    return Err(self.error("annotation combinations and qualified annotations are not implemented; parenthesize the checked expression before applying an expression operator"));
+                }
+                left = Expr {
+                    span: start.through(annotation_span),
+                    kind: ExprKind::Checked {
+                        value: Box::new(left),
+                        annotation,
+                        annotation_span,
+                    },
+                };
+            } else if type_test {
                 let (annotation, annotation_span) = self.primitive_annotation()?;
                 left = Expr {
                     span: start.through(annotation_span),
@@ -1294,7 +1307,8 @@ fn reserved(name: &str) -> bool {
 
 fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
     Some(match op {
-        "compose" => (0, false, false),
+        "::" => (0, false, false),
+        "compose" => (1, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" => {

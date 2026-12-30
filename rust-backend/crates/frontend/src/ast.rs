@@ -170,6 +170,11 @@ pub enum ExprKind {
     RangeFrom {
         start: Box<Expr>,
     },
+    Checked {
+        value: Box<Expr>,
+        annotation: String,
+        annotation_span: Span,
+    },
     TypeTest {
         value: Box<Expr>,
         annotation: String,

@@ -637,6 +637,14 @@ impl Generator {
                 let values = self.elements(xs, out);
                 format!("Value::list({values})")
             }
+            ExprKind::Checked {
+                value, annotation, ..
+            } => {
+                // A checked operand is never in tail position: its result must
+                // return before the annotation can be checked.
+                let value = self.expr(value, out);
+                format!("check_annotation({value}, {annotation:?}, {site})?")
+            }
             ExprKind::TypeTest {
                 value,
                 annotation,

@@ -53,7 +53,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
-  truthiness and the supported collection/function/value types.
+  truthiness and the supported collection/function/value types. Expression-level
+  `value :: Annotation` checks return the original value or a source-located error.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
   literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
@@ -1122,9 +1123,53 @@ transfer in tail position through its other branches.
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
 qualified, parameterized and combined annotations are rejected. Checked
-expressions/bindings (`::`), unchecked static annotations (`:~`), converters,
+bindings, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
+
+## Checked primitive expressions
+
+```rhombus
+check (1 + 2 :: Int) ~is 3
+check (1 == 2 :: Boolean) ~is #false
+check (1 :: Int + 2) ~is 3
+check (1 :: Int :: Real) ~is 1
+check [1, 2].map(fun (v): v :: Int) ~is [1, 2]
+```
+
+`value :: Annotation` evaluates its operand once, checks the same primitive
+predicate names listed above, and returns the original value on success. It
+performs no conversion or reconstruction: exactness, signed zero, NaN bits,
+shared strings/lists and callable values are preserved. A failed check stops
+execution with a source-located error naming the expected annotation and the
+value received. Errors raised by the operand retain their own source location.
+As in the public language, the operand is **not** in tail position, even for
+`Any`; other tail calls in a surrounding function remain tail calls.
+
+The expression check binds more weakly than arithmetic, comparisons,
+short-circuit operators and composition. After the primitive annotation has
+been consumed, another expression operator or another `::` may follow. To use
+`&&` or `||` on the result, group the entire check, for example `(1 :: Int) && 2`:
+those operators immediately following an annotation belong to the annotation
+grammar, whose combinations are not implemented. Bare annotation names and
+parenthesized primitive names are supported; lexical expression bindings that
+shadow those names are diagnosed. Qualified/parameterized annotations and calls
+immediately following the annotation are rejected by this bounded parser; group
+a checked function before calling it, as in `(f :: Function)(arg)`.
+
+This implements runtime expression checks only. Checked binding/parameter/result
+annotations, converters, static-information propagation, unchecked `:~`,
+annotation combinations, user-defined annotations and repetition checks remain
+gaps. Code requiring those facilities is outside this subset. The public
+[annotation reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
+and public implementation define the reference semantics; no Racket compiler or
+runtime is involved in the native execution path.
+
+`examples/checked-expressions.rhm` covers the supported primitive value classes,
+operator precedence, chained checks, imports, callbacks, loop guards, effects,
+call splices and 10,000 surrounding tail transfers. It is registered for the
+optional public-reference comparison; failure tests also cover the non-tail
+recursion limit and stopping before subsequent effects.
 
 ## Symbols and keyword values
 
@@ -1624,7 +1669,7 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
-arithmetic and comparison operators; primitive `is_a`/`!is_a` predicates; short-circuit and `compose` operators; `def` and
+arithmetic and comparison operators; primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
@@ -1638,7 +1683,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
-custom operators, annotations, general binding patterns, repetitions, the full module system,
+custom operators, the full annotation protocol, general binding patterns, repetitions, the full module system,
 classes/interfaces, keyword arguments, repetition rest patterns, keyword and repetition call
 splicing, repetition list splicing, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful

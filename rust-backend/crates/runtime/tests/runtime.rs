@@ -3573,3 +3573,89 @@ fn function_and_range_annotations_do_not_confuse_native_values_with_sequences_or
         .unwrap();
     assert!(!annotation_matches(&sequence, "String").unwrap());
 }
+
+#[test]
+fn checked_annotations_return_original_storage_and_preserve_float_bits() {
+    use std::rc::Rc;
+    for original in [
+        Value::string("λ😀"),
+        Value::list(vec![n("1")]),
+        Value::symbol("same"),
+        Value::keyword("same"),
+    ] {
+        let annotation = match original {
+            Value::String(_) => "String",
+            Value::List(_) => "List",
+            Value::Symbol(_) => "Symbol",
+            _ => "Keyword",
+        };
+        let checked = check_annotation(original.clone(), annotation, SITE).unwrap();
+        match (&original, &checked) {
+            (Value::String(a), Value::String(b))
+            | (Value::Symbol(a), Value::Symbol(b))
+            | (Value::Keyword(a), Value::Keyword(b)) => assert!(Rc::ptr_eq(a, b)),
+            (Value::List(a), Value::List(b)) => assert!(Rc::ptr_eq(a, b)),
+            _ => panic!(),
+        }
+    }
+    use rhombus_rust_runtime::number::Number;
+    for bits in [
+        0x8000000000000000,
+        0x7ff8000000001234,
+        0xfff0000000000000,
+        1,
+    ] {
+        let checked = check_annotation(
+            Value::Number(Number::Inexact(f64::from_bits(bits))),
+            "Flonum",
+            SITE,
+        )
+        .unwrap();
+        let Value::Number(Number::Inexact(value)) = checked else {
+            panic!()
+        };
+        assert_eq!(value.to_bits(), bits);
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let function = rt.get(env, "print", SITE).unwrap();
+    let checked = check_annotation(function, "Function", SITE).unwrap();
+    rt.call(checked, vec![Value::string("callable")], SITE)
+        .unwrap();
+    assert_eq!(output, b"callable");
+}
+
+#[test]
+fn checked_annotations_use_predicate_semantics_and_source_located_failures() {
+    assert!(check_annotation(n("1"), "Int", SITE)
+        .unwrap()
+        .equals(&n("1")));
+    assert!(check_annotation(Value::Void, "True", SITE).is_ok());
+    assert!(check_annotation(Value::Bool(false), "False", SITE).is_ok());
+    for (value, annotation, expected) in [
+        (
+            n("1.0"),
+            "Int",
+            "annotation check failed: expected Int; given 1.0",
+        ),
+        (
+            Value::string("wrong"),
+            "Number",
+            "annotation check failed: expected Number; given \"wrong\"",
+        ),
+        (
+            Value::Void,
+            "Never",
+            "annotation check failed: expected Never; given #void",
+        ),
+        (
+            n("1"),
+            "Unknown",
+            "unsupported primitive annotation Unknown",
+        ),
+    ] {
+        let error = check_annotation(value, annotation, SITE).err().unwrap();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: {expected}"));
+    }
+}

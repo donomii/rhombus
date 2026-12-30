@@ -402,7 +402,12 @@ impl Resolver<'_> {
             }
             ExprKind::Unary { value, .. } => self.expr(value)?,
             ExprKind::RangeFrom { start } => self.expr(start)?,
-            ExprKind::TypeTest {
+            ExprKind::Checked {
+                value,
+                annotation,
+                annotation_span,
+            }
+            | ExprKind::TypeTest {
                 value,
                 annotation,
                 annotation_span,
