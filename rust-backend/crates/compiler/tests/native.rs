@@ -2793,3 +2793,55 @@ fn native_rational_components_report_domains_arities_and_argument_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_escapes_support_import_paths_character_patterns_controls_and_surrogates() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/string-escapes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string escape checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_escapes_preserve_error_locations_after_decoding_and_in_patterns() {
+    for (source, expected) in [
+        (
+            "def text = \"\\n\\x41\\u3bb\"\nerror(\"after\")",
+            "case.rhm:2:1: after",
+        ),
+        (
+            "fun f(Char\"\\x41\"): 1\nf(Char\"\\x42\")",
+            "case.rhm:1:7: literal binding pattern did not match",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

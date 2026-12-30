@@ -1,0 +1,35 @@
+#lang rhombus
+import "string-escapes/\x73upport.rhm" as saved
+fun codes(text): text.to_list().map(fun (c): c.to_int())
+check codes("\a\b\e\f\v\'") ~is [7, 8, 27, 12, 11, 39]
+check codes("\0\01\012\123\377") ~is [0, 1, 10, 83, 255]
+check codes("\08\1234\0000") ~is [0, 56, 83, 52, 0, 48]
+check codes("\x1Z\x41f\x001\xff") ~is [1, 90, 65, 102, 0, 49, 255]
+check codes("\u3bbZ\u41f\u0010a") ~is [955, 90, 1055, 16, 97]
+check codes("\U1f600Z\U000000411") ~is [128512, 90, 65, 49]
+check codes("\xCE\xBB") ~is [206, 187]
+check "\377".utf8_length() ~is 2
+check Char"\a".to_int() ~is 7
+check Char"\'".to_int() ~is 39
+check Char"\12".to_int() ~is 10
+check Char"\xff".to_int() ~is 255
+check Char"\u3bb" ~is Char"λ"
+check Char"\uD800\uDC00".to_int() ~is 65536
+check Char"\uDBFF\uDFFF".to_int() ~is 1114111
+check Char"\U0010FFFF".to_int() ~is 1114111
+check "\uD83D\uDE000" ~is "😀0"
+check "\uD83D\uDE00".length() ~is 1
+check "\uD83D\uDE00".utf8_length() ~is 4
+check saved.smile ~is Char"😀"
+check saved.text ~is "\a\b\e\f\v\'"
+check "\v a \v".trim() ~is "a"
+check "\v a \v".split() ~is ["\v", "a", "\v"]
+def [Char"\x41", value] = [Char"A", "\u3bb"]
+check value ~is "λ"
+fun choose(Char"\uD83D\uDE00", fallback = "\141"): fallback
+check choose(Char"😀") ~is "a"
+check (match Char"\12" | Char"\n": "\x79es" | _: "no") ~is "yes"
+check String.from_list("\a\uD83D\uDE00\xff".to_list()) ~is "\a😀ÿ"
+fun count(n): if n == 0 | "\U1f600" | count(n - 1)
+check count(10000) ~is "😀"
+println("native string escape checks passed")
