@@ -1,0 +1,5 @@
+#lang rhombus
+import "user.rhm" as String
+export observed
+
+def observed = [String.make(2, Char"x"), String.from_list([])]

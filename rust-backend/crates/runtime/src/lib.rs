@@ -193,10 +193,11 @@ impl Value {
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
-                "to_string" | "error" | "Char.from_int" | "Range.from" | "math.abs"
-                | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
+                "to_string" | "error" | "Char.from_int" | "Range.from" | "String.from_list"
+                | "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
                     Some((1, Some(1)))
                 }
+                "String.make" => Some((2, Some(2))),
                 "math.min" | "math.max" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -298,6 +299,7 @@ pub struct Runtime<'a> {
     native_char: Value,
     native_function: Value,
     native_range: Value,
+    native_string: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -321,6 +323,10 @@ impl<'a> Runtime<'a> {
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
             native_range: Value::native_namespace(&[("from", "Range.from")]),
+            native_string: Value::native_namespace(&[
+                ("make", "String.make"),
+                ("from_list", "String.from_list"),
+            ]),
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
                 ("for_each", "Function.for_each"),
@@ -415,6 +421,7 @@ impl<'a> Runtime<'a> {
             "Char" => Ok(self.native_char.clone()),
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
+            "String" => Ok(self.native_string.clone()),
             "print" => Ok(Value::Builtin("print")),
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
@@ -584,6 +591,7 @@ impl<'a> Runtime<'a> {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
+            "String.make" | "String.from_list" => string::construct(name, &args),
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()

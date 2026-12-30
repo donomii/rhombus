@@ -2831,3 +2831,144 @@ fn list_membership_validates_empty_receiver_callback_and_method_arity() {
     assert!(rt.method(n("1"), "index", vec![n("1")], SITE).is_err());
     assert!(rt.method(n("1"), "remove", vec![n("1")], SITE).is_err());
 }
+
+#[test]
+fn string_constructors_preserve_scalars_and_are_saved_native_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get(env, "String", SITE).unwrap();
+    let make = rt.member(prefix.clone(), "make", SITE).unwrap();
+    let from_list = rt.member(prefix, "from_list", SITE).unwrap();
+    let chars = Value::list(vec![
+        Value::Char('a'),
+        Value::Char('😀'),
+        Value::Char('\0'),
+        Value::Char('\u{10FFFF}'),
+    ]);
+    assert!(rt
+        .call(from_list.clone(), vec![chars.clone()], SITE)
+        .unwrap()
+        .equals(&Value::string("a😀\0\u{10FFFF}")));
+    assert!(chars.equals(&Value::list(vec![
+        Value::Char('a'),
+        Value::Char('😀'),
+        Value::Char('\0'),
+        Value::Char('\u{10FFFF}')
+    ])));
+    for (count, c, expected) in [("0", '😀', ""), ("2/1", '😀', "😀😀"), ("2", '\0', "\0\0")]
+    {
+        assert!(rt
+            .call(make.clone(), vec![n(count), Value::Char(c)], SITE)
+            .unwrap()
+            .equals(&Value::string(expected)));
+    }
+    assert!(rt
+        .method(
+            Value::list(vec![chars]),
+            "map",
+            vec![from_list.clone()],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::list(vec![Value::string("a😀\0\u{10FFFF}")])));
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![make.clone()], SITE)
+        .is_err());
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![make], SITE)
+        .is_ok());
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![from_list], SITE)
+        .is_err());
+    rt.declare(env, "String", false);
+    rt.initialize(env, "String", n("42"));
+    assert!(rt.get(env, "String", SITE).unwrap().equals(&n("42")));
+}
+
+#[test]
+fn string_constructors_reject_invalid_types_arity_counts_and_oversized_byte_lengths() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let make = Value::Builtin("String.make");
+    let from_list = Value::Builtin("String.from_list");
+    for args in [vec![], vec![n("1")], vec![n("1"), Value::Char('a'), n("2")]] {
+        assert!(rt.call(make.clone(), args, SITE).is_err());
+    }
+    for args in [vec![], vec![Value::list(vec![]), n("2")]] {
+        assert!(rt.call(from_list.clone(), args, SITE).is_err());
+    }
+    for count in [
+        "-1",
+        "1/2",
+        "2.0",
+        "#inf",
+        "#nan",
+        "1000000000000000000000000000000000000",
+    ] {
+        let error = rt
+            .call(make.clone(), vec![n(count), Value::Char('a')], SITE)
+            .err()
+            .unwrap();
+        assert!(
+            error.to_string().starts_with("unit.rhm:3:7:"),
+            "{count}: {error}"
+        );
+    }
+    for bad in [Value::string("a"), n("65"), Value::Bool(false)] {
+        assert_eq!(
+            rt.call(make.clone(), vec![n("0"), bad.clone()], SITE)
+                .err()
+                .unwrap()
+                .to_string(),
+            "unit.rhm:3:7: String.make expected a character"
+        );
+        assert_eq!(
+            rt.call(
+                from_list.clone(),
+                vec![Value::list(vec![Value::Char('a'), bad])],
+                SITE
+            )
+            .err()
+            .unwrap()
+            .to_string(),
+            "unit.rhm:3:7: String.from_list expected a list of characters"
+        );
+    }
+    assert!(rt
+        .call(from_list, vec![Value::string("abc")], SITE)
+        .is_err());
+    for (count, c) in [
+        ("16777217", 'a'),
+        ("4194305", '😀'),
+        ("18446744073709551615", '😀'),
+    ] {
+        let error = rt
+            .call(make.clone(), vec![n(count), Value::Char(c)], SITE)
+            .err()
+            .unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        if count != "18446744073709551615" || usize::BITS == 64 {
+            assert!(error.message.contains("16777216 UTF-8 bytes"));
+        }
+    }
+}
+
+#[test]
+fn string_make_accepts_the_exact_utf8_byte_budget_without_splitting_scalars() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let result = rt
+        .call(
+            Value::Builtin("String.make"),
+            vec![n("4194304"), Value::Char('😀')],
+            SITE,
+        )
+        .unwrap();
+    let Value::String(text) = result else {
+        panic!()
+    };
+    assert_eq!(text.len(), 16 * 1024 * 1024);
+    assert_eq!(text.chars().count(), 4_194_304);
+    assert!(text.chars().all(|c| c == '😀'));
+}

@@ -2,6 +2,69 @@
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
 
+// A constructor-specific byte budget prevents a single exact count from
+// requesting arbitrarily large storage. Other string operations retain their
+// existing allocation behavior.
+const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
+
+fn construction_length(length: Option<usize>) -> Result<usize> {
+    length
+        .filter(|&length| length <= MAX_CONSTRUCTION_BYTES)
+        .ok_or_else(|| {
+            Error::new("string construction exceeds the current limit (16777216 UTF-8 bytes)")
+        })
+}
+
+fn construction_storage(bytes: usize) -> Result<String> {
+    let mut text = String::new();
+    text.try_reserve_exact(bytes)
+        .map_err(|_| Error::new("could not allocate string construction storage"))?;
+    Ok(text)
+}
+
+pub(crate) fn construct(name: &str, args: &[Value]) -> Result<Value> {
+    let text = match name {
+        "String.make" => {
+            arity(args, 2)?;
+            let count = args[0].index()?;
+            let Value::Char(c) = args[1] else {
+                return Err(Error::new("String.make expected a character"));
+            };
+            let bytes = construction_length(count.checked_mul(c.len_utf8()))?;
+            let mut text = construction_storage(bytes)?;
+            for _ in 0..count {
+                text.push(c);
+            }
+            text
+        }
+        "String.from_list" => {
+            arity(args, 1)?;
+            let error = || Error::new("String.from_list expected a list of characters");
+            let Value::List(chars) = &args[0] else {
+                return Err(error());
+            };
+            // Validate each element and the total byte count before allocating
+            // output or copying any character. The source list is immutable.
+            let mut bytes = 0usize;
+            for value in chars.iter() {
+                let Value::Char(c) = value else {
+                    return Err(error());
+                };
+                bytes = construction_length(bytes.checked_add(c.len_utf8()))?;
+            }
+            let mut text = construction_storage(bytes)?;
+            for value in chars.iter() {
+                if let Value::Char(c) = value {
+                    text.push(*c);
+                }
+            }
+            text
+        }
+        _ => unreachable!(),
+    };
+    Ok(Value::String(text.into()))
+}
+
 /// String-only names diagnose incorrect receivers. Shared names preserve the
 /// list implementation when the receiver is not a string.
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {

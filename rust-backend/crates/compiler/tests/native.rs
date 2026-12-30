@@ -2139,3 +2139,48 @@ fn native_list_membership_errors_check_empty_callbacks_effect_order_and_inner_si
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_constructors_support_unicode_exports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-constructors.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string constructor checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_constructor_errors_preserve_contracts_budget_effects_and_inner_sites() {
+    for (source, expected, output) in [
+        ("String.make(0, print(\"argument\"))", "case.rhm:1:1: String.make expected a character", "argument"),
+        ("String.from_list([Char\"a\", print(\"element\")])", "case.rhm:1:1: String.from_list expected a list of characters", "element"),
+        ("print(\"before\")\nString.make(4194305, Char\"😀\")", "case.rhm:2:1: string construction exceeds the current limit (16777216 UTF-8 bytes)", "before"),
+        ("fun fail():\n  print(\"before\")\n  error(\"character failed\")\nString.make(2, fail())", "case.rhm:3:3: character failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

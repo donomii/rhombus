@@ -1,0 +1,6 @@
+#lang rhombus
+export repeat from_chars letters
+
+def repeat = String.make
+def from_chars = String.from_list
+def letters = [Char"a", Char"😀", Char"文", Char"\0"]

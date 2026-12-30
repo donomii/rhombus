@@ -886,7 +886,7 @@ arbitrary-precision inputs.
 
 These qualified names can be saved, exported, passed as callbacks/defaults,
 and used in native tail calls. Only the function members are expression values;
-bare `math`/`Char`/`Function` namespaces and namespace-value aliases are unsupported. Lexical
+bare `math`/`Char`/`Function`/`Range`/`String` namespaces and namespace-value aliases are unsupported. Lexical
 bindings and imports shadow the built-in prefixes. Imported aliases named `math`
 or `Char` (and `Function` for iteration functions) use their own exports, with the ordinary static checks and runtime
 export guards; they never silently fall back to native members. General fields
@@ -973,9 +973,47 @@ are not listables, so list/call splices still reject a raw string or a string
 sequence; use `& text.to_list()` when conversion is intended. Both methods take
 zero arguments. String-to-list allocation has the existing list memory
 limitations; the separate range expansion budget does not apply to it.
-`String.from_list`, namespace method forms and general sequence protocols remain
-unsupported. See `examples/string-sequences.rhm` for native and optional
+`String.from_list` reconstructs strings as described below. Namespace method
+forms and general sequence protocols remain unsupported. See `examples/string-sequences.rhm` for native and optional
 public-reference checks, including 10,000 tail transfers.
+
+### Constructing immutable strings
+
+```rhombus
+check String.make(3, Char"😀") ~is "😀😀😀"
+check String.from_list([Char"a", Char"文"]) ~is "a文"
+check String.from_list("é👩‍💻".to_list()) ~is "é👩‍💻"
+check Function.map(String.make, [1, 2], [Char"a", Char"😀"]) ~is ["a", "😀😀"]
+```
+
+`String.make(length, character)` repeats one character a nonnegative exact
+integer number of times. Both arguments are required; a zero length still
+requires a character argument. Inexact integers, fractions, negatives, and
+counts that cannot fit a machine index are rejected before allocation.
+`String.from_list(characters)` accepts one immutable list containing only
+characters. Empty input produces an empty string; strings, ranges, and sequence
+values are not implicitly converted to character lists.
+
+Both functions preserve Unicode scalar values, including NUL, combining marks,
+zero-width joiners, and supplementary characters, without normalization. They
+produce immutable strings and preserve the original list and its aliases. Saved
+function values, module exports, imported prefix shadowing, positional splices,
+defaults, composed functions, callbacks, and native tail transfers are supported.
+`from_list` has unary callback arity and `make` has binary callback arity.
+
+The current native constructors have a **16 MiB UTF-8 byte limit**. Byte lengths
+are checked for overflow before allocation or repetition; all accepted list
+elements are validated before output allocation. Storage uses fallible
+reservation and allocation failures report a language error. The limit counts
+encoded bytes, so four-byte characters reach it at 4,194,304 characters. It is a
+constructor-specific resource limit, not a public Rhombus language restriction;
+other existing string operations retain their allocation behavior.
+
+Only `String.make` and `String.from_list` are available under this native prefix.
+Bare namespace values, other `String.method(...)` forms, mutable strings, and
+the full String API remain unsupported. `examples/string-constructors.rhm`
+covers round trips, scalar boundaries, exports, callbacks, splices, evaluation
+order, and 10,000 native tail transfers, with an optional public-reference check.
 
 ## Immutable list operations
 
