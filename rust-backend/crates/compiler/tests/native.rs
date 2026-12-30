@@ -2452,3 +2452,79 @@ fn native_string_composition_errors_preserve_validation_locations_and_argument_e
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_symbols_and_keywords_support_patterns_exports_unicode_callbacks_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/symbols-keywords.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native symbol and keyword checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_symbol_keyword_errors_preserve_literal_pattern_sites_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "Symbol.from_string(print(\"argument\"))",
+            "case.rhm:1:1: expected a string",
+            "argument",
+        ),
+        (
+            "Keyword.from_symbol(#'~a)",
+            "case.rhm:1:1: expected a symbol",
+            "",
+        ),
+        (
+            "Keyword.from_string(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "[].sort(Keyword.from_symbol)",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "#'a < #'~a",
+            "case.rhm:1:1: comparison expected two symbols or two keywords of the same kind",
+            "",
+        ),
+        (
+            "print(\"before\")\ndef [#'ok, value] = [#'~ok, 1]",
+            "case.rhm:2:6: literal binding pattern did not match",
+            "before",
+        ),
+        (
+            "fun f(#'ok = #'~ok): 1\nprint(\"before\")\nf()",
+            "case.rhm:1:7: literal binding pattern did not match",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

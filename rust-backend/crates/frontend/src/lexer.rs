@@ -4,6 +4,7 @@ use crate::diagnostic::{Diagnostic, Span};
 pub enum Kind {
     Ident(String),
     Keyword(String),
+    Quote,
     Number(String),
     String(String),
     Bool(bool),
@@ -281,6 +282,11 @@ impl Lexer<'_> {
                     self.number()?;
                     let value = self.source[span.start..self.pos].to_owned();
                     self.emit(Kind::Number(value), span);
+                }
+                '#' if self.starts("#'") => {
+                    self.advance();
+                    self.advance();
+                    self.emit(Kind::Quote, span);
                 }
                 '#' => {
                     let kind = if self.starts("#true") {

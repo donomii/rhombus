@@ -1,0 +1,5 @@
+#lang rhombus
+import "support.rhm" as Symbol
+import "support.rhm" as Keyword
+def observed = [Symbol.from_string("a"), Keyword.from_string("a"), Keyword.from_symbol(#'a)]
+export observed

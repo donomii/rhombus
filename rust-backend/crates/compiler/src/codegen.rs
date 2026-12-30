@@ -129,6 +129,8 @@ impl Generator {
                 "Value::number({value:?}).map_err(|e| e.at({}))?",
                 self.site(span)
             ),
+            Literal::Symbol(value) => format!("Value::symbol({value:?})"),
+            Literal::Keyword(value) => format!("Value::keyword({value:?})"),
             Literal::Char(value) => format!("Value::Char({value:?})"),
             Literal::String(value) => format!("Value::string({value:?})"),
             Literal::Bool(value) => format!("Value::Bool({value})"),
@@ -624,6 +626,8 @@ impl Generator {
                 format!("rt.member({receiver}, {name:?}, {site})?")
             }
             ExprKind::Number(s) => format!("Value::number({s:?}).map_err(|e| e.at({site}))?"),
+            ExprKind::Symbol(value) => format!("Value::symbol({value:?})"),
+            ExprKind::Keyword(value) => format!("Value::keyword({value:?})"),
             ExprKind::Char(value) => format!("Value::Char({value:?})"),
             ExprKind::String(s) => format!("Value::string({s:?})"),
             ExprKind::Bool(b) => format!("Value::Bool({b})"),

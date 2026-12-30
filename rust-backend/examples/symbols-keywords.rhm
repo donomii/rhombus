@@ -1,0 +1,68 @@
+#lang rhombus
+import "symbols-keywords/support.rhm" as saved
+import "symbols-keywords/shadow.rhm" as user
+check #'ready ~is saved.tag
+check #'~ready ~is saved.key
+check #'if ~is Symbol.from_string("if")
+check #'Char ~is Symbol.from_string("Char")
+check (#'~is) ~is Keyword.from_string("is")
+check Symbol.from_string("ready") ~is #'ready
+check Keyword.from_string("ready") ~is #'~ready
+check Keyword.from_symbol(#'ready) ~is #'~ready
+check #'ready == #'~ready ~is #false
+check #'ready == "ready" ~is #false
+check #'~ready == "ready" ~is #false
+check #'ready != #'waiting ~is #true
+check #'a < #'b ~is #true
+check #'λ < Symbol.from_string("😀") ~is #true
+check #'~a <= #'~a ~is #true
+check #'~b > #'~a ~is #true
+check #'~b >= #'~b ~is #true
+check to_string([#'ready, #'~ready]) ~is "[#'ready, #'~ready]"
+check #'ready +& "!" ~is "ready!"
+check #'~ready +& "!" ~is "ready!"
+for (name in ["", "a b", "λ😀", "e\u0301", "\u0000", "a|b", "~name", "1"]):
+  check to_string(Symbol.from_string(name)) ~is name
+  check to_string(Keyword.from_string(name)) ~is name
+  check Keyword.from_symbol(Symbol.from_string(name)) ~is Keyword.from_string(name)
+  check Symbol.from_string(name) == Keyword.from_string(name) ~is #false
+check Symbol.from_string("é") == Symbol.from_string("e\u0301") ~is #false
+check [#'b, #'a, #'a].sort(fun (x, y): x < y) ~is [#'a, #'a, #'b]
+check [#'~b, #'~a].sort(fun (x, y): x < y) ~is [#'~a, #'~b]
+check #'ready in [#'~ready, #'ready] ~is #true
+check #'~ready !in [#'ready] ~is #true
+check [#'a, #'b, #'a].remove(#'a) ~is [#'b, #'a]
+def #'ok = #'ok
+def [#'tag, #'~key, payload] = [#'tag, #'~key, 42]
+check payload ~is 42
+block:
+  let [#'tag, local] = [#'tag, 9]
+  check local ~is 9
+def collected = for List ([#'tag, value] in [[#'tag, 1], [#'tag, 2]]): value
+check collected ~is [1, 2]
+fun unpack(#'tag, [#'~key, value]): value
+check unpack(#'tag, [#'~key, 7]) ~is 7
+fun classify(value):
+  match value
+  | #'ready: "symbol"
+  | #'~ready: "keyword"
+  | _: "other"
+check classify(#'ready) ~is "symbol"
+check classify(#'~ready) ~is "keyword"
+check classify("ready") ~is "other"
+check saved.symbol_value ~is Symbol.from_string
+check saved.keyword_value ~is Keyword.from_string
+check saved.from_symbol_value ~is Keyword.from_symbol
+check user.observed ~is ["user", "user", "shadow"]
+check ["a", "b"].map(saved.symbol_value) ~is [#'a, #'b]
+check saved.keyword_value.map(["a", "b"]) ~is [#'~a, #'~b]
+check [#'a, #'b].map(saved.from_symbol_value) ~is [#'~a, #'~b]
+check [].map(Symbol.from_string) ~is []
+fun use(name, convert = saved.symbol_value): convert(name)
+check use("ready") ~is #'ready
+check Symbol.from_string(& ["ready"]) ~is #'ready
+def convert = Keyword.from_symbol compose Symbol.from_string
+check convert("ready") ~is #'~ready
+fun relay(n, name): if n == 0 | saved.symbol_value(name) | relay(n - 1, name)
+check relay(10000, "ready") ~is #'ready
+println("native symbol and keyword checks passed")

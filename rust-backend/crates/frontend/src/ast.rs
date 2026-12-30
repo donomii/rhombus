@@ -49,6 +49,8 @@ pub enum Literal {
     Number(String),
     String(String),
     Char(char),
+    Symbol(String),
+    Keyword(String),
     Bool(bool),
     Void,
 }
@@ -148,6 +150,8 @@ pub enum ExprKind {
     Number(String),
     String(String),
     Char(char),
+    Symbol(String),
+    Keyword(String),
     Bool(bool),
     Void,
     Name(String),
