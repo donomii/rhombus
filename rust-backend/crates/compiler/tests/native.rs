@@ -11,6 +11,67 @@ fn native(source: &str) -> (build::Temp, std::path::PathBuf) {
 }
 
 #[test]
+fn native_matches_supports_literals_lists_rest_imports_scope_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/matches.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native matches checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_matches_preserves_operand_errors_effects_and_non_tail_limits() {
+    for (source, expected, output) in [
+        (
+            "fun fail():\n  print(\"inside\")\n  error(\"value failed\")\nfail() matches _",
+            "case.rhm:3:3: value failed",
+            "inside",
+        ),
+        (
+            "fun f(): 1\nf(print(\"argument\")) !matches []",
+            "case.rhm:2:1: expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "1 matches x + print(\"right\")",
+            "case.rhm:1:1: expected a number",
+            "right",
+        ),
+        (
+            "fun loop(): loop() matches _\nloop()",
+            "native non-tail call depth limit",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
 fn compiled_core_program_runs_without_scheme_or_rust_on_path() {
     let (_temp, binary) = native(include_str!("../../../examples/core.rhm"));
     let result = Command::new(binary)

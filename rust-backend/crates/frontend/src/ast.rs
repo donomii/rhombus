@@ -188,6 +188,11 @@ pub enum ExprKind {
         annotation_span: Span,
         inverted: bool,
     },
+    Matches {
+        value: Box<Expr>,
+        pattern: Box<Pattern>,
+        inverted: bool,
+    },
     Binary {
         op: String,
         left: Box<Expr>,

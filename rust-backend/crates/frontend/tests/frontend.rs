@@ -4,6 +4,123 @@ use rhombus_rust_frontend::{
     lexer::{lex, Kind},
 };
 
+#[test]
+fn matches_parses_closed_patterns_without_creating_or_resolving_bindings() {
+    let expr = expression("[1, 2] ! matches [(1), & rest]");
+    let ExprKind::Matches {
+        value,
+        pattern,
+        inverted,
+    } = expr.kind
+    else {
+        panic!()
+    };
+    assert!(inverted);
+    assert!(matches!(value.kind, ExprKind::List(_)));
+    let PatternKind::List { elements, rest } = pattern.kind else {
+        panic!()
+    };
+    assert_eq!(elements.len(), 1);
+    assert!(rest.is_some());
+    assert_eq!(expr.span.end, 30);
+    for source in [
+        "1 matches unknown",
+        "1 matches mutable x",
+        "[1, 2] matches [x, x]",
+        "1 matches matches",
+        "1 matches ((x))",
+        "def x = 9\n1 matches mutable x\nx",
+        "def (x) = 1\nx",
+        "fun f((x)): x",
+    ] {
+        check(source).unwrap();
+    }
+    assert!(check("1 matches x\nx")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    assert!(check("1 matches [mutable x]\nx := 2").is_err());
+    assert!(check("missing matches _")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+}
+
+#[test]
+fn matches_precedence_exposes_the_boolean_to_following_operators() {
+    for source in [
+        "1 + 2 matches 3",
+        "!1 matches #false",
+        "1 matches x && #false",
+        "1 matches x || #false",
+        "1 matches x :: Boolean",
+        "1 matches x == #true",
+        "1 matches x matches #true",
+        "1 matches x is_a Boolean",
+        "1 is_a Int matches #true",
+        "1 matches x + 2",
+        "1 matches x compose to_string",
+        "1 .. matches _",
+        "1 .. 3 matches _",
+        "(1 == 2) matches #false",
+    ] {
+        check(source).unwrap();
+    }
+    for source in ["1 == 2 matches _", "1 < 2 !matches _", "1 in [] matches _"] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let ExprKind::Binary { op, left, .. } = expression("1 matches x && #false").kind else {
+        panic!()
+    };
+    assert_eq!(op, "&&");
+    assert!(matches!(left.kind, ExprKind::Matches { .. }));
+    let ExprKind::Checked { value, .. } = expression("1 matches x :: Boolean").kind else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::Matches { .. }));
+    let ExprKind::Matches { value, .. } = expression("1 .. matches _").kind else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::RangeFrom { .. }));
+}
+
+#[test]
+fn matches_rejects_unsupported_patterns_and_bounds_nested_syntax() {
+    for source in [
+        "1 matches",
+        "1 !matches",
+        "1 matches ()",
+        "1 matches (x, y)",
+        "1 matches (x :: Int)",
+        "1 matches x(y)",
+        "1 matches x.y",
+        "1 matches x[0]",
+        "1 matches [x, & y, z]",
+        "1 matches [x, & y, & z]",
+        "1 matches (x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    for (open, close) in [("(", ")"), ("[", "]")] {
+        let source = format!("1 matches {}x{}", open.repeat(200), close.repeat(200));
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
+}
+
+#[test]
+fn matches_visits_the_operand_imports_but_not_pattern_names() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as m\nm.value matches m\nm.test() !matches [unknown]").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["m.value", "m.test"]);
+}
+
 fn expression(source: &str) -> Expr {
     let mut p = check(source).unwrap();
     match p.body.remove(0).kind {
