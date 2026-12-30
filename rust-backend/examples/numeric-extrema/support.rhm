@@ -1,0 +1,5 @@
+#lang rhombus
+def minimum = math.min
+def maximum = math.max
+fun min(x): x + 100
+export minimum maximum min

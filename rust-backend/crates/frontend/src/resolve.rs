@@ -322,7 +322,15 @@ impl Resolver<'_> {
         let supported = match prefix.as_str() {
             "math" => matches!(
                 member,
-                "sum" | "product" | "abs" | "floor" | "ceiling" | "round" | "truncate"
+                "sum"
+                    | "product"
+                    | "min"
+                    | "max"
+                    | "abs"
+                    | "floor"
+                    | "ceiling"
+                    | "round"
+                    | "truncate"
             ),
             "Char" => member == "from_int",
             "Function" => matches!(member, "map" | "for_each"),

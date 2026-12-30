@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = math.min(1)
+export observed

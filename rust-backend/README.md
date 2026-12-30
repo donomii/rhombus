@@ -50,7 +50,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Arbitrary-precision exact integers and rational arithmetic through `rust-num`;
   floating-point numbers, arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
-  exact integer to a float before comparing. Native `math.sum`/`math.product`
+  exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
   qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
@@ -445,6 +445,27 @@ operand effects, callbacks, and tail transfers, and runs in the optional oracle
 suite. Semantics follow the public [string reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
 Custom Comparable implementations, case-insensitive operators, and locale-aware
 comparison remain unsupported.
+
+## Native numeric extrema
+
+`math.min` and `math.max` accept one or more real numbers, both as qualified
+calls and saved/exported first-class functions. All-exact arguments retain exact
+integer or rational results. Selection folds left to right. At the first inexact
+argument, the current selection and subsequent comparisons use floating point,
+including rounding, overflow, and underflow; the result is inexact. Equal floating
+values select the later argument, preserving its zero sign. Thus argument order
+can affect a zero sign when an exact value underflows during the fold. NaN
+propagates, but every argument must still be numeric. Zero arguments are an
+arity error. Argument expressions retain ordinary/spliced call evaluation order
+and failures keep their source locations.
+
+The functions support positional splices, defaults/rest forwarding, callbacks,
+composition, and native tail transfers. `examples/numeric-extrema.rhm` checks
+these behaviors against the optional public reference implementation. Semantics
+follow the public [number reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [math implementation](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/math.rkt).
+Complex numbers, static Flonum specialization, and other unlisted math functions
+remain unsupported.
 
 ## Native function composition
 
