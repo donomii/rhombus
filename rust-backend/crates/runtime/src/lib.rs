@@ -197,6 +197,8 @@ impl Value {
                 | "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate"
                 | "math.exact" | "math.inexact" => Some((1, Some(1))),
                 "String.make" => Some((2, Some(2))),
+                "String.join" => Some((1, Some(2))),
+                "String.replace" => Some((3, Some(3))),
                 "math.min" | "math.max" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -327,6 +329,8 @@ impl<'a> Runtime<'a> {
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
+                ("join", "String.join"),
+                ("replace", "String.replace"),
             ]),
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
@@ -601,7 +605,9 @@ impl<'a> Runtime<'a> {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
-            "String.make" | "String.from_list" => string::construct(name, &args),
+            "String.make" | "String.from_list" | "String.join" | "String.replace" => {
+                string::native(name, &args)
+            }
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()

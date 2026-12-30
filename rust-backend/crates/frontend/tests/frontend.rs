@@ -1989,3 +1989,29 @@ fn range_precedence_preserves_unrelated_operator_and_chain_diagnostics() {
     let source = format!("{}1 in 0 ..{}", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn string_composition_resolves_native_values_methods_splices_and_shadowed_imports() {
+    check("def join = String.join\ndef replace = String.replace\njoin([\"a\", \"b\"])\nreplace(\"aaa\", \"a\", \"b\")\n\"aaa\".replace(& [\"a\"], \"b\")\nFunction.map(join, [], [])\nfun forward(String): String([])").unwrap();
+    for source in [
+        "String.join(missing)",
+        "String.replace(\"a\", missing, \"b\")",
+        "\"a\".replace(\"a\", missing)",
+        "String.join([], ~before_last: \"x\")",
+        "\"a\".replace(\"a\", \"b\", ~all: #true)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    use std::cell::RefCell;
+    let program = check(
+        "import \"user.rhm\" as String\nString.join([])\nString.replace(\"a\", \"b\", \"c\")",
+    )
+    .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.join", "String.replace"]);
+}

@@ -26,6 +26,7 @@ pub const METHODS: &[&str] = &[
     "sublist",
     "slice",
     "substring",
+    "replace",
     "find",
     "contains",
     "starts_with",
@@ -345,7 +346,7 @@ impl Resolver<'_> {
                     | "inexact"
             ),
             "Char" => member == "from_int",
-            "String" => matches!(member, "make" | "from_list"),
+            "String" => matches!(member, "make" | "from_list" | "join" | "replace"),
             "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),

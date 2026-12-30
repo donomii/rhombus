@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+def observed = [String.join([]), String.replace("a", "b", "c")]
+export observed

@@ -2374,3 +2374,81 @@ fn native_numeric_conversions_reject_nonfinite_exactness_and_preserve_validation
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_composition_supports_unicode_exports_callbacks_splices_effect_order_and_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-composition.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string composition checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_composition_errors_preserve_validation_locations_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "String.join([\"a\", 1])",
+            "case.rhm:1:1: String.join expected a list of strings",
+            "",
+        ),
+        ("String.join([], 1)", "case.rhm:1:1: expected a string", ""),
+        (
+            "String.join()",
+            "case.rhm:1:1: expected 1 to 2 arguments; got 0",
+            "",
+        ),
+        (
+            "String.replace(\"a\", \"b\")",
+            "case.rhm:1:1: expected 3 arguments; got 2",
+            "",
+        ),
+        (
+            "\"abc\".replace(\"absent\", print(\"replacement\"))",
+            "case.rhm:1:1: expected a string",
+            "replacement",
+        ),
+        (
+            "String.join(print(\"parts\"), print(\"sep\"))",
+            "case.rhm:1:1: String.join expected a list of strings",
+            "partssep",
+        ),
+        (
+            "[].map(String.replace)",
+            "function accepting 1 argument",
+            "",
+        ),
+        (
+            "\"a\".replace(& [print(\"first\")], print(\"second\"))",
+            "case.rhm:1:1: expected a string",
+            "firstsecond",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
