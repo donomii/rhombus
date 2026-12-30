@@ -1373,3 +1373,80 @@ fn native_list_callback_failures_validate_empty_contracts_and_preserve_inner_sit
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_call_splices_preserve_public_order_defaults_methods_modules_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/call-splices.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native call splice checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_call_splice_errors_stop_later_operands_and_preserve_callee_order() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nList(1, & [], 2, & 9, error(\"later\"))",
+            "case.rhm:2:18: expected a list",
+            "before",
+        ),
+        (
+            "fun choose():\n  print(\"callee\")\n  List\nchoose()(& 9, error(\"later\"))",
+            "case.rhm:4:10: expected a list",
+            "",
+        ),
+        (
+            "error(\"callee failure\")(& [], print(\"args\"))",
+            "case.rhm:1:1: callee failure",
+            "args",
+        ),
+        (
+            "error(\"callee failure\")(print(\"args\"), & [])",
+            "case.rhm:1:1: callee failure",
+            "",
+        ),
+        (
+            "fun f(x): x\nf(& [print(\"first\")], print(\"second\"), & [])",
+            "expected 1 arguments; got 2",
+            "firstsecond",
+        ),
+        (
+            "print(\"before\")\nList(& [], & \"ab\".to_sequence(), error(\"later\"))",
+            "case.rhm:2:12: expected a list",
+            "before",
+        ),
+        (
+            "List(& [], & 0..1000001, error(\"later\"))",
+            "range list conversion exceeds the current limit",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+        assert!(!error.contains("later"), "{error}");
+    }
+}

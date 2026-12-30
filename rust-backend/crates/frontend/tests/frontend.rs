@@ -364,8 +364,6 @@ fn malformed_rest_syntax_and_out_of_scope_splices_are_rejected() {
         ("fun f(x = xs, & xs): x", "unbound identifier xs"),
         ("fun f(& xs): xs\nxs", "unbound identifier xs"),
         ("println(& missing)", "unbound identifier missing"),
-        ("List(& [], 1)", "single final & list argument"),
-        ("List(& [], & [])", "single final & list argument"),
         ("fun f(&): 1", "expected an identifier"),
         ("println(&)", "expected an expression"),
         ("& []", "expected an expression"),
@@ -546,7 +544,6 @@ fn malformed_list_splices_and_unbound_operands_are_diagnostics() {
         ("[1, ...]", "unsupported character"),
         ("[& [], ...]", "unsupported character"),
         ("& []", "expected an expression"),
-        ("List(& [], 1)", "single final & list argument"),
     ] {
         let error = check(source).unwrap_err();
         assert!(error.message.contains(expected), "{source}: {error:?}");
@@ -1300,4 +1297,50 @@ fn list_callbacks_resolve_predicates_and_all_argument_expressions() {
             "{error:?}"
         );
     }
+}
+
+#[test]
+fn call_splices_allow_all_positions_and_record_each_ampersand_site() {
+    let ExprKind::Call { args, .. } = expression("List(& [1], 2, & [], & 3..5, 6,)").kind else {
+        panic!("expected call")
+    };
+    assert_eq!(
+        args.iter().map(|a| a.splice).collect::<Vec<_>>(),
+        [true, false, true, true, false]
+    );
+    assert_eq!(
+        args.iter()
+            .filter(|a| a.splice)
+            .map(|a| a.span.column)
+            .collect::<Vec<_>>(),
+        [6, 16, 22]
+    );
+    check("List(& [], 1, & [])\n[1, 2].sublist(& [0], & [], 2)").unwrap();
+    for source in ["List(& [], &)", "List(& [], &, 1)", "List(& & [])"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("expected an expression"));
+    }
+    assert!(check("List(& [], 1, & missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+}
+
+#[test]
+fn multiple_call_splices_visit_every_imported_operand_in_order() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"data.rhm\" as data\nList(& data.first, data.middle, & data.last)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["data.first", "data.middle", "data.last"]
+    );
 }

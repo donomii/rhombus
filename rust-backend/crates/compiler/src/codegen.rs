@@ -561,8 +561,7 @@ impl Generator {
         let site = self.site(expr.span);
         match &expr.kind {
             ExprKind::Call { function, args } => {
-                let function = self.expr(function, out);
-                let args = self.elements(args, out);
+                let (function, args) = self.call_inputs(function, args, out);
                 format!("Step::TailCall {{ function: {function}, args: {args}, site: {site} }}")
             }
             ExprKind::Method {
@@ -570,14 +569,7 @@ impl Generator {
                 name,
                 args,
             } => {
-                let receiver = self.expr(receiver, out);
-                let member = self.temp();
-                writeln!(
-                    out,
-                    "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
-                )
-                .unwrap();
-                let args = self.elements(args, out);
+                let (receiver, member, args) = self.method_inputs(receiver, name, args, &site, out);
                 format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
             }
             ExprKind::Match {
@@ -661,8 +653,7 @@ impl Generator {
                 format!("binary({op:?}, {left}, {right}, {site})?")
             }
             ExprKind::Call { function, args } => {
-                let function = self.expr(function, out);
-                let args = self.elements(args, out);
+                let (function, args) = self.call_inputs(function, args, out);
                 format!("rt.call({function}, {args}, {site})?")
             }
             ExprKind::Method {
@@ -670,14 +661,7 @@ impl Generator {
                 name,
                 args,
             } => {
-                let receiver = self.expr(receiver, out);
-                let member = self.temp();
-                writeln!(
-                    out,
-                    "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
-                )
-                .unwrap();
-                let args = self.elements(args, out);
+                let (receiver, member, args) = self.method_inputs(receiver, name, args, &site, out);
                 format!("if let Some(function) = {member} {{ rt.call(function, {args}, {site})? }} else {{ rt.method({receiver}, {name:?}, {args}, {site})? }}")
             }
             ExprKind::Index { receiver, index } => {
@@ -756,9 +740,52 @@ impl Generator {
         writeln!(out, "let {variable} = {value};").unwrap();
         variable
     }
+    // The public implementation's general-splice expansion binds arguments
+    // before evaluating the callee. Ordinary/single-final-splice calls retain
+    // callee-first order. Both expression and tail-transfer lowering use this.
+    fn arguments_first(args: &[Argument]) -> bool {
+        args.iter()
+            .take(args.len().saturating_sub(1))
+            .any(|arg| arg.splice)
+    }
+    fn call_inputs(
+        &mut self,
+        function: &Expr,
+        args: &[Argument],
+        out: &mut String,
+    ) -> (String, String) {
+        if Self::arguments_first(args) {
+            let values = self.elements(args, out);
+            let function = self.expr(function, out);
+            (function, values)
+        } else {
+            let function = self.expr(function, out);
+            let values = self.elements(args, out);
+            (function, values)
+        }
+    }
+    fn method_inputs(
+        &mut self,
+        receiver: &Expr,
+        name: &str,
+        args: &[Argument],
+        site: &str,
+        out: &mut String,
+    ) -> (String, String, String) {
+        let values = Self::arguments_first(args).then(|| self.elements(args, out));
+        let receiver = self.expr(receiver, out);
+        let member = self.temp();
+        writeln!(
+            out,
+            "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
+        )
+        .unwrap();
+        let values = values.unwrap_or_else(|| self.elements(args, out));
+        (receiver, member, values)
+    }
     fn elements(&mut self, args: &[Argument], out: &mut String) -> String {
-        // Calls evaluate the callee first. Calls and list constructions then
-        // evaluate each element once and validate splices before later elements.
+        // Calls and list constructions evaluate each element once and validate
+        // splices before later elements; call helpers decide callee ordering.
         let values = self.temp();
         if args.iter().any(|a| a.splice) {
             writeln!(out, "let mut {values} = Vec::new();").unwrap();
