@@ -1,0 +1,61 @@
+#lang rhombus
+import "list-callbacks/predicates.rhm" as predicates
+check [].find(error) ~is #false
+check [].find_index(error) ~is #false
+check [].for_each(error) ~is #void
+check [].map(error) ~is []
+check [1, 2, 3].find(fun (x): x == 2) ~is 2
+check [1, 2, 3].find_index(fun (x): x == 2) ~is 1
+check [1, 2, 3].find(fun (x): #false) ~is #false
+check [1, 2, 3].find_index(fun (x): #false) ~is #false
+// A true predicate selects the original element, never the predicate result.
+check [#false, 9].find(fun (x): 0) ~is #false
+check [#false, 9].find_index(fun (x): #void) ~is 0
+check ["first", "second"].find(fun (x): []) ~is "first"
+check [1, 2].find(fun (x): if x == 1 | #true | error("late")) ~is 1
+// Imported callbacks share their live module state and searches stop early.
+check [-1, 0, 3, 4].find(predicates.positive) ~is 3
+check predicates.visits ~is [-1, 0, 3]
+predicates.reset()
+check [-1, 0, 3, 4].find_index(predicates.positive) ~is 2
+check predicates.visits ~is [-1, 0, 3]
+predicates.reset()
+check [-1, 0, 3, 4].for_each(predicates.positive) ~is #void
+check predicates.visits ~is [-1, 0, 3, 4]
+// Receiver, callback construction, and calls occur once in source order.
+def mutable log = ""
+fun source():
+  log := log +& "r"
+  [1, 2, 3]
+fun predicate():
+  log := log +& "p"
+  fun (x):
+    log := log +& to_string(x)
+    x > 1
+check source().find(predicate()) ~is 2
+check log ~is "rp12"
+// Optional and rest parameters admit unary calls, with defaults evaluated per call.
+def mutable defaults = 0
+fun next():
+  defaults := defaults + 1
+  defaults
+fun optional(x, offset = next()): x + offset
+check [10, 20].map(optional) ~is [11, 22]
+check defaults ~is 2
+fun rest(x, & tail): tail == []
+check [7, 8].find(rest) ~is 7
+check [7, 8].find_index(fun (& xs): xs[0] == 8) ~is 1
+check [4, 5].map(List) ~is [[4], [5]]
+check [4, 5].find(to_string) ~is 4
+// Selected values retain identity and list aliases remain unchanged.
+def selected = [fun (): 7, fun (): 8]
+check selected.find(fun (f): f() == 7) ~is selected[0]
+check selected.length() ~is 2
+// Preserve string find's independent scalar-index semantics.
+check "aλ😀".find("😀") ~is 2
+check "abc".find("missing") ~is #false
+fun relay(n):
+  if n == 0 | [1, 2, 3].find_index(fun (x): x == 3) | relay(n - 1)
+check relay(10000) ~is 2
+check [10000].map(relay) ~is [2]
+println("native list callback checks passed")

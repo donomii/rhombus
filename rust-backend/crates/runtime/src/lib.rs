@@ -154,6 +154,21 @@ impl Value {
             _ => false,
         }
     }
+    // List callback contracts are checked even when no element is visited.
+    fn unary_callback(&self) -> Result<()> {
+        let accepts_one = match self {
+            Self::Function(f) => f.required <= 1 && f.arity.is_none_or(|maximum| maximum >= 1),
+            Self::Builtin(name) => {
+                matches!(*name, "print" | "println" | "to_string" | "List" | "error")
+            }
+            _ => false,
+        };
+        if accepts_one {
+            Ok(())
+        } else {
+            Err(Error::new("expected a function accepting 1 argument"))
+        }
+    }
     fn as_number(&self) -> Result<&Number> {
         if let Self::Number(n) = self {
             Ok(n)
@@ -552,14 +567,32 @@ impl<'a> Runtime<'a> {
                     .ok_or_else(|| Error::new(format!("invalid list {name} bounds")))?;
                 Ok(Value::list(result.to_vec()))
             }
-            "map" => {
+            "map" | "for_each" | "find" | "find_index" => {
                 arity(&args, 1)?;
                 let xs = receiver.as_list()?;
-                let mut result = Vec::with_capacity(xs.len());
-                for x in xs {
-                    result.push(self.call(args[0].clone(), vec![x.clone()], site)?);
+                let callback = &args[0];
+                callback.unary_callback()?;
+                let mut result = if name == "map" {
+                    Vec::with_capacity(xs.len())
+                } else {
+                    Vec::new()
+                };
+                for (i, x) in xs.iter().enumerate() {
+                    let value = self.call(callback.clone(), vec![x.clone()], site)?;
+                    match name {
+                        "map" => result.push(value),
+                        "find" if value.truthy() => return Ok(x.clone()),
+                        "find_index" if value.truthy() => {
+                            return Ok(Value::Number(Number::integer(i)))
+                        }
+                        _ => {}
+                    }
                 }
-                Ok(Value::list(result))
+                Ok(match name {
+                    "map" => Value::list(result),
+                    "for_each" => Value::Void,
+                    _ => Value::Bool(false),
+                })
             }
             _ => Err(Error::new(format!("unsupported method {name}"))),
         }

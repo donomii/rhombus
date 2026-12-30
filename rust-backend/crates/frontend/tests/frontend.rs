@@ -1288,3 +1288,16 @@ fn character_literal_errors_reject_empty_multiple_and_nonliteral_strings() {
         .message
         .contains("invalid Unicode scalar"));
 }
+
+#[test]
+fn list_callbacks_resolve_predicates_and_all_argument_expressions() {
+    check("[1].find(fun (x): x > 0)\n[1].find_index(fun (x): x == 1)\n[].for_each(println)")
+        .unwrap();
+    for method in ["find", "find_index", "for_each"] {
+        let error = check(&format!("[].{method}(missing)")).unwrap_err();
+        assert!(
+            error.message.contains("unbound identifier missing"),
+            "{error:?}"
+        );
+    }
+}

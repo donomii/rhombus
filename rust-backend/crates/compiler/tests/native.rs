@@ -1300,3 +1300,76 @@ fn native_numeric_reducers_report_bad_results_after_prior_effects_even_after_zer
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_callbacks_preserve_search_order_modules_defaults_identity_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-callbacks.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list callback checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_callback_failures_validate_empty_contracts_and_preserve_inner_sites() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n[].map(9)",
+            "case.rhm:2:1: expected a function accepting 1 argument",
+            "before",
+        ),
+        (
+            "[].find(fun (): error(\"not called\"))",
+            "expected a function accepting 1 argument",
+            "",
+        ),
+        (
+            "[].find_index(fun (a, b): a)",
+            "expected a function accepting 1 argument",
+            "",
+        ),
+        (
+            "fun bad(x):\n  print(x)\n  error(\"callback failure\")\n[1, 2, 3].for_each(bad)",
+            "case.rhm:3:3: callback failure",
+            "1",
+        ),
+        (
+            "fun bad(x):\n  print(x)\n  error(\"callback failure\")\n[1, 2, 3].find(bad)",
+            "case.rhm:3:3: callback failure",
+            "1",
+        ),
+        ("[].find_index()", "expected 1 arguments; got 0", ""),
+        (
+            "[].for_each(println, error(\"argument failure\"))",
+            "argument failure",
+            "",
+        ),
+        ("(1).for_each(println)", "expected a list", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

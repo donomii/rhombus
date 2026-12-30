@@ -56,7 +56,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   `utf8_length` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
   indexing and
-  `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
+  `length`, `get`, `set`, `add`, `reverse`, `map`, `find`, `find_index`, `for_each`,
+  `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions and sequential `let` bindings with identifier, discard,
   character literals, scalar literal and nested list patterns (including mutable leaves and a final rest pattern); closures,
@@ -318,6 +319,39 @@ body expression. Guards after ordinary statements, body-level `each`, `keep_let`
 and custom clause expansion remain unsupported. Nested `for` parsing consumes
 additional units of the shared reader nesting budget so excessive nesting is
 rejected with a diagnostic instead of exhausting the native reader stack.
+
+## List callback operations
+
+```rhombus
+check [1, 2, 3].find(fun (x): x > 1) ~is 2
+check [1, 2, 3].find_index(fun (x): x > 1) ~is 1
+[1, 2, 3].for_each(println)
+```
+
+`find` returns the first original element whose predicate returns a true value,
+and `find_index` returns its exact zero-based index. Both return `#false` when
+no element matches, including for empty lists. A successful `find` can itself
+return `#false` when that was the selected element; `find_index` distinguishes
+this case. Only `#false` is false: `0`, `#void`, and empty lists are true predicate
+results. Searches stop without visiting later elements once a match is found.
+String `find` continues to take a string pattern and return a Unicode scalar index.
+
+`for_each` visits elements from left to right, discards callback results and
+returns `#void`. These methods and `map` validate that the callback accepts one
+positional argument even for empty lists. Required, optional and rest parameters,
+closures, imported functions and supported builtins can be callbacks. Receiver
+and argument expressions evaluate before method validation; callback failures
+stop iteration and retain their inner source location. The list is immutable,
+and selected elements retain their identity. Namespace forms such as `List.find`,
+keyword predicates, `filter`, and general sequence callback protocols remain gaps.
+Existing non-tail depth and environment arena limits still apply.
+
+The behavior follows the public
+[Rhombus list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+`examples/list-callbacks.rhm` exercises search truthiness and stopping, live module
+state, callback evaluation order, defaults/rest parameters, identity, string
+compatibility and 10,000 native tail transfers. The optional reference comparison
+runs the same example with the public implementation.
 
 ## Numeric loop reducers
 

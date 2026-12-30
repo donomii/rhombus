@@ -1,0 +1,9 @@
+#lang rhombus
+
+def mutable visits = []
+fun reset(): visits := []
+fun positive(x):
+  visits := visits.add(x)
+  x > 0
+
+export positive visits reset
