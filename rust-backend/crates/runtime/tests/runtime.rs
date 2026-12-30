@@ -2044,3 +2044,161 @@ fn native_unary_numeric_functions_are_saved_unary_callbacks_with_source_located_
         }
     }
 }
+
+#[test]
+fn composition_propagates_pre_arity_preserves_identity_and_integrates_with_callbacks() {
+    fn collect(_: &mut Runtime<'_>, _: EnvId, args: Vec<Value>) -> Result<Step> {
+        Ok(Step::Return(Value::list(args)))
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let post = Value::Builtin("List");
+    for (pre, args) in [
+        (Value::function(2, env, collect), vec![n("1"), n("2")]),
+        (Value::function_with_defaults(0, 2, env, collect), vec![]),
+        (
+            Value::function_with_rest(1, env, collect),
+            vec![n("1"), n("2"), n("3")],
+        ),
+    ] {
+        let composed = rt.compose(post.clone(), pre.clone(), SITE).unwrap();
+        assert!(composed.equals(&composed.clone()));
+        assert!(!composed.equals(&rt.compose(post.clone(), pre, SITE).unwrap()));
+        let result = rt.call(composed.clone(), args.clone(), SITE).unwrap();
+        assert!(result.equals(&Value::list(vec![Value::list(args)])));
+    }
+    let composed = rt
+        .compose(
+            Value::Builtin("math.abs"),
+            Value::Builtin("math.round"),
+            SITE,
+        )
+        .unwrap();
+    let result = rt
+        .method(
+            Value::list(vec![n("-3/2"), n("-1/2")]),
+            "map",
+            vec![composed.clone()],
+            SITE,
+        )
+        .unwrap();
+    assert!(result.equals(&Value::list(vec![n("2"), n("0")])));
+    assert!(rt
+        .method(composed, "map", vec![Value::list(vec![n("-3/2")])], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("2")])));
+    let binary = rt
+        .compose(post, Value::function(2, env, collect), SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![binary.clone()], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("function accepting 1 argument"));
+    assert!(rt
+        .call(binary, vec![n("1")], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("expected 2 arguments; got 1"));
+}
+
+#[test]
+fn composition_validates_operands_and_preserves_inner_failures_and_call_state() {
+    fn unused(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        panic!("must not run")
+    }
+    fn fail(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        Err(Error::new("inner composition failure").at(Site {
+            file: "inner-compose.rhm",
+            line: 8,
+            column: 2,
+        }))
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    for (post, pre, message) in [
+        (
+            n("9"),
+            Value::Builtin("List"),
+            "compose expected a post function",
+        ),
+        (
+            Value::function(2, env, unused),
+            n("9"),
+            "compose expected a pre function",
+        ),
+        (
+            Value::function(2, env, unused),
+            Value::Builtin("List"),
+            "function accepting 1 argument",
+        ),
+    ] {
+        let error = rt.compose(post, pre, SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        assert!(error.message.contains(message));
+    }
+    for (post, pre) in [
+        (Value::Builtin("List"), Value::function(1, env, fail)),
+        (Value::function(1, env, fail), Value::Builtin("List")),
+    ] {
+        let function = rt.compose(post, pre, SITE).unwrap();
+        let error = rt.call(function, vec![n("1")], SITE).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "inner-compose.rhm:8:2: inner composition failure"
+        );
+    }
+    assert!(rt
+        .call(Value::Builtin("math.abs"), vec![n("-2")], SITE)
+        .unwrap()
+        .equals(&n("2")));
+}
+
+#[test]
+fn composition_arena_handles_growth_long_post_chains_and_bounded_pre_nesting() {
+    fn identity(_: &mut Runtime<'_>, _: EnvId, mut args: Vec<Value>) -> Result<Step> {
+        Ok(Step::Return(args.remove(0)))
+    }
+    fn grow(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        for _ in 0..1000 {
+            rt.compose(
+                Value::Builtin("List"),
+                Value::function(1, env, identity),
+                SITE,
+            )?;
+        }
+        Ok(Step::Return(args[0].clone()))
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let id = Value::function(1, env, identity);
+    let growing = rt
+        .compose(id.clone(), Value::function(1, env, grow), SITE)
+        .unwrap();
+    assert!(rt
+        .call(growing, vec![n("7")], SITE)
+        .unwrap()
+        .equals(&n("7")));
+    let mut post_chain = id.clone();
+    for _ in 0..10000 {
+        post_chain = rt.compose(post_chain, id.clone(), SITE).unwrap();
+    }
+    assert!(rt
+        .call(post_chain, vec![n("7")], SITE)
+        .unwrap()
+        .equals(&n("7")));
+    let mut pre_chain = id.clone();
+    for _ in 0..300 {
+        pre_chain = rt.compose(id.clone(), pre_chain, SITE).unwrap();
+    }
+    let error = rt.call(pre_chain, vec![n("7")], SITE).err().unwrap();
+    assert!(error.message.contains("non-tail call depth limit"));
+    assert!(rt.call(id, vec![n("8")], SITE).unwrap().equals(&n("8")));
+    // Runtime teardown drops arena handles rather than recursively dropping an
+    // ownership chain through the 10,000 composed functions.
+}

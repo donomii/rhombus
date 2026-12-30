@@ -1738,3 +1738,52 @@ fn native_numeric_rounding_errors_preserve_arity_callback_validation_sites_and_a
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_composition_preserves_arities_effects_exports_callbacks_identity_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/compose.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native composition checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_composition_errors_keep_factory_call_and_inner_sites_and_stop_later_effects() {
+    for (source, expected, output) in [
+        ("fun id(x): x\nfun choose():\n  print(\"right\")\n  id\n9 compose choose()", "case.rhm:5:1: compose expected a post function", "right"),
+        ("fun pair(a, b): a\npair compose 9", "compose expected a pre function", ""),
+        ("fun id(x): x\nList compose - id", "case.rhm:2:14: expected a number", ""),
+        ("fun pair(a, b): a\npair compose math.abs", "function accepting 1 argument", ""),
+        ("fun pair(a, b): print(\"body\")\ndef f = List compose pair\nf(1)", "case.rhm:3:1: expected 2 arguments; got 1", ""),
+        ("fun pair(a, b): a\n[].map(List compose pair)", "function accepting 1 argument", ""),
+        ("fun bad(x):\n  print(\"pre\")\n  error(\"pre failed\")\n(math.abs compose bad)(1)", "case.rhm:3:3: pre failed", "pre"),
+        ("fun bad(x):\n  print(\"post\")\n  error(\"post failed\")\n(bad compose math.abs)(1)\nprint(\"after\")", "case.rhm:3:3: post failed", "post"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

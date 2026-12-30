@@ -1577,3 +1577,72 @@ fn unary_numeric_members_resolve_values_callbacks_and_shadowed_imports() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.floor", "math.round"]);
 }
+
+#[test]
+fn composition_is_left_associative_and_requires_explicit_mixed_operator_grouping() {
+    let ExprKind::Binary { op, left, right } =
+        expression("to_string compose math.abs compose math.round").kind
+    else {
+        panic!()
+    };
+    assert_eq!(op, "compose");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "compose"));
+    assert!(matches!(right.kind, ExprKind::Member { .. }));
+    for source in [
+        "((to_string compose math.abs)) || #false",
+        "fun f(x):\n  x\n(f compose math.abs) || #false",
+        "(#false || to_string) compose math.abs",
+        "to_string compose (math.abs || math.round)",
+        "to_string compose !math.abs",
+        "to_string compose - math.abs",
+        "(!to_string) compose math.abs",
+        "to_string compose (!math.abs) compose math.round",
+        "(to_string compose math.abs)(-3)",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "to_string compose math.abs || #false",
+        "#false || to_string compose math.abs",
+        "to_string compose math.abs + 1",
+        "(to_string) compose (math.abs) + 1",
+        "(to_string) + math.abs compose math.round",
+        "- to_string compose math.abs",
+        "! to_string compose math.abs",
+        "to_string compose !math.abs compose math.round",
+        "to_string compose - math.abs compose math.round",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("explicit parentheses"),
+            "{source}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn composition_resolves_both_operands_and_checks_imports_in_source_order() {
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as m\ndef f = m.post compose m.pre\nf(1)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["m.post", "m.pre"]);
+    assert!(check("to_string compose missing")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+    for source in [
+        format!("{}1{}", "(".repeat(200), ")".repeat(200)),
+        format!(
+            "{}to_string{}",
+            "(to_string compose ".repeat(200),
+            ")".repeat(200)
+        ),
+    ] {
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
+}

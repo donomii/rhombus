@@ -432,6 +432,53 @@ behavior follows the public [list reference](https://github.com/donomii/rhombus/
 `examples/list-sort.rhm` checks stability, exactness, Unicode, callbacks and
 native tail transfers, and is included in optional public-reference comparison.
 
+## Native function composition
+
+```rhombus
+def magnitude_text = to_string compose math.abs
+check magnitude_text(-7/2) ~is "7/2"
+```
+
+`post compose pre` evaluates its operands once, left to right, and returns a new
+function. Calling it runs `pre` with the supplied positional arguments, then
+passes the single result to `post`. Construction validates both function values
+before requiring `post` to accept one argument. The result inherits `pre`'s
+required/default/rest arity, including native builtin arities, so callback
+contracts and direct calls validate correctly even for empty inputs.
+
+Composed functions can be saved/exported, captured, returned, used as list
+callbacks or sort comparators, and called through ordinary/spliced calls and
+function iteration. They capture the operand function values; those functions
+retain their ordinary live lexical captures. Reusing a composed value preserves
+its identity, while constructing another composition creates a distinct value.
+Inner failures preserve their source locations and prior output; no post call
+runs after a pre failure. Calls to the post function use native tail transfers.
+
+Composition chains associate to the left. Mixed arithmetic/logical infix
+operators require explicit parentheses, following the public operator's lack of
+a declared precedence against those operators. An unparenthesized left unary
+operand, or a unary expression followed by another `compose`, also requires
+explicit grouping. Supported right-hand prefix expressions parse normally.
+Parenthesized grouping, calls, indexing and member access are
+supported; Unicode `∘`, `compose_values`, keyword arguments, multiple results
+and static-mode information propagation remain unsupported.
+
+The runtime owns composition operands in an arena; value handles carry identity
+and arity without recursively owning a chain. Long post-function chains execute
+through the trampoline and can be dropped without recursive chain destruction.
+Pre-functions must return before their post call, so nested pre-function chains
+still obey the existing non-tail call-depth limit (256). Composition operands
+are retained for the process lifetime, alongside the existing environment arena;
+this is not bounded-memory proper tail recursion or a tracing garbage collector.
+
+The behavior follows the public [function reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
+and [composition implementation](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/compose.rhm).
+`examples/compose.rhm` covers operand/call effects, general splices, arities,
+imports, captures, callbacks, identity and native tail transfers, including
+optional public-reference comparison. The parser separates primary parsing from
+postfix/infix parsing to preserve its existing nesting budget as these checks
+are added.
+
 ## Function iteration over parallel lists
 
 ```rhombus
@@ -1194,7 +1241,7 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals; strings and `Char"…"` characters; `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
-arithmetic and comparison operators; short-circuit operators; `def` and
+arithmetic and comparison operators; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered

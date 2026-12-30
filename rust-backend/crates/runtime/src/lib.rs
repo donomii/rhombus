@@ -70,6 +70,7 @@ pub enum Value {
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
     Function(Rc<Function>),
+    Composed(Rc<ComposedFunction>),
     Module(Rc<Module>),
     Builtin(&'static str),
     Void,
@@ -82,6 +83,19 @@ pub struct Module {
 enum Export {
     Binding(EnvId),
     Native(&'static str),
+}
+
+// Handles retain arity and identity without recursively owning composition
+// operands. The runtime arena owns those operands, like closure environments.
+pub struct ComposedFunction {
+    index: usize,
+    required: usize,
+    arity: Option<usize>,
+}
+
+struct Composition {
+    post: Value,
+    pre: Value,
 }
 
 pub struct Function {
@@ -166,27 +180,32 @@ impl Value {
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
+            (Self::Composed(a), Self::Composed(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
             (Self::Void, Self::Void) => true,
             _ => false,
         }
     }
+    fn positional_arity(&self) -> Option<(usize, Option<usize>)> {
+        match self {
+            Self::Function(f) => Some((f.required, f.arity)),
+            Self::Composed(f) => Some((f.required, f.arity)),
+            Self::Builtin(name) => match *name {
+                "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
+                "to_string" | "error" | "Char.from_int" | "math.abs" | "math.floor"
+                | "math.ceiling" | "math.round" | "math.truncate" => Some((1, Some(1))),
+                "Function.map" | "Function.for_each" => Some((2, None)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     // Callback contracts are checked even when no element is visited.
     fn callback_arity(&self, count: usize) -> Result<()> {
-        let accepts = match self {
-            Self::Function(f) => {
-                f.required <= count && f.arity.is_none_or(|maximum| maximum >= count)
-            }
-            Self::Builtin(name) => match *name {
-                "print" | "println" | "List" | "math.sum" | "math.product" => true,
-                "to_string" | "error" | "Char.from_int" | "math.abs" | "math.floor"
-                | "math.ceiling" | "math.round" | "math.truncate" => count == 1,
-                "Function.map" | "Function.for_each" => count >= 2,
-                _ => false,
-            },
-            _ => false,
-        };
+        let accepts = self.positional_arity().is_some_and(|(required, maximum)| {
+            required <= count && maximum.is_none_or(|maximum| count <= maximum)
+        });
         if accepts {
             Ok(())
         } else {
@@ -239,7 +258,7 @@ impl fmt::Display for Value {
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
             Self::Void => write!(f, "#void"),
-            Self::Function(_) => write!(f, "#<function>"),
+            Self::Function(_) | Self::Composed(_) => write!(f, "#<function>"),
             Self::Module(_) => write!(f, "#<module>"),
             Self::Builtin(name) => write!(f, "#<function:{name}>"),
             Self::List(xs) => {
@@ -270,6 +289,7 @@ struct Environment {
 /// Dead environments are not reclaimed yet; see the compatibility roadmap.
 pub struct Runtime<'a> {
     environments: Vec<Environment>,
+    compositions: Vec<Composition>,
     modules: Vec<Value>,
     native_math: Value,
     native_char: Value,
@@ -282,6 +302,7 @@ impl<'a> Runtime<'a> {
     pub fn new(output: &'a mut dyn Write) -> Self {
         Self {
             environments: vec![],
+            compositions: vec![],
             modules: vec![],
             native_math: Value::native_namespace(&[
                 ("sum", "math.sum"),
@@ -408,6 +429,22 @@ impl<'a> Runtime<'a> {
         binding.value = Some(value);
         Ok(())
     }
+    pub fn compose(&mut self, post: Value, pre: Value, site: Site) -> Result<Value> {
+        if post.positional_arity().is_none() {
+            return Err(Error::new("compose expected a post function").at(site));
+        }
+        let (required, arity) = pre
+            .positional_arity()
+            .ok_or_else(|| Error::new("compose expected a pre function").at(site))?;
+        post.callback_arity(1).map_err(|error| error.at(site))?;
+        let index = self.compositions.len();
+        self.compositions.push(Composition { post, pre });
+        Ok(Value::Composed(Rc::new(ComposedFunction {
+            index,
+            required,
+            arity,
+        })))
+    }
     pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
         if self.call_depth >= 256 {
             return Err(Error::new("native non-tail call depth limit reached (256)").at(site));
@@ -428,6 +465,20 @@ impl<'a> Runtime<'a> {
                 Value::Function(f) => {
                     check_arity(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
+                }
+                Value::Composed(composed) => {
+                    check_arity(&args, composed.required, composed.arity)
+                        .map_err(|e| e.at(site))?;
+                    let operands = self.compositions.get(composed.index).ok_or_else(|| {
+                        Error::new("composition is not available in this runtime").at(site)
+                    })?;
+                    let (post, pre) = (operands.post.clone(), operands.pre.clone());
+                    let value = self.call(pre, args, site)?;
+                    Step::TailCall {
+                        function: post,
+                        args: vec![value],
+                        site,
+                    }
                 }
                 Value::Builtin(name) => {
                     return self.builtin(name, args, site).map_err(|e| e.at(site))
@@ -509,7 +560,7 @@ impl<'a> Runtime<'a> {
         collect: bool,
         site: Site,
     ) -> Result<Value> {
-        if !matches!(&function, Value::Function(_) | Value::Builtin(_)) {
+        if function.positional_arity().is_none() {
             return Err(Error::new("expected a function"));
         }
         check_arity(&args, 1, None)?;
@@ -563,9 +614,7 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
-        if matches!(&receiver, Value::Function(_) | Value::Builtin(_))
-            && matches!(name, "map" | "for_each")
-        {
+        if receiver.positional_arity().is_some() && matches!(name, "map" | "for_each") {
             return self.function_iteration(receiver, args, name == "map", site);
         }
         if let Value::Range(range) = &receiver {

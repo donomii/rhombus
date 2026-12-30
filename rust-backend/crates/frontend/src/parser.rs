@@ -414,10 +414,10 @@ impl Parser {
         self.depth -= 1;
         result
     }
-    fn expr_inner(&mut self, min: u8) -> Result<Expr, Diagnostic> {
+    fn primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.bump();
         let start = token.span;
-        let mut left = match token.kind {
+        Ok(match token.kind {
             Kind::Number(n) => Expr {
                 kind: ExprKind::Number(n),
                 span: start,
@@ -496,7 +496,14 @@ impl Parser {
                     "expected an expression supported by the Rust frontend",
                 ))
             }
-        };
+        })
+    }
+    fn expr_inner(&mut self, min: u8) -> Result<Expr, Diagnostic> {
+        let left = self.primary()?;
+        self.expr_tail(left, min)
+    }
+    fn expr_tail(&mut self, mut left: Expr, min: u8) -> Result<Expr, Diagnostic> {
+        let start = left.span;
         loop {
             if min <= 90 {
                 let end = match self.token().kind {
@@ -561,14 +568,7 @@ impl Parser {
             } else {
                 precedence + 1
             })?;
-            left = Expr {
-                span: start.through(right.span),
-                kind: ExprKind::Binary {
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                },
-            };
+            left = self.binary_expression(op, left, right, start)?;
             if non_assoc {
                 let next = match &self.token().kind {
                     Kind::Op(s) | Kind::Ident(s) => binding_power(s),
@@ -581,6 +581,76 @@ impl Parser {
             }
         }
         Ok(left)
+    }
+    fn binary_expression(
+        &self,
+        op: String,
+        left: Expr,
+        right: Expr,
+        start: Span,
+    ) -> Result<Expr, Diagnostic> {
+        if op == "compose" {
+            self.compose_precedence(&left, &right)?;
+        }
+        Ok(Expr {
+            span: start.through(right.span),
+            kind: ExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+        })
+    }
+    fn compose_precedence(&self, left: &Expr, right: &Expr) -> Result<(), Diagnostic> {
+        for (position, operand) in [left, right].into_iter().enumerate() {
+            let other_operator = match &operand.kind {
+                ExprKind::Binary { op, .. } => op != "compose",
+                ExprKind::Unary { .. } => position == 0,
+                _ => false,
+            };
+            if other_operator && !self.parenthesized(operand.span) {
+                return Err(Diagnostic::new(
+                    operand.span,
+                    "compose mixed with another operator requires explicit parentheses",
+                ));
+            }
+        }
+        if matches!(right.kind, ExprKind::Unary { .. })
+            && !self.parenthesized(right.span)
+            && self.word("compose")
+        {
+            return Err(Diagnostic::new(
+                right.span,
+                "compose after a unary expression requires explicit parentheses",
+            ));
+        }
+        Ok(())
+    }
+    fn parenthesized(&self, span: Span) -> bool {
+        let Some(start) = self
+            .tokens
+            .iter()
+            .position(|token| token.span.start == span.start && token.kind == Kind::Left('('))
+        else {
+            return false;
+        };
+        if self.tokens[start].kind != Kind::Left('(') {
+            return false;
+        }
+        let mut depth = 0;
+        for token in &self.tokens[start..] {
+            match token.kind {
+                Kind::Left(_) => depth += 1,
+                Kind::Right(_) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return token.span.end == span.end;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
     fn arguments(&mut self, closer: char) -> Result<Vec<Argument>, Diagnostic> {
         let mut args = vec![];
@@ -1077,6 +1147,7 @@ fn reserved(name: &str) -> bool {
 
 fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
     Some(match op {
+        "compose" => (0, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
         ".." | "..=" | "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),

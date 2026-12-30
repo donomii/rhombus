@@ -1,0 +1,70 @@
+#lang rhombus
+import "compose/support.rhm" as support
+fun identity(x): x
+def text = to_string compose math.abs
+check text(-7/2) ~is "7/2"
+check support.saved(-3) ~is "3"
+check (math.abs compose support.add)(-5, 1) ~is 4
+check (to_string compose math.abs compose math.round)(-3/2) ~is "2"
+check ((#false || to_string) compose math.abs)(-2) ~is "2"
+check (to_string compose (math.abs || math.round))(-2) ~is "2"
+// Factory operands run once, left to right; calls run pre before post.
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+fun post(x):
+  log := log +& "q"
+  x * 2
+fun pre(a, b):
+  log := log +& "p"
+  a + b
+def f = mark("L", post) compose mark("R", pre)
+check log ~is "LR"
+check f(1, 2) ~is 6
+check log ~is "LRpq"
+log := ""
+check (mark("L", post) compose mark("R", pre))(& mark("a", [1]), mark("b", 2)) ~is 6
+check log ~is "abLRpq"
+// The pre function determines required, optional, rest and builtin arities.
+fun optional(x = 2, y = 3): x + y
+def opt = math.abs compose optional
+check opt() ~is 5
+check opt(-4) ~is 1
+check opt(-4, 2) ~is 2
+fun rest(x, & xs): x + math.sum(& xs)
+check (List compose rest)(1, 2, 3) ~is [6]
+fun zero(): 9
+check (List compose zero)() ~is [9]
+check (math.abs compose math.sum)() ~is 0
+check (math.abs compose math.sum)(-3, 1) ~is 2
+check [1, -2, 3].map(math.abs compose identity) ~is [1, 2, 3]
+check (List compose support.add).map([1, 2], [3, 4]) ~is [[4], [6]]
+fun less(a, b): a < b
+check [3, 1, 2].sort(identity compose less) ~is [1, 2, 3]
+// Composition captures function values; the functions retain their live captures.
+def mutable bias = 1
+fun biased(x): x + bias
+def live = identity compose biased
+bias := 2
+check live(3) ~is 5
+def mutable choice = math.abs
+def chosen = List compose choice
+choice := math.round
+check chosen(-3/2) ~is [3/2]
+check chosen ~is chosen
+check (identity compose identity) == identity ~is #false
+// Pre/post function bodies and outer callers retain native tail transfers.
+fun relay(n, x): if n == 0 | x | relay(n - 1, x)
+fun relay_one(x): relay(10000, x)
+check (relay_one compose math.abs)(-7) ~is 7
+check (List compose relay_one)(8) ~is [8]
+fun tail(n): if n == 0 | text(-3) | tail(n - 1)
+check tail(10000) ~is "3"
+def mutable chain = identity
+def mutable i = 0
+while i < 1000:
+  chain := chain compose identity
+  i := i + 1
+check chain(7) ~is 7
+println("native composition checks passed")
