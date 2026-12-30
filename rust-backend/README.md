@@ -15,6 +15,8 @@ From this directory:
 ```sh
 cargo build --workspace --locked
 cargo run -p rhombus-rust-compiler -- check examples/core.rhm
+cargo run -p rhombus-rust-compiler -- run examples/core.rhm --offline
+# native core checks passed
 cargo run -p rhombus-rust-compiler -- build examples/factorial.rhm -o factorial --offline
 ./factorial
 # 815915283247897734345611269596115894272000000000
@@ -38,6 +40,21 @@ Commands:
 * `rhombusc build FILE.rhm -o NEW_EXECUTABLE [--offline]`: build a native executable
   using Cargo/rustc. The compiler embeds the runtime's Rust source, so the installed
   compiler does not need to find the source checkout again.
+* `rhombusc run FILE.rhm [--offline]`: check the module graph, build a temporary
+  native executable, then execute it. This rebuilds on every invocation and
+  requires Cargo/rustc and the native linker, just like `build`. It does not
+  interpret the source or invoke Scheme/Racket.
+
+`run` inherits the caller's standard streams, environment and working directory,
+using Rust's public [Command::status API](https://doc.rust-lang.org/std/process/struct.Command.html#method.status).
+Normal child exit codes are propagated; language errors keep their original
+diagnostics and prior output without an extra launcher error. A child terminated
+without an exit code, such as by a signal on Unix, is reported as a failure with
+launcher exit code 1. The launcher does not install signal-forwarding handlers.
+No `-o` path, extra program arguments, or `--` argument forwarding are accepted.
+Temporary projects and executables are removed on normal completion and reported
+errors, including native failures. Cleanup is best-effort; abrupt termination of
+the launcher can leave temporary files behind.
 
 Output paths must be fresh. Existing files/directories are preserved. All build
 subprocesses use structured arguments, without a shell. Binary builds use a
