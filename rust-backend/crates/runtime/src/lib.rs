@@ -1022,6 +1022,18 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
             &right,
             op == "..=",
         )?))),
+        "in" | "!in" => {
+            let found = match right {
+                Value::List(values) => values.iter().any(|element| left.equals(element)),
+                Value::Range(range) => range::contains(&range, &left)?,
+                _ => {
+                    return Err(Error::new(
+                        "membership expected a list or range on the right",
+                    ))
+                }
+            };
+            Ok(Value::Bool(if op == "!in" { !found } else { found }))
+        }
         "==" => Ok(Value::Bool(left.equals(&right))),
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {

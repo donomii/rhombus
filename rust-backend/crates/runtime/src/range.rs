@@ -119,6 +119,10 @@ impl fmt::Display for Range {
     }
 }
 
+pub(crate) fn contains(range: &Range, value: &Value) -> Result<bool> {
+    Ok(range.includes(&integer(value)?))
+}
+
 pub(crate) fn method(range: &Rc<Range>, name: &str, args: &[Value]) -> Option<Result<Value>> {
     match name {
         "start" => Some(arity(args, 0).map(|()| {
@@ -172,7 +176,7 @@ pub(crate) fn method(range: &Rc<Range>, name: &str, args: &[Value]) -> Option<Re
         })()),
         "contains" => Some((|| {
             arity(args, 1)?;
-            Ok(Value::Bool(range.includes(&integer(&args[0])?)))
+            Ok(Value::Bool(contains(range, &args[0])?))
         })()),
         _ => None,
     }

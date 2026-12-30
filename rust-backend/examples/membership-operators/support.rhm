@@ -1,0 +1,7 @@
+#lang rhombus
+export items bounded unbounded search
+
+def items = [1,2,3]
+def bounded = -2 ..= 2
+def unbounded = 5 ..
+fun search(value, collection): value in collection

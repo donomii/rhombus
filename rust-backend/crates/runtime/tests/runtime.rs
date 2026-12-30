@@ -2972,3 +2972,117 @@ fn string_make_accepts_the_exact_utf8_byte_budget_without_splitting_scalars() {
     assert_eq!(text.chars().count(), 4_194_304);
     assert!(text.chars().all(|c| c == '😀'));
 }
+
+#[test]
+fn membership_operators_match_list_equality_and_negate_boolean_results() {
+    let rows = [
+        (n("1"), Value::list(vec![n("1")]), true),
+        (n("1.0"), Value::list(vec![n("1")]), false),
+        (n("#nan"), Value::list(vec![n("#nan")]), true),
+        (n("0.0"), Value::list(vec![n("-0.0")]), false),
+        (
+            Value::Bool(false),
+            Value::list(vec![Value::Bool(false)]),
+            true,
+        ),
+        (
+            Value::list(vec![n("1")]),
+            Value::list(vec![Value::list(vec![n("1")])]),
+            true,
+        ),
+        (
+            Value::Char('😀'),
+            Value::list(vec![Value::string("😀")]),
+            false,
+        ),
+        (
+            Value::Builtin("List"),
+            Value::list(vec![Value::Builtin("List")]),
+            true,
+        ),
+        (n("1"), Value::list(vec![]), false),
+    ];
+    for (value, list, expected) in rows {
+        for (op, expected) in [("in", expected), ("!in", !expected)] {
+            assert!(binary(op, value.clone(), list.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(expected)));
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let xs = Value::list(vec![n("1"), n("2"), n("3")]);
+    for target in [n("2"), n("4")] {
+        assert!(binary("in", target.clone(), xs.clone(), SITE)
+            .unwrap()
+            .equals(
+                &rt.method(xs.clone(), "contains", vec![target], SITE)
+                    .unwrap()
+            ));
+    }
+    assert!(xs.equals(&Value::list(vec![n("1"), n("2"), n("3")])));
+}
+
+#[test]
+fn membership_operators_test_ranges_without_enumerating_or_narrowing_bounds() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let huge = "100000000000000000000000000000000000000000000000000";
+    let unbounded = rt
+        .call(Value::Builtin("Range.from"), vec![n("-1")], SITE)
+        .unwrap();
+    for (value, range, expected) in [
+        (n("-2"), op("..=", "-2", "2"), true),
+        (n("2"), op("..", "-2", "2"), false),
+        (n("0"), op("..", "0", "0"), false),
+        (n("0"), op("..=", "0", "0"), true),
+        (n("2/1"), op("..=", "0", "2"), true),
+        (n(huge), op("..", "0", huge), false),
+        (n(huge), unbounded.clone(), true),
+        (n("-2"), unbounded.clone(), false),
+    ] {
+        assert!(binary("in", value.clone(), range.clone(), SITE)
+            .unwrap()
+            .equals(&Value::Bool(expected)));
+        assert!(binary("!in", value, range, SITE)
+            .unwrap()
+            .equals(&Value::Bool(!expected)));
+    }
+    for value in [n("2.0"), n("1/2"), n("#inf"), Value::Bool(false)] {
+        for operator in ["in", "!in"] {
+            assert_eq!(
+                binary(operator, value.clone(), unbounded.clone(), SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "unit.rhm:3:7: range expected an exact integer"
+            );
+        }
+    }
+}
+
+#[test]
+fn membership_operators_reject_strings_sequences_and_other_noncontainers() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let seq = rt
+        .method(op("..", "0", "3"), "to_sequence", vec![], SITE)
+        .unwrap();
+    for container in [
+        Value::string("abc"),
+        n("3"),
+        Value::Bool(false),
+        seq,
+        Value::module_bindings(vec![]),
+    ] {
+        for operator in ["in", "!in"] {
+            assert_eq!(
+                binary(operator, n("1"), container.clone(), SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "unit.rhm:3:7: membership expected a list or range on the right"
+            );
+        }
+    }
+}

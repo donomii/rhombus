@@ -2184,3 +2184,64 @@ fn native_string_constructor_errors_preserve_contracts_budget_effects_and_inner_
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_membership_operators_preserve_equality_lazy_ranges_guards_order_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/membership-operators.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native membership operator checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_membership_errors_evaluate_left_then_right_and_preserve_inner_locations() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n\"a\" in \"abc\"",
+            "case.rhm:2:1: membership expected a list or range on the right",
+            "before",
+        ),
+        (
+            "print(\"before\")\n2.0 !in (0 .. 3)",
+            "case.rhm:2:1: range expected an exact integer",
+            "before",
+        ),
+        (
+            "print(\"left\") !in print(\"right\")",
+            "case.rhm:1:1: membership expected a list or range on the right",
+            "leftright",
+        ),
+        (
+            "fun fail():\n  print(\"left\")\n  error(\"left failed\")\nfail() in print(\"right\")",
+            "case.rhm:3:3: left failed",
+            "left",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
