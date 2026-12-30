@@ -1,0 +1,44 @@
+#lang rhombus
+import "numeric-rounding/support.rhm" as saved
+import "numeric-rounding/shadow.rhm" as user
+check math.abs(-5/3) ~is 5/3
+check math.abs(-0.0) ~is 0.0
+check math.floor(-5/2) ~is -3
+check math.ceiling(-5/2) ~is -2
+check math.truncate(-5/2) ~is -2
+check math.round(-7/2) ~is -4
+check math.round(-5/2) ~is -2
+check math.round(-3/2) ~is -2
+check math.round(-1/2) ~is 0
+check math.round(1/2) ~is 0
+check math.round(3/2) ~is 2
+check math.round(5/2) ~is 2
+check math.round(7/2) ~is 4
+check math.round(9007199254740995/2) ~is 4503599627370498
+check math.floor(1000000000000000000000000000001/2) ~is 500000000000000000000000000000
+check math.round(500000000000000000001/1000000000000000000000) ~is 1
+check math.round(499999999999999999999/1000000000000000000000) ~is 0
+check math.round(-0.5) ~is -0.0
+check math.ceiling(-0.5) ~is -0.0
+check math.truncate(-0.5) ~is -0.0
+check math.floor(-0.0) ~is -0.0
+check math.round(2.5) ~is 2.0
+check math.floor(1.75) ~is 1.0
+check math.ceiling(1.75) ~is 2.0
+check math.truncate(1.75) ~is 1.0
+for (f in [math.abs, math.floor, math.ceiling, math.round, math.truncate]):
+  check to_string(f(0.0 / 0.0)) ~is "#nan"
+  check to_string(f(1.0 / 0.0)) ~is "#inf"
+check to_string(math.abs(-1.0 / 0.0)) ~is "#inf"
+check to_string(math.floor(-1.0 / 0.0)) ~is "#neginf"
+// Native functions remain first-class, exportable and usable as unary callbacks.
+check [-3/2, -1/2, 1/2, 3/2, 5/2].map(saved.round_value) ~is [-2, 0, 0, 2, 2]
+check math.floor.map([-3/2, 1/2, 3/2]) ~is [-2, 0, 1]
+check saved.round_value ~is math.round
+check user.observed ~is 101
+fun use(x, callback = saved.floor_value): callback(x)
+check use(7/2) ~is 3
+check math.round(& [5/2]) ~is 2
+fun relay(n, x): if n == 0 | math.round(x) | relay(n - 1, x)
+check relay(10000, 7/2) ~is 4
+println("native numeric rounding checks passed")

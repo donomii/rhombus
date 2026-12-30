@@ -1,0 +1,5 @@
+#lang rhombus
+def round_value = math.round
+def floor_value = math.floor
+fun abs(x): x + 100
+export round_value floor_value abs

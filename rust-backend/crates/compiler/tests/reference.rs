@@ -42,6 +42,7 @@ fn native_output_matches_the_public_reference() {
         "function-iteration",
         "list-sort",
         "while",
+        "numeric-rounding",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

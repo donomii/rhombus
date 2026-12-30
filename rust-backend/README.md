@@ -698,6 +698,29 @@ the numeric rules of the corresponding loop reducers. Argument expressions and
 call splices finish before native value validation. Every supplied value must be
 a number, including arguments following an exact zero product.
 
+`math.abs`, `math.floor`, `math.ceiling`, `math.round`, and `math.truncate`
+accept one numeric argument. Exact inputs produce exact results: absolute value
+preserves rational fractions, and rounding produces arbitrary-precision exact
+integers without a floating-point conversion. `floor` rounds toward negative
+infinity, `ceiling` toward positive infinity, and `truncate` toward zero. `round`
+chooses the nearest integer, resolving exact halfway cases toward the even
+integer, including for negative values.
+
+Inexact inputs remain inexact. Rounding preserves negative zero when appropriate;
+`abs(-0.0)` produces positive `0.0`. Infinity and NaN remain inexact infinity/NaN,
+with absolute value removing a negative infinity's sign. These functions can be
+saved/exported, used as unary callbacks, called through list splices, or used as
+native tail-call targets. Arity is checked before numeric value validation;
+argument expressions finish before either check. Callback arity is checked even
+for empty inputs, including rejection as a two-argument sorting comparator.
+Complex numbers, static Flonum specialization, other math functions and the full
+numeric annotation protocol remain outside the current subset.
+
+`examples/numeric-rounding.rhm` covers rational ties, values beyond float
+precision, signed zero, non-finite values, imported prefix shadowing, saved
+exports/defaults, callbacks and 10,000 native tail transfers. It also runs in the
+optional comparison against the public number implementation.
+
 `Char.from_int` accepts one exact integer Unicode scalar: `0..=0x10FFFF`, excluding
 `0xD800..=0xDFFF`. Inexact integers, fractions, negatives, surrogates and values
 above the Unicode limit are errors. NUL and supplementary characters are
