@@ -1569,3 +1569,50 @@ fn native_function_iteration_errors_validate_before_callbacks_and_keep_inner_sit
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_sort_preserves_stability_callbacks_exports_exactness_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-sort.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list sort checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_sort_errors_validate_small_inputs_and_preserve_inner_sites_and_prior_output() {
+    for (source, expected, output) in [
+        ("[].sort(9)", "case.rhm:1:1: expected a function accepting 2 arguments", ""),
+        ("fun unary(x): print(\"body\")\n[1].sort(unary)", "function accepting 2 arguments", ""),
+        ("[1].sort(1, 2)", "expected 0 to 1 arguments; got 2", ""),
+        ("print(\"before\")\n[1, \"a\"].sort()", "case.rhm:2:1: expected a number", "before"),
+        ("fun bad(a, b):\n  print(\"comparison\")\n  error(\"sort failure\")\n[3, 2, 1].sort(bad)", "case.rhm:3:3: sort failure", "comparison"),
+        ("[2, 1].sort(print(\"argument\"))", "function accepting 2 arguments", "argument"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

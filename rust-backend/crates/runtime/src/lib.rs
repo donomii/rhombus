@@ -679,6 +679,27 @@ impl<'a> Runtime<'a> {
                     .ok_or_else(|| Error::new(format!("invalid list {name} bounds")))?;
                 Ok(Value::list(result.to_vec()))
             }
+            "sort" => {
+                arity_range(&args, 0, 1)?;
+                let xs = receiver.as_list()?;
+                let callback = args.first();
+                if let Some(callback) = callback {
+                    callback.callback_arity(2)?;
+                }
+                stable_list_sort(xs, |left, right| {
+                    if let Some(callback) = callback {
+                        self.call(callback.clone(), vec![left.clone(), right.clone()], site)
+                            .map(|result| result.truthy())
+                    } else {
+                        match (left, right) {
+                            (Value::String(left), Value::String(right)) => Ok(left < right),
+                            _ => binary_inner("<", left.clone(), right.clone())
+                                .map(|result| result.truthy()),
+                        }
+                    }
+                })
+                .map(Value::list)
+            }
             "map" | "for_each" | "find" | "find_index" => {
                 arity(&args, 1)?;
                 let xs = receiver.as_list()?;
@@ -709,6 +730,43 @@ impl<'a> Runtime<'a> {
             _ => Err(Error::new(format!("unsupported method {name}"))),
         }
     }
+}
+
+// Bottom-up stable merging permits fallible, effectful comparisons without
+// panicking on inconsistent user comparators or calling them after an error.
+// Prefer the left element on ties; scratch space and input remain private.
+fn stable_list_sort(
+    values: &[Value],
+    mut less: impl FnMut(&Value, &Value) -> Result<bool>,
+) -> Result<Vec<Value>> {
+    let length = values.len();
+    let mut current = values.to_vec();
+    let mut scratch = Vec::with_capacity(length);
+    let mut width = 1;
+    while width < length {
+        scratch.clear();
+        let mut start = 0;
+        while start < length {
+            let middle = start.saturating_add(width).min(length);
+            let end = middle.saturating_add(width).min(length);
+            let (mut left, mut right) = (start, middle);
+            while left < middle && right < end {
+                if less(&current[right], &current[left])? {
+                    scratch.push(current[right].clone());
+                    right += 1;
+                } else {
+                    scratch.push(current[left].clone());
+                    left += 1;
+                }
+            }
+            scratch.extend_from_slice(&current[left..middle]);
+            scratch.extend_from_slice(&current[right..end]);
+            start = end;
+        }
+        std::mem::swap(&mut current, &mut scratch);
+        width = width.saturating_mul(2);
+    }
+    Ok(current)
 }
 
 fn io_error(e: std::io::Error) -> Error {

@@ -1671,3 +1671,207 @@ fn function_iteration_checks_builtin_callback_arity_and_preserves_inner_failures
         .unwrap()
         .equals(&n("1")));
 }
+
+#[test]
+fn list_sort_preserves_exactness_unicode_stability_and_original_values() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (input, expected) in [
+        (
+            Value::list(vec![
+                n("9007199254740993"),
+                n("9007199254740992.0"),
+                n("1/3"),
+                n("-2"),
+            ]),
+            "[-2, 1/3, 9007199254740992.0, 9007199254740993]",
+        ),
+        (
+            Value::list(vec![
+                Value::string("😀"),
+                Value::string("λ"),
+                Value::string(""),
+                Value::string("A"),
+            ]),
+            "[\"\", \"A\", \"λ\", \"😀\"]",
+        ),
+        (
+            Value::list(vec![Value::Char('😀'), Value::Char('A'), Value::Char('λ')]),
+            "[Char\"A\", Char\"λ\", Char\"😀\"]",
+        ),
+        (Value::list(vec![]), "[]"),
+        (Value::list(vec![Value::Bool(false)]), "[#false]"),
+    ] {
+        let original = input.to_string();
+        let result = rt.method(input.clone(), "sort", vec![], SITE).unwrap();
+        assert_eq!(result.to_string(), expected);
+        assert_eq!(input.to_string(), original);
+    }
+    fn key(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let calls = binary("+", rt.get(env, "calls", SITE)?, n("1"), SITE)?;
+        rt.assign(env, "calls", calls, SITE)?;
+        // Growing the environment arena must not invalidate any sort inputs.
+        rt.scope(Some(env));
+        Ok(Step::Return(binary(
+            "<",
+            index(args[0].clone(), n("0"), SITE)?,
+            index(args[1].clone(), n("0"), SITE)?,
+            SITE,
+        )?))
+    }
+    let env = rt.scope(None);
+    rt.declare(env, "calls", true);
+    rt.initialize(env, "calls", n("0"));
+    let input = Value::list(
+        (0..4096)
+            .rev()
+            .map(|i| {
+                Value::list(vec![
+                    Value::Number(number::Number::integer(i % 17)),
+                    Value::Number(number::Number::integer(i)),
+                ])
+            })
+            .collect(),
+    );
+    let result = rt
+        .method(
+            input.clone(),
+            "sort",
+            vec![Value::function(2, env, key)],
+            SITE,
+        )
+        .unwrap();
+    // Equal-key rows keep their descending original order, including uneven runs.
+    let mut expected = Vec::new();
+    for key in 0..17 {
+        for i in (0..4096).rev().filter(|i| i % 17 == key) {
+            expected.push(Value::list(vec![
+                Value::Number(number::Number::integer(key)),
+                Value::Number(number::Number::integer(i)),
+            ]));
+        }
+    }
+    assert!(result.equals(&Value::list(expected)));
+    assert!(
+        binary("<=", rt.get(env, "calls", SITE).unwrap(), n("49152"), SITE)
+            .unwrap()
+            .truthy()
+    );
+    assert_eq!(
+        index(index(input, n("0"), SITE).unwrap(), n("1"), SITE)
+            .unwrap()
+            .to_string(),
+        "4095"
+    );
+}
+
+#[test]
+fn list_sort_validates_comparators_before_even_empty_or_singleton_inputs() {
+    fn unused(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        panic!("comparator must not run")
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    for input in [Value::list(vec![]), Value::list(vec![n("1")])] {
+        for callback in [
+            n("9"),
+            Value::function(1, env, unused),
+            Value::function(3, env, unused),
+            Value::Builtin("Char.from_int"),
+        ] {
+            let error = rt
+                .method(input.clone(), "sort", vec![callback], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: expected a function accepting 2 arguments"
+            );
+        }
+        for callback in [
+            Value::function(2, env, unused),
+            Value::function_with_defaults(1, 3, env, unused),
+            Value::function_with_rest(0, env, unused),
+            Value::Builtin("math.sum"),
+        ] {
+            assert!(rt
+                .method(input.clone(), "sort", vec![callback], SITE)
+                .unwrap()
+                .equals(&input));
+        }
+    }
+    assert!(rt
+        .method(n("1"), "sort", vec![], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("expected a list"));
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![n("1"), n("2")], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("0 to 1"));
+    for input in [
+        Value::list(vec![Value::Bool(false), Value::Bool(true)]),
+        Value::list(vec![n("1"), Value::string("a")]),
+    ] {
+        assert!(rt.method(input, "sort", vec![], SITE).is_err());
+    }
+}
+
+#[test]
+fn list_sort_stops_on_inner_errors_and_handles_inconsistent_comparators_without_panicking() {
+    fn fail(rt: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        rt.call(Value::Builtin("print"), vec![Value::string("once")], SITE)?;
+        Err(Error::new("comparison failed").at(Site {
+            file: "sort-callback.rhm",
+            line: 8,
+            column: 4,
+        }))
+    }
+    fn constant(rt: &mut Runtime<'_>, env: EnvId, _: Vec<Value>) -> Result<Step> {
+        Ok(Step::Return(rt.get(env, "result", SITE)?))
+    }
+    let mut out = Vec::new();
+    {
+        let mut rt = Runtime::new(&mut out);
+        let env = rt.scope(None);
+        let input = Value::list(vec![n("3"), n("1"), n("2")]);
+        let error = rt
+            .method(
+                input.clone(),
+                "sort",
+                vec![Value::function(2, env, fail)],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "sort-callback.rhm:8:4: comparison failed"
+        );
+        for value in [Value::Bool(false), Value::Bool(true), n("0"), Value::Void] {
+            let scope = rt.scope(None);
+            rt.bind(scope, "result", value.clone());
+            let result = rt
+                .method(
+                    input.clone(),
+                    "sort",
+                    vec![Value::function(2, scope, constant)],
+                    SITE,
+                )
+                .unwrap();
+            // Inconsistent comparators have no specified ordering, but sorting
+            // must still terminate and preserve every original element.
+            let restored = rt.method(result.clone(), "sort", vec![], SITE).unwrap();
+            assert_eq!(restored.to_string(), "[1, 2, 3]");
+            if !value.truthy() {
+                assert!(result.equals(&input));
+            }
+            assert_eq!(input.to_string(), "[3, 1, 2]");
+        }
+    }
+    assert_eq!(out, b"once");
+}

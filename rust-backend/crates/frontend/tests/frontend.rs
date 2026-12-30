@@ -1441,3 +1441,24 @@ fn imported_function_prefix_keeps_its_own_iteration_exports() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["Function.map", "Function.for_each"]);
 }
+
+#[test]
+fn list_sort_resolves_callbacks_splices_and_imported_prefixes() {
+    for source in [
+        "[3, 1, 2].sort()",
+        "fun less(a, b): a < b\n[3, 1, 2].sort(less)",
+        "[3, 1, 2].sort(& [])",
+        "import \"other.rhm\" as List\nList.sort([1])",
+    ] {
+        assert!(check(source).is_ok(), "{source}");
+    }
+    for (source, message) in [
+        ("[1].sort(missing)", "unbound identifier missing"),
+        (
+            "List.sort([1])",
+            "List.sort namespace form is not implemented",
+        ),
+    ] {
+        assert!(check(source).err().unwrap().message.contains(message));
+    }
+}

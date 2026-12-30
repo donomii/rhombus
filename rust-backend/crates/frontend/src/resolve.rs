@@ -12,6 +12,7 @@ pub const METHODS: &[&str] = &[
     "map",
     "find_index",
     "for_each",
+    "sort",
     "to_string",
     "insert",
     "delete",
@@ -311,6 +312,9 @@ impl Resolver<'_> {
             .any(|scope| scope.contains_key(prefix))
         {
             return Ok(false);
+        }
+        if prefix == "List" && member == "sort" {
+            return Err(Diagnostic::new(span, "List.sort namespace form is not implemented; use list.sort(comparator) on a list value"));
         }
         if prefix == "List" && matches!(member, "map" | "for_each") {
             return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
