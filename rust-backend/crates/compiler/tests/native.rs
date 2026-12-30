@@ -2290,3 +2290,87 @@ fn native_range_precedence_errors_preserve_inner_bound_and_operand_sites() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_numeric_conversions_support_binary_rationals_boundaries_exports_callbacks_and_tail_calls()
+{
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/numeric-conversions.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native numeric conversion checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_conversions_reject_nonfinite_exactness_and_preserve_validation_sites_and_effects()
+{
+    for (source, expected, output) in [
+        (
+            "math.exact(#inf)",
+            "case.rhm:1:1: math.exact expected a finite real number",
+            "",
+        ),
+        (
+            "math.exact(#neginf)",
+            "case.rhm:1:1: math.exact expected a finite real number",
+            "",
+        ),
+        (
+            "math.exact(#nan)",
+            "case.rhm:1:1: math.exact expected a finite real number",
+            "",
+        ),
+        (
+            "math.inexact(print(\"argument\"))",
+            "case.rhm:1:1: expected a number",
+            "argument",
+        ),
+        (
+            "math.exact(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "math.inexact()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        ("[].sort(math.exact)", "function accepting 2 arguments", ""),
+        (
+            "math.inexact.map([], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun convert(x):\n  print(x)\n  math.exact(x)\n[1.0, #nan, 2.0].map(convert)",
+            "case.rhm:3:3: math.exact expected a finite real number",
+            "1.0#nan",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

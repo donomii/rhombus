@@ -1550,7 +1550,9 @@ fn while_imported_member_checks_visit_the_condition_guards_and_body_even_when_un
 
 #[test]
 fn unary_numeric_members_resolve_values_callbacks_and_shadowed_imports() {
-    for name in ["abs", "floor", "ceiling", "round", "truncate"] {
+    for name in [
+        "abs", "floor", "ceiling", "round", "truncate", "exact", "inexact",
+    ] {
         check(&format!(
             "def f = math.{name}\nf(-5/2)\n[1/2].map(f)\nmath.{name}(& [1/2])"
         ))

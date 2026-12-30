@@ -1998,6 +1998,8 @@ fn native_unary_numeric_functions_are_saved_unary_callbacks_with_source_located_
         ("ceiling", "-1"),
         ("round", "-2"),
         ("truncate", "-1"),
+        ("exact", "-3/2"),
+        ("inexact", "-1.5"),
     ] {
         let function = rt.member(prefix.clone(), name, SITE).unwrap();
         assert!(rt
@@ -3084,5 +3086,92 @@ fn membership_operators_reject_strings_sequences_and_other_noncontainers() {
                 "unit.rhm:3:7: membership expected a list or range on the right"
             );
         }
+    }
+}
+
+#[test]
+fn numeric_conversions_recover_binary_rationals_and_round_trip_finite_float_boundaries() {
+    use rhombus_rust_runtime::number::Number;
+    assert!(Number::parse("0.1")
+        .unwrap()
+        .to_exact()
+        .unwrap()
+        .equals(&Number::parse("3602879701896397/36028797018963968").unwrap()));
+    for source in ["0", "-3/7", "123456789012345678901234567890123456789/17"] {
+        let input = Number::parse(source).unwrap();
+        assert!(input.to_exact().unwrap().equals(&input));
+    }
+    // Exercise both signs, subnormals, normal/subnormal boundary, maximum finite,
+    // and representative significands. Conversion must preserve every binary bit
+    // except that exact arithmetic has only one zero.
+    for bits in [
+        0,
+        1,
+        2,
+        0x000f_ffff_ffff_ffff,
+        0x0010_0000_0000_0000,
+        0x3fb9_9999_9999_999a,
+        0x3ff0_0000_0000_0001,
+        0x7fef_ffff_ffff_ffff,
+    ] {
+        for sign in [0, 1 << 63] {
+            let input = f64::from_bits(bits | sign);
+            let exact = Number::Inexact(input).to_exact().unwrap();
+            assert!(matches!(exact, Number::Exact(_)));
+            let expected = if input == 0.0 { 0 } else { input.to_bits() };
+            assert_eq!(exact.as_f64().to_bits(), expected);
+        }
+    }
+    for input in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert_eq!(
+            Number::Inexact(input).to_exact().unwrap_err().message,
+            "math.exact expected a finite real number"
+        );
+    }
+}
+
+#[test]
+fn numeric_conversions_round_exact_ratios_and_preserve_existing_inexact_values() {
+    use rhombus_rust_runtime::number::Number;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (input, expected) in [
+        ("1/3".to_owned(), 1.0 / 3.0),
+        ("9007199254740993".to_owned(), 9007199254740992.0),
+        ("9007199254740995".to_owned(), 9007199254740996.0),
+        (format!("1{}", "0".repeat(400)), f64::INFINITY),
+        (format!("-1/1{}", "0".repeat(400)), -0.0),
+        (
+            format!("1{}1/3{}1", "0".repeat(399), "0".repeat(399)),
+            1.0 / 3.0,
+        ),
+    ] {
+        let result = rt
+            .call(Value::Builtin("math.inexact"), vec![n(&input)], SITE)
+            .unwrap();
+        assert!(
+            result.equals(&Value::Number(Number::Inexact(expected))),
+            "{input}: {result}"
+        );
+    }
+    for bits in [
+        0,
+        1 << 63,
+        1,
+        f64::INFINITY.to_bits(),
+        f64::NEG_INFINITY.to_bits(),
+        0x7ff8_1234_5678_9abc,
+    ] {
+        let result = rt
+            .call(
+                Value::Builtin("math.inexact"),
+                vec![Value::Number(Number::Inexact(f64::from_bits(bits)))],
+                SITE,
+            )
+            .unwrap();
+        let Value::Number(Number::Inexact(result)) = result else {
+            panic!()
+        };
+        assert_eq!(result.to_bits(), bits);
     }
 }

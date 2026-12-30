@@ -1,0 +1,6 @@
+#lang rhombus
+def exact_value = math.exact
+def inexact_value = math.inexact
+fun exact(x): x + 100
+fun inexact(x): x + 200
+export exact_value inexact_value exact inexact

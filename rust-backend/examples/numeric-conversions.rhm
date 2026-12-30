@@ -1,0 +1,42 @@
+#lang rhombus
+import "numeric-conversions/support.rhm" as saved
+import "numeric-conversions/shadow.rhm" as user
+check math.exact(0.1) ~is 3602879701896397/36028797018963968
+check math.exact(-1.5) ~is -3/2
+check math.exact(-0.0) ~is 0
+check math.exact(1/3) ~is 1/3
+check math.exact(123456789012345678901234567890/17) ~is 123456789012345678901234567890/17
+check math.inexact(1/3) ~is 0.3333333333333333
+check math.inexact(0) ~is 0.0
+check math.inexact(-0.0) ~is -0.0
+check math.inexact(9007199254740993) ~is 9007199254740992.0
+check math.inexact(9007199254740995) ~is 9007199254740996.0
+check math.inexact(10 ** 400) ~is #inf
+check math.inexact(-1 / (10 ** 400)) ~is -0.0
+// Convert ratios before rounding, even when neither integer fits a float.
+check math.inexact(((10 ** 400) + 1) / (3 * (10 ** 400) + 1)) ~is math.inexact(1/3)
+for (x in [#inf, #neginf, #nan, -0.0, 5e-324, 2.2250738585072014e-308, 1.7976931348623157e308]):
+  check math.inexact(x) ~is x
+for (x in [5e-324, -5e-324, 2.2250738585072014e-308, 0.1, -1.7976931348623157e308]):
+  check math.inexact(math.exact(x)) ~is x
+check saved.exact_value ~is math.exact
+check saved.inexact_value ~is math.inexact
+check user.observed ~is [101, 201]
+check [0.5, 0.25, -1.5].map(saved.exact_value) ~is [1/2, 1/4, -3/2]
+check math.inexact.map([1/2, 1/4, -3/2]) ~is [0.5, 0.25, -1.5]
+check [].map(math.exact) ~is []
+fun use(x, convert = saved.exact_value): convert(x)
+check use(0.5) ~is 1/2
+check math.exact(& [0.125]) ~is 1/8
+def round_trip = math.inexact compose math.exact
+check round_trip(0.1) ~is 0.1
+def mutable seen = []
+fun observe(x):
+  seen := seen ++ [x]
+  x
+check math.inexact(observe(1/2)) ~is 0.5
+check seen ~is [1/2]
+fun relay(n, x, convert): if n == 0 | convert(x) | relay(n - 1, x, convert)
+check relay(10000, 0.5, saved.exact_value) ~is 1/2
+check relay(10000, 1/2, saved.inexact_value) ~is 0.5
+println("native numeric conversion checks passed")

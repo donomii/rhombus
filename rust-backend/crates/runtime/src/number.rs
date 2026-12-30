@@ -86,6 +86,17 @@ impl Number {
             }),
         }
     }
+    /// Recover the exact binary rational represented by a finite machine float.
+    /// Existing exact values keep their arbitrary precision; non-finite values
+    /// have no exact real representation.
+    pub fn to_exact(&self) -> Result<Self> {
+        match self {
+            Self::Exact(_) => Ok(self.clone()),
+            Self::Inexact(n) => BigRational::from_float(*n)
+                .map(Self::Exact)
+                .ok_or_else(|| Error::new("math.exact expected a finite real number")),
+        }
+    }
     pub fn negate(&self) -> Self {
         match self {
             Self::Exact(n) => Self::Exact(-n),
