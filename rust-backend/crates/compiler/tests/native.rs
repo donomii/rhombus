@@ -2528,3 +2528,64 @@ fn native_symbol_keyword_errors_preserve_literal_pattern_sites_and_argument_effe
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_type_predicates_support_numeric_classes_imports_guards_short_circuiting_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/type-predicates.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native type predicate checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_type_predicates_preserve_operand_errors_effects_and_non_tail_call_limits() {
+    for (source, expected, output) in [
+        (
+            "fun fail():\n  print(\"inside\")\n  error(\"value failed\")\nfail() is_a Any",
+            "case.rhm:3:3: value failed",
+            "inside",
+        ),
+        (
+            "fun f(): 1\nf(print(\"argument\")) is_a Int",
+            "case.rhm:2:1: expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "1 is_a Int + print(\"right\")",
+            "case.rhm:1:1: expected a number",
+            "right",
+        ),
+        (
+            "fun loop(): loop() is_a Any\nloop()",
+            "native non-tail call depth limit",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

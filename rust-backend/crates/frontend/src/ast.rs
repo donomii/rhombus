@@ -1,5 +1,12 @@
 use crate::diagnostic::Span;
 
+/// Closed predicate-only annotation subset; annotation names are not values.
+pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
+    "Any", "Never", "Boolean", "True", "False", "Number", "Real", "Rational", "Exact", "Inexact",
+    "Int", "Nat", "Integral", "Flonum", "Char", "String", "Symbol", "Keyword", "List", "Function",
+    "Range", "Void",
+];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
     pub body: Block,
@@ -162,6 +169,12 @@ pub enum ExprKind {
     },
     RangeFrom {
         start: Box<Expr>,
+    },
+    TypeTest {
+        value: Box<Expr>,
+        annotation: String,
+        annotation_span: Span,
+        inverted: bool,
     },
     Binary {
         op: String,

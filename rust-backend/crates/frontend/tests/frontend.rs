@@ -2083,3 +2083,106 @@ fn symbol_keyword_conversions_resolve_native_values_and_respect_module_prefix_sh
         ]
     );
 }
+
+#[test]
+fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        let expr = expression(&format!("1 is_a {annotation}"));
+        let ExprKind::TypeTest {
+            value,
+            annotation: parsed,
+            annotation_span,
+            inverted,
+        } = expr.kind
+        else {
+            panic!()
+        };
+        assert_eq!(parsed, *annotation);
+        assert!(!inverted);
+        assert!(matches!(value.kind, ExprKind::Number(ref n) if n == "1"));
+        assert_eq!(annotation_span.start, 7);
+        assert_eq!(expr.span.end, 7 + annotation.len());
+        check(&format!("1 !is_a ({annotation})")).unwrap();
+    }
+    assert!(matches!(
+        expression("1 ! is_a Int").kind,
+        ExprKind::TypeTest { inverted: true, .. }
+    ));
+    for source in [
+        "1 is_a",
+        "1 is_a Unknown",
+        "1 is_a List.of(Int)",
+        "1 is_a Int()",
+        "1 is_a (Int || String)",
+        "1 is_a !Int",
+        "1 is_a (Int, String)",
+        "def x :: Int = 1",
+        "1 :: Int",
+        "1 :~ Int",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!("1 is_a {}Int{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&nested).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn type_test_precedence_preserves_public_macro_chaining_and_grouping_requirements() {
+    for source in [
+        "1 + 2 is_a Int",
+        "!1 is_a Boolean",
+        "1 is_a Int == #true",
+        "1 is_a Int is_a Boolean",
+        "1 is_a Int && #true",
+        "1 !is_a String || #false",
+        "1 .. is_a Range",
+        "1 .. 3 is_a Range",
+        "(1 == 2) is_a Boolean",
+        "1 is_a Int + 1",
+        "1 is_a Int compose to_string",
+        "(1 is_a Int) in [#true]",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "1 == 2 is_a Boolean",
+        "1 < 2 is_a Boolean",
+        "1 in [] is_a Boolean",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let ExprKind::Binary { op, left, .. } = expression("1 is_a Int == #true").kind else {
+        panic!()
+    };
+    assert_eq!(op, "==");
+    assert!(matches!(left.kind, ExprKind::TypeTest { .. }));
+    let ExprKind::TypeTest { value, .. } = expression("1 .. is_a Range").kind else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::RangeFrom { .. }));
+}
+
+#[test]
+fn type_tests_reject_shadowed_annotations_and_visit_imported_value_members() {
+    for source in [
+        "def String = 3\n\"x\" is_a String",
+        "fun f(Int): 1 is_a Int",
+        "import \"user.rhm\" as List\n[] is_a List",
+        "1 is_a Int\ndef Int = 2",
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains("shadowed"),
+            "{source}"
+        );
+    }
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as m\nm.value is_a Int\nm.test() !is_a String").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["m.value", "m.test"]);
+}

@@ -1,0 +1,72 @@
+#lang rhombus
+import "type-predicates/support.rhm" as saved
+check 1 is_a Int ~is #true
+check 1.0 is_a Int ~is #false
+check -1 is_a Nat ~is #false
+check 0 is_a Nat ~is #true
+check (10 ** 400) is_a Nat ~is #true
+check 1/3 is_a Exact ~is #true
+check 1/3 is_a Integral ~is #false
+check -0.0 is_a Integral ~is #true
+check 1e300 is_a Integral ~is #true
+check 1.5 is_a Integral ~is #false
+check 1/3 is_a Number ~is #true
+check 1.0 is_a Inexact ~is #true
+check #nan is_a Flonum ~is #true
+check #inf is_a Real ~is #true
+check #neginf is_a Real ~is #true
+check #nan is_a Real ~is #true
+check #nan is_a Number ~is #true
+check #inf is_a Rational ~is #false
+check #nan is_a Integral ~is #false
+check 5e-324 is_a Rational ~is #true
+check #false is_a Boolean ~is #true
+check #false is_a False ~is #true
+check #false is_a True ~is #false
+check [] is_a True ~is #true
+check #void is_a Void ~is #true
+check Char"λ" is_a Char ~is #true
+check "λ😀" is_a String ~is #true
+check #'name is_a Symbol ~is #true
+check #'~name is_a Keyword ~is #true
+check [1, 2] is_a List ~is #true
+check 1 .. 3 is_a Range ~is #true
+check 1 .. is_a Range ~is #true
+check (1 ..).to_sequence() is_a Range ~is #false
+check "abc".to_sequence() is_a String ~is #false
+check List is_a Function ~is #true
+check math.exact is_a Function ~is #true
+check saved.is_integer is_a Function ~is #true
+check (to_string compose math.abs) is_a Function ~is #true
+check 1 !is_a String ~is #true
+check "a" ! is_a String ~is #false
+check 1 is_a ((Int)) ~is #true
+check 1 + 2 is_a Int ~is #true
+check !1 is_a Boolean ~is #true
+check 1 is_a Int == #true ~is #true
+check 1 is_a Int is_a Boolean ~is #true
+check (1 == 2) is_a Boolean ~is #true
+for (value in [1, 1/3, #nan, #false, [], #void, #'a, #'~a, "a", List, 1 ..]):
+  check value is_a Any ~is #true
+  check value is_a Never ~is #false
+check [1, 1.0, -2, "3"].map(saved.is_integer) ~is [#true, #false, #true, #false]
+check [#'a, #'~a].map(saved.is_keyword) ~is [#false, #true]
+def integers = for List (value in [1, 2.0, 3, "4"]):
+  keep_when value is_a Int
+  value
+check integers ~is [1, 3]
+check saved.number is_a Int ~is #true
+def mutable trace = ""
+fun observe(value):
+  trace := trace +& "once"
+  value
+check observe("a") !is_a Number ~is #true
+check trace ~is "once"
+trace := ""
+check #false && observe(1) is_a Int ~is #false
+check trace ~is ""
+check #true || observe(1) is_a Int ~is #true
+check trace ~is ""
+fun relay(n, value): if n == 0 | value is_a Int | relay(n - 1, value)
+check relay(10000, 7) ~is #true
+println("native type predicate checks passed")

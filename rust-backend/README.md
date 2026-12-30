@@ -52,6 +52,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
+* Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
+  truthiness and the supported collection/function/value types.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
   literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
@@ -1076,6 +1078,54 @@ covers the supported forms, module-prefix shadowing, callback arities, evaluatio
 order and 10,000 tail transfers, and is registered in the optional comparison
 against the public string implementation.
 
+## Primitive annotation predicates
+
+```rhombus
+check 1 is_a Int ~is #true
+check 1.0 is_a Int ~is #false
+check 1.0 is_a Integral ~is #true
+check "hello" !is_a Number ~is #true
+check [#'a, #'~a].map(fun (v): v is_a Keyword) ~is [#false, #true]
+```
+
+`value is_a Annotation` evaluates `value` once and returns a boolean;
+`!is_a` (also spelled `! is_a`) negates the test. The operand retains its
+ordinary evaluation and error behavior, even for `Any` and `Never`. The
+annotation is syntax, rather than a first-class value or a runtime function.
+This initial predicate-only subset accepts these primitive names, optionally
+inside parentheses:
+
+`Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `Rational`,
+`Exact`, `Inexact`, `Int`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
+`Symbol`, `Keyword`, `List`, `Function`, `Range`, and `Void`.
+
+`True` matches every value except `#false`; `Boolean` matches only the two
+boolean values. `Int` requires an exact integer, while `Nat` additionally
+requires nonnegativity, with no machine-size restriction. `Integral` also
+matches finite inexact integers, including negative floating zero. `Rational`
+matches exact rationals and finite floats. Infinity and NaN satisfy `Number`,
+`Real`, `Inexact`, and `Flonum` in the current real-number subset, but not
+`Rational` or `Integral`. Complex numbers remain unsupported. `Function` includes
+closures, composed functions and native function values; namespace and sequence
+objects are not functions. A range's sequence cursor is not a `Range` value.
+
+Arithmetic binds before a type test. Tests work with short-circuit operators,
+loop guards, imported values and ordinary user callbacks. The public `is_a`
+macro consumes its annotation and allows subsequent operators on the boolean
+result: `1 is_a Int == #true` is accepted. A preceding comparison needs grouping,
+as in `(1 == 2) is_a Boolean`. Annotation names shadowed by lexical expression
+bindings are diagnosed; they do not silently fall back to predefined annotations.
+Predicate operands are not tail calls, while a surrounding function can still
+transfer in tail position through its other branches.
+
+`examples/type-predicates.rhm` covers all supported annotations, numeric boundaries,
+annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
+and is registered in the optional public-reference comparison. Unknown,
+qualified, parameterized and combined annotations are rejected. Checked
+expressions/bindings (`::`), unchecked static annotations (`:~`), converters,
+user-defined annotations, static-information propagation, annotation exports,
+and repetition predicates remain unsupported.
+
 ## Symbols and keyword values
 
 ```rhombus
@@ -1574,7 +1624,7 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
-arithmetic and comparison operators; short-circuit and `compose` operators; `def` and
+arithmetic and comparison operators; primitive `is_a`/`!is_a` predicates; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered

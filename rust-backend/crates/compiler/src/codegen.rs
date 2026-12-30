@@ -637,6 +637,15 @@ impl Generator {
                 let values = self.elements(xs, out);
                 format!("Value::list({values})")
             }
+            ExprKind::TypeTest {
+                value,
+                annotation,
+                inverted,
+                ..
+            } => {
+                let value = self.expr(value, out);
+                format!("Value::Bool(annotation_matches(&{value}, {annotation:?}).map_err(|e| e.at({site}))? != {inverted})")
+            }
             ExprKind::RangeFrom { start } => {
                 let start = self.expr(start, out);
                 format!("rt.call(Value::Builtin(\"Range.from\"), vec![{start}], {site})?")

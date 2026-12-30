@@ -4,6 +4,7 @@ pub mod range;
 pub use range::iteration_sequence;
 mod string;
 
+use num_traits::Signed;
 use number::Number;
 use std::{collections::HashMap, fmt, io::Write, rc::Rc};
 
@@ -1081,6 +1082,53 @@ pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Resu
         }
     }
     Ok(())
+}
+
+/// Predicate-only primitive annotations. No conversion or static information
+/// is attached to a value; unknown names are errors instead of false matches.
+pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+    Ok(match annotation {
+        "Any" => true,
+        "Never" => false,
+        "Boolean" => matches!(value, Value::Bool(_)),
+        "True" => value.truthy(),
+        "False" => matches!(value, Value::Bool(false)),
+        "Number" | "Real" => matches!(value, Value::Number(_)),
+        "Exact" => matches!(value, Value::Number(Number::Exact(_))),
+        "Inexact" | "Flonum" => matches!(value, Value::Number(Number::Inexact(_))),
+        "Int" | "Nat" => match value {
+            Value::Number(Number::Exact(n)) => {
+                n.is_integer() && (annotation == "Int" || !n.is_negative())
+            }
+            _ => false,
+        },
+        "Rational" => match value {
+            Value::Number(Number::Exact(_)) => true,
+            Value::Number(Number::Inexact(n)) => n.is_finite(),
+            _ => false,
+        },
+        "Integral" => match value {
+            Value::Number(Number::Exact(n)) => n.is_integer(),
+            Value::Number(Number::Inexact(n)) => n.is_finite() && n.fract() == 0.0,
+            _ => false,
+        },
+        "Char" => matches!(value, Value::Char(_)),
+        "String" => matches!(value, Value::String(_)),
+        "Symbol" => matches!(value, Value::Symbol(_)),
+        "Keyword" => matches!(value, Value::Keyword(_)),
+        "List" => matches!(value, Value::List(_)),
+        "Function" => matches!(
+            value,
+            Value::Function(_) | Value::Composed(_) | Value::Builtin(_)
+        ),
+        "Range" => matches!(value, Value::Range(_)),
+        "Void" => matches!(value, Value::Void),
+        _ => {
+            return Err(Error::new(format!(
+                "unsupported primitive annotation {annotation}"
+            )))
+        }
+    })
 }
 
 pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {

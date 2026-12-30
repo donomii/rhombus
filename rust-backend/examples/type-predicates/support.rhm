@@ -1,0 +1,5 @@
+#lang rhombus
+fun is_integer(value): value is_a Int
+fun is_keyword(value): value is_a Keyword
+def number = 7
+export is_integer is_keyword number
