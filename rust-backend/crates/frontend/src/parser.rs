@@ -459,7 +459,9 @@ impl Parser {
             Kind::Ident(ref name) if name == "if" => self.conditional(start)?,
             Kind::Ident(ref name) if name == "cond" => self.cond(start)?,
             Kind::Ident(ref name) if name == "match" => self.match_expression(start)?,
-            Kind::Ident(ref name) if name == "for" => self.for_expression(start)?,
+            Kind::Ident(ref name) if name == "for" || name == "while" => {
+                self.loop_expression(start, name == "while")?
+            }
             Kind::Ident(ref name) if name == "when" || name == "unless" => {
                 self.guarded(start, name == "unless")?
             }
@@ -718,12 +720,26 @@ impl Parser {
             span: start.through(self.previous_span()),
         })
     }
-    fn for_suite(&mut self) -> Result<(Vec<ForGuard>, Block), Diagnostic> {
-        self.expect(Kind::Colon, "expected : before a for body")?;
+    fn loop_suite(&mut self, form: &str) -> Result<(Vec<ForGuard>, Block), Diagnostic> {
+        self.expect(
+            Kind::Colon,
+            if form == "while" {
+                "expected : before a while body"
+            } else {
+                "expected : before a for body"
+            },
+        )?;
         let blocked = self.at(&Kind::Newline);
         if blocked {
             self.newlines();
-            self.expect(Kind::Indent, "expected an indented for body")?;
+            self.expect(
+                Kind::Indent,
+                if form == "while" {
+                    "expected an indented while body"
+                } else {
+                    "expected an indented for body"
+                },
+            )?;
         }
         let mut guards = vec![];
         let mut body = vec![];
@@ -745,12 +761,18 @@ impl Parser {
                 };
             if let Some(kind) = kind {
                 if !body.is_empty() {
-                    return Err(self.error(
-                        "for guard clauses must precede body statements in the current subset",
-                    ));
+                    return Err(self.error(if form == "while" {
+                        "while guard clauses must precede body statements in the current subset"
+                    } else {
+                        "for guard clauses must precede body statements in the current subset"
+                    }));
                 }
                 if guards.len() >= 64 {
-                    return Err(self.error("for exceeds the current limit (64 guard clauses)"));
+                    return Err(self.error(if form == "while" {
+                        "while exceeds the current limit (64 guard clauses)"
+                    } else {
+                        "for exceeds the current limit (64 guard clauses)"
+                    }));
                 }
                 self.bump();
                 let condition = if self.at(&Kind::Colon) {
@@ -778,25 +800,79 @@ impl Parser {
                 || self.at(&Kind::Eof)
                 || matches!(self.tokens[self.pos.saturating_sub(1)].kind, Kind::Dedent))
             {
-                return Err(self.error("expected a new for guard clause or body statement"));
+                return Err(self.error(if form == "while" {
+                    "expected a new while guard clause or body statement"
+                } else {
+                    "expected a new for guard clause or body statement"
+                }));
             }
         }
         if blocked {
-            self.expect(Kind::Dedent, "expected end of indented for body")?;
+            self.expect(
+                Kind::Dedent,
+                if form == "while" {
+                    "expected end of indented while body"
+                } else {
+                    "expected end of indented for body"
+                },
+            )?;
         }
         if guards.is_empty() && body.is_empty() {
-            return Err(self.error("expected a nonempty for body"));
+            return Err(self.error(if form == "while" {
+                "expected a nonempty while body"
+            } else {
+                "expected a nonempty for body"
+            }));
         }
         Ok((guards, body))
     }
-    fn for_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+    fn while_expression_inner(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        let condition = self.expr(0)?;
+        let span = condition.span;
+        let (mut guards, body) = self.loop_suite("while")?;
+        guards.insert(
+            0,
+            ForGuard {
+                kind: ForGuardKind::Break,
+                condition: Expr {
+                    kind: ExprKind::Unary {
+                        op: "!".into(),
+                        value: Box::new(condition),
+                    },
+                    span,
+                },
+                span,
+            },
+        );
+        // A zero-binding native loop is an endless stream of zero values,
+        // matching the public while expansion. Its initial guard retests the
+        // condition each iteration before any user guard or body effect.
+        Ok(Expr {
+            kind: ExprKind::For {
+                bindings: vec![],
+                guards,
+                body,
+                reducer: ForReducer::Void,
+            },
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn loop_expression(&mut self, start: Span, while_form: bool) -> Result<Expr, Diagnostic> {
         // Header, guard suite and body parsing retain several reader frames.
         // Charge their additional recursion against the shared nesting budget.
         if self.depth + 3 >= 128 {
-            return Err(self.error("for nesting exceeds the current reader budget (128)"));
+            return Err(self.error(if while_form {
+                "while nesting exceeds the current reader budget (128)"
+            } else {
+                "for nesting exceeds the current reader budget (128)"
+            }));
         }
         self.depth += 3;
-        let result = self.for_expression_inner(start);
+        let result = if while_form {
+            self.while_expression_inner(start)
+        } else {
+            self.for_expression_inner(start)
+        };
         self.depth -= 3;
         result
     }
@@ -875,7 +951,7 @@ impl Parser {
             }
         }
         self.expect(Kind::Right(')'), "expected ) after parallel for bindings")?;
-        let (guards, body) = self.for_suite()?;
+        let (guards, body) = self.loop_suite("for")?;
         if reducer != ForReducer::Void
             && body.last().is_none_or(|stmt| {
                 matches!(

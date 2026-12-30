@@ -1616,3 +1616,63 @@ fn native_list_sort_errors_validate_small_inputs_and_preserve_inner_sites_and_pr
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_while_retests_conditions_preserves_guards_scopes_modules_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/while.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native while checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_while_failures_keep_condition_guard_and_body_sites_without_later_effects() {
+    for (source, expected, output) in [
+        ("fun test():\n  print(\"test\")\n  error(\"condition failed\")\nwhile test(): print(\"body\")", "case.rhm:3:3: condition failed", "test"),
+        ("while #true:\n  keep_when (block: print(\"guard\") && error(\"guard failed\"))\n  print(\"body\")", "guard failed", "guard"),
+        ("fun test():\n  print(\"test\")\n  #true\nwhile test():\n  print(\"body\")\n  error(\"body failed\")\nprint(\"after\")", "case.rhm:6:3: body failed", "testbody"),
+        ("while #true:\n  final_when #true\n  print(x)\n  def x = 1", "case.rhm:3:9: x used before initialization", ""),
+        ("def mutable n = 0\nfun test():\n  n := n + 1\n  if n == 2 | error(\"second test\") | #true\nwhile test(): print(\"once\")", "case.rhm:4:15: second test", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_while_accepts_all_64_explicit_prefix_guards_in_addition_to_its_condition() {
+    let guards = "  keep_when #true\n".repeat(63);
+    let source = format!("while #true:\n{guards}  final_when #true\n  println(\"once\")\n");
+    let (_temp, binary) = native(&source);
+    let result = Command::new(binary).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"once\n");
+    assert!(result.stderr.is_empty());
+}

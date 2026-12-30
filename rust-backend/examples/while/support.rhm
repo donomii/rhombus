@@ -1,0 +1,7 @@
+#lang rhombus
+def mutable count = 0
+fun advance():
+  count := count + 1
+  count <= 6
+fun reset(): count := 0
+export count advance reset

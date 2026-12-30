@@ -356,6 +356,47 @@ state, callback evaluation order, defaults/rest parameters, identity, string
 compatibility and 10,000 native tail transfers. The optional reference comparison
 runs the same example with the public implementation.
 
+## Native while loops
+
+```rhombus
+def mutable n = 0
+while n < 3:
+  println(n)
+  n := n + 1
+```
+
+`while condition: body` checks its condition before every iteration, including
+the first, and returns `#void`. Only `#false` ends the loop; zero, empty lists and
+void are true values. Inline and indented bodies and parenthesized block
+conditions are supported. Body results are discarded, so the final body's value
+does not become the loop's result. Conditions may contain effects and see live
+outer/imported state. A normal exit includes the final false condition test.
+
+The reader lowers `while` to the existing native zero-binding `for` loop with
+an initial `break_when !condition` guard, following the public
+[while reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/for.scrbl).
+No stream, Scheme compiler or new runtime dependency is involved. Conditions
+and guards use the outer lexical scope; each body iteration has fresh bindings,
+so saved closures retain the values from their own iteration. Nested loops and
+native tail transfers inside called functions are supported. Loop body calls
+must return so that the next condition can be checked.
+
+Up to 64 explicit `keep_when`, `skip_when`, `break_when` and `final_when` prefix
+guards are supported, in addition to the implicit condition guard. They follow
+the existing `for` rules: a break stops before later guards/body, skip/keep can
+skip the body and retest the condition, and a final flag stops after that
+iteration even when a later guard skips it. Guard tests may use blocks. Guard
+and body failures stop immediately, retain their own source sites and preserve
+prior output. Imported member checks also visit conditions and skipped paths.
+
+Interleaved guards after body statements, `each`/`keep_let`, custom for clauses,
+and local bodies ending in `let` remain unsupported. The shared reader nesting
+budget, non-tail call-depth limit and environment arena limitations still apply;
+long loops allocate environments for their iterations and do not promise bounded
+memory use. `examples/while.rhm` covers condition order, guards, imported state,
+closure capture, nesting, truthiness, void results and 10,000 native iterations
+and tail transfers, with optional public-reference comparison.
+
 ## Immutable list sorting
 
 ```rhombus
@@ -1135,7 +1176,7 @@ arithmetic and comparison operators; short-circuit operators; `def` and
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
 list/range splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
-`when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
+`when`/`unless` bodies and native `while` loops; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/string/range `for` loops and `for List`
 comprehensions; prefix loop guard clauses; `any`/`all` and single-value
 `fold`/`values` and `math.sum`/`math.product` reducers; and single

@@ -1,0 +1,76 @@
+#lang rhombus
+import "while/support.rhm" as state
+check (while #false: error("unreachable")) ~is #void
+// Conditions run before the first body and once after the last normal body.
+def mutable tests = 0
+def mutable i = 0
+fun condition():
+  tests := tests + 1
+  i < 3
+check (while condition(): i := i + 1) ~is #void
+check i ~is 3
+check tests ~is 4
+// Conditions and prefix guards see the outer scope, not body declarations.
+def mutable visits = []
+while state.advance():
+  keep_when state.count != 2
+  skip_when state.count == 4
+  final_when state.count >= 5
+  visits := visits.add(state.count)
+check visits ~is [1, 3, 5]
+check state.count ~is 5
+// A final flag remains active when a later guard skips the body.
+state.reset()
+visits := []
+while state.advance():
+  final_when state.count == 2
+  skip_when state.count == 2
+  visits := visits.add(state.count)
+check visits ~is [1]
+check state.count ~is 2
+// An explicit break prevents later guards/body effects and further tests.
+state.reset()
+visits := []
+while state.advance():
+  break_when state.count == 3
+  visits := visits.add(state.count)
+check visits ~is [1, 2]
+check state.count ~is 3
+// Every iteration has fresh body bindings; saved closures retain their values.
+i := 0
+def mutable callbacks = []
+while i < 3:
+  let saved = i
+  callbacks := callbacks.add(fun (): saved)
+  i := i + 1
+check callbacks[0]() ~is 0
+check callbacks[1]() ~is 1
+check callbacks[2]() ~is 2
+// Block conditions, truthiness, nested loops and local shadowing.
+i := 0
+while (block: i < 2):
+  def mutable j = 0
+  while j < 2: j := j + 1
+  check j ~is 2
+  i := i + 1
+check i ~is 2
+def zero_loop = while 0:
+  final_when #true
+  99
+check zero_loop ~is #void
+def empty_list_loop = while []:
+  break_when #true
+  error("unreachable")
+check empty_list_loop ~is #void
+// Body calls can use native tail transfers; while itself returns void.
+fun relay(n): if n == 0 | 7 | relay(n - 1)
+def tail_body_loop = while #true:
+  final_when #true
+  relay(10000)
+check tail_body_loop ~is #void
+fun tail(n): if n == 0 | (while #false: 1) | tail(n - 1)
+check tail(10000) ~is #void
+i := 0
+while i < 10000: i := i + 1
+check i ~is 10000
+println("native while checks passed")
