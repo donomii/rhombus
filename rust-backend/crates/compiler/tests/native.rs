@@ -2724,3 +2724,72 @@ fn native_string_segmentation_reports_contracts_arities_and_argument_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_rational_components_preserve_exactness_imports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/rational-components.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native rational component checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_rational_components_report_domains_arities_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "math.numerator(#inf)",
+            "case.rhm:1:1: math.numerator expected a finite rational number",
+            "",
+        ),
+        (
+            "math.denominator(#nan)",
+            "case.rhm:1:1: math.denominator expected a finite rational number",
+            "",
+        ),
+        (
+            "math.numerator(\"1/3\")",
+            "case.rhm:1:1: expected a number",
+            "",
+        ),
+        (
+            "math.denominator()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "math.numerator(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

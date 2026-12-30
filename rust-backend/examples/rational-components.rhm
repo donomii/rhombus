@@ -1,0 +1,50 @@
+#lang rhombus
+import "rational-components/support.rhm" as saved
+import "rational-components/shadow.rhm" as user
+check math.numerator(256/6) ~is 128
+check math.denominator(256/6) ~is 3
+check math.numerator(-256/6) ~is -128
+check math.denominator(-256/6) ~is 3
+check math.numerator(0) ~is 0
+check math.denominator(0) ~is 1
+check math.numerator(-17) ~is -17
+check math.denominator(-17) ~is 1
+check math.numerator((10 ** 400) / 3) ~is (10 ** 400)
+check math.denominator((10 ** 400) / 3) ~is 3
+check math.numerator(-1 / (10 ** 400)) ~is -1
+check math.denominator(-1 / (10 ** 400)) ~is (10 ** 400)
+check math.numerator(-0.0) ~is -0.0
+check math.denominator(-0.0) ~is 1.0
+check math.numerator(0.125) ~is 1.0
+check math.denominator(0.125) ~is 8.0
+check math.numerator(0.1) ~is 3602879701896397.0
+check math.denominator(0.1) ~is 36028797018963968.0
+check math.numerator(5e-324) ~is 1.0
+check math.numerator(-5e-324) ~is -1.0
+check math.denominator(5e-324) ~is #inf
+check math.numerator(1e300) ~is 1e300
+check math.denominator(1e300) ~is 1.0
+check [0, 1/2, -2/3].map(saved.numerator) ~is [0, 1, -2]
+check [0, 1/2, -2/3].map(saved.denominator) ~is [1, 2, 3]
+check [].map(math.numerator) ~is []
+check user.observed ~is [128, 3]
+fun use(value, operation = saved.denominator): operation(value)
+check use(3/8) ~is 8
+fun shadow(math): math(3/8)
+check shadow(saved.numerator) ~is 3
+check (saved.denominator compose math.exact)(0.1) ~is (2 ** 55)
+check math.numerator(& [256/6]) ~is 128
+check math.denominator(& [0.125]) ~is 8.0
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("callee ", saved.numerator)
+check select()(record("argument ", 3/8)) ~is 3
+check trace ~is "callee argument "
+trace := ""
+check select()(& [], record("argument ", 3/8)) ~is 3
+check trace ~is "argument callee "
+fun tail(n): if n == 0 | saved.denominator(3/8) | tail(n - 1)
+check tail(10000) ~is 8
+println("native rational component checks passed")

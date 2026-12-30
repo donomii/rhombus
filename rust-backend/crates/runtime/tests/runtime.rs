@@ -3808,3 +3808,116 @@ fn string_segmentation_checks_optional_native_arities_types_and_result_limits() 
         .unwrap();
     assert!(error.message.contains("1000000 fields"));
 }
+
+#[test]
+fn rational_components_reduce_exact_fractions_without_rounding_large_integers() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (source, numerator, denominator) in [
+        ("256/6", "128", "3"),
+        ("-256/6", "-128", "3"),
+        ("0", "0", "1"),
+        ("-17", "-17", "1"),
+        ("6/256", "3", "128"),
+    ] {
+        let value = n(source);
+        let num = rt
+            .call(Value::Builtin("math.numerator"), vec![value.clone()], SITE)
+            .unwrap();
+        let den = rt
+            .call(
+                Value::Builtin("math.denominator"),
+                vec![value.clone()],
+                SITE,
+            )
+            .unwrap();
+        assert!(num.equals(&n(numerator)));
+        assert!(den.equals(&n(denominator)));
+        assert!(binary("/", num, den, SITE).unwrap().equals(&value));
+    }
+    let huge = format!("1{}", "0".repeat(400));
+    for source in [huge.clone(), format!("{huge}/3"), format!("-1/{huge}")] {
+        let value = n(&source);
+        let num = rt
+            .call(Value::Builtin("math.numerator"), vec![value.clone()], SITE)
+            .unwrap();
+        let den = rt
+            .call(
+                Value::Builtin("math.denominator"),
+                vec![value.clone()],
+                SITE,
+            )
+            .unwrap();
+        assert!(binary("/", num, den, SITE).unwrap().equals(&value));
+    }
+}
+
+#[test]
+fn rational_components_preserve_float_exactness_zero_signs_and_subnormal_denominators() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (source, numerator, denominator) in [
+        ("-0.0", "-0.0", "1.0"),
+        ("0.0", "0.0", "1.0"),
+        ("0.125", "1.0", "8.0"),
+        ("-0.125", "-1.0", "8.0"),
+        ("0.1", "3602879701896397.0", "36028797018963968.0"),
+        ("-0.1", "-3602879701896397.0", "36028797018963968.0"),
+        ("5e-324", "1.0", "#inf"),
+        ("-5e-324", "-1.0", "#inf"),
+        ("2.2250738585072014e-308", "1.0", "4.49423283715579e307"),
+        ("1.1125369292536007e-308", "1.0", "8.98846567431158e307"),
+        ("2.225073858507201e-308", "4503599627370495.0", "#inf"),
+        ("1e300", "1e300", "1.0"),
+        ("1.7976931348623157e308", "1.7976931348623157e308", "1.0"),
+    ] {
+        let num = rt
+            .call(Value::Builtin("math.numerator"), vec![n(source)], SITE)
+            .unwrap();
+        let den = rt
+            .call(Value::Builtin("math.denominator"), vec![n(source)], SITE)
+            .unwrap();
+        assert!(num.equals(&n(numerator)), "numerator({source}): {num}");
+        assert!(den.equals(&n(denominator)), "denominator({source}): {den}");
+    }
+}
+
+#[test]
+fn rational_components_validate_non_finite_values_native_arities_and_callback_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let math = rt.get(env, "math", SITE).unwrap();
+    for (member, name) in [
+        ("numerator", "math.numerator"),
+        ("denominator", "math.denominator"),
+    ] {
+        let function = rt.member(math.clone(), member, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let error = rt
+            .method(Value::list(vec![]), "sort", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 2 arguments"));
+        for value in [n("#inf"), n("#neginf"), n("#nan")] {
+            let error = rt
+                .call(Value::Builtin(name), vec![value], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                format!("unit.rhm:3:7: {name} expected a finite rational number")
+            );
+        }
+        for args in [
+            vec![],
+            vec![n("1"), n("2")],
+            vec![Value::Bool(false)],
+            vec![Value::string("1/3")],
+        ] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+    }
+}

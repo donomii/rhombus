@@ -346,6 +346,8 @@ impl Resolver<'_> {
                     | "truncate"
                     | "exact"
                     | "inexact"
+                    | "numerator"
+                    | "denominator"
             ),
             "Char" => member == "from_int",
             "Symbol" => member == "from_string",
