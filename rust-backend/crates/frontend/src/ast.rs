@@ -156,6 +156,9 @@ pub enum ExprKind {
         op: String,
         value: Box<Expr>,
     },
+    RangeFrom {
+        start: Box<Expr>,
+    },
     Binary {
         op: String,
         left: Box<Expr>,

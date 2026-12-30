@@ -972,7 +972,6 @@ fn finite_range_tokens_and_arithmetic_bounds_preserve_source_locations() {
 #[test]
 fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
     for source in [
-        "1..",
         "..3",
         "..",
         "..=3",
@@ -987,7 +986,6 @@ fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
         "1..2 < 3",
         "-3..-1",
         "1...3",
-        "for (i in 1..): i",
         "def 1..3 = 2",
     ] {
         assert!(
@@ -1718,4 +1716,67 @@ fn special_real_literal_suffixes_and_unknown_hash_forms_are_diagnostics() {
     ] {
         assert!(check(source).is_err(), "{source}");
     }
+}
+
+#[test]
+fn unbounded_ranges_have_a_source_located_ast_and_stop_at_expression_boundaries() {
+    let expr = expression("1 + 2 ..");
+    assert_eq!((expr.span.start, expr.span.end), (0, 8));
+    let ExprKind::RangeFrom { start } = expr.kind else {
+        panic!()
+    };
+    assert!(matches!(start.kind, ExprKind::Binary { ref op, .. } if op == "+"));
+    for source in [
+        "def r = 1..\nr",
+        "[1.., 2..]",
+        "List(1 .., 2 ..)",
+        "check 1 .. ~is Range.from(1)",
+        "if #true | 1 .. | 2 ..",
+        "for List (n in 1 ..):\n  break_when n == 3\n  n",
+        "(1 ..).contains(2)",
+        "(1 ..) == (1 ..)",
+        "1 .. // comment\n2",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn unbounded_ranges_resolve_start_expressions_native_constructor_values_and_import_shadowing() {
+    assert!(check("missing ..")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+    check("def f = Range.from\nf(1)\n[1].map(f)\nRange.from(& [1])").unwrap();
+    assert!(check("fun f(Range): Range.from(1)")
+        .unwrap_err()
+        .message
+        .contains("is not implemented"));
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as Range\nRange.from(1)\nRange.start ..").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["Range.from", "Range.start"]);
+}
+
+#[test]
+fn unbounded_ranges_keep_unsupported_forms_and_nesting_as_diagnostics() {
+    for source in [
+        "..",
+        "..3",
+        "1..=",
+        "1..2..",
+        "1 .. ..",
+        "Range.full()",
+        "def x.. = 1",
+        "(1 ..) + 2 .. 3 ..",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("{}0 ..{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
 }

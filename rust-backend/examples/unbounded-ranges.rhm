@@ -1,0 +1,59 @@
+#lang rhombus
+import "unbounded-ranges/support.rhm" as saved
+import "unbounded-ranges/shadow.rhm" as user
+check 3 .. ~is saved.range
+check Range.from(2) ~is (2 ..)
+check to_string(-2 ..) ~is "-2 .."
+check (2 ..).is_empty() ~is #false
+check (2 ..).contains(1) ~is #false
+check (2 ..).contains(2) ~is #true
+check (2 ..).contains(10 ** 100) ~is #true
+check (2 ..) == (2 .. 100) ~is #false
+check user.observed ~is 101
+check user.range ~is (5 ..)
+check saved.make ~is Range.from
+check (Range.from).map([0, 1]) ~is [0 .., 1 ..]
+check ((List compose Range.from)(2)) ~is [2 ..]
+check ((Range.from compose math.abs)(-2)) ~is (2 ..)
+check (for List (n in saved.range, _ in [0,1,2]): n) ~is [3,4,5]
+check (for List (n in saved.range, m in saved.range, _ in [0,1,2]): [n,m]) ~is [[3,3],[4,4],[5,5]]
+check (for List (n in saved.range.to_sequence(), _ in [0,1,2]): n) ~is [3,4,5]
+check (for List (n in saved.range.to_sequence(), _ in [0,1,2]): n) ~is [3,4,5]
+def stepped = for List (n in (0 ..).step_by(2)):
+  break_when n > 4
+  n
+check stepped ~is [0,2,4]
+check (for any (n in 0 ..): if n == 3 | n | #false) ~is 3
+check (for all (n in 0 ..): n < 3) ~is #false
+def folded = for fold(acc = 0) (n in 0 ..):
+  break_when n == 5
+  acc + n
+check folded ~is 10
+def total = for math.sum (n in 1 ..):
+  final_when n == 4
+  n
+check total ~is 10
+def huge = 10 ** 40
+check (for List (n in (huge ..).step_by(huge), _ in [0,1,2]): n) ~is [huge, 2*huge, 3*huge]
+def closures = for List (n in 0 ..):
+  final_when n == 2
+  fun (): n
+check [closures[0](), closures[1](), closures[2]()] ~is [0,1,2]
+check "a😀文z".substring(1 ..) ~is "😀文z"
+check "a😀文z".substring(4 ..) ~is ""
+check "".substring(0 ..) ~is ""
+check [1,2,3,4].sublist(2 ..) ~is [3,4]
+check [1,2,3,4].sublist(4 ..) ~is []
+check [].sublist(0 ..) ~is []
+def mutable calls = 0
+fun choose():
+  calls := calls + 1
+  2
+def once = choose() ..
+check once.contains(100) ~is #true
+check once.contains(200) ~is #true
+check calls ~is 1
+fun create(x = 2): x ..
+fun relay(n): if n == 0 | create() | relay(n - 1)
+check relay(10000) ~is (2 ..)
+println("native unbounded range checks passed")

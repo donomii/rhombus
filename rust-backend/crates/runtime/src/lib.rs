@@ -193,8 +193,10 @@ impl Value {
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
-                "to_string" | "error" | "Char.from_int" | "math.abs" | "math.floor"
-                | "math.ceiling" | "math.round" | "math.truncate" => Some((1, Some(1))),
+                "to_string" | "error" | "Char.from_int" | "Range.from" | "math.abs"
+                | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
+                    Some((1, Some(1)))
+                }
                 "math.min" | "math.max" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -295,6 +297,7 @@ pub struct Runtime<'a> {
     native_math: Value,
     native_char: Value,
     native_function: Value,
+    native_range: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -317,6 +320,7 @@ impl<'a> Runtime<'a> {
                 ("truncate", "math.truncate"),
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
+            native_range: Value::native_namespace(&[("from", "Range.from")]),
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
                 ("for_each", "Function.for_each"),
@@ -410,6 +414,7 @@ impl<'a> Runtime<'a> {
             "math" => Ok(self.native_math.clone()),
             "Char" => Ok(self.native_char.clone()),
             "Function" => Ok(self.native_function.clone()),
+            "Range" => Ok(self.native_range.clone()),
             "print" => Ok(Value::Builtin("print")),
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
@@ -574,6 +579,10 @@ impl<'a> Runtime<'a> {
                     .as_number()?
                     .unary_math(&name[5..])
                     .map(Value::Number)
+            }
+            "Range.from" => {
+                arity(&args, 1)?;
+                range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
             "Char.from_int" => {
                 arity(&args, 1)?;

@@ -2392,3 +2392,138 @@ fn special_real_literal_parsing_round_trips_and_keeps_ieee_arithmetic_and_equali
         assert!(Value::number(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn unbounded_range_cursors_are_lazy_exact_independent_and_accept_positive_steps() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let r = rt
+        .call(Value::Builtin("Range.from"), vec![n("-2")], SITE)
+        .unwrap();
+    let same = rt
+        .call(Value::Builtin("Range.from"), vec![n("-2")], SITE)
+        .unwrap();
+    assert!(r.equals(&same));
+    assert!(!r.equals(&op("..", "-2", "100")));
+    assert_eq!(r.to_string(), "-2 ..");
+    assert!(rt
+        .method(r.clone(), "is_empty", vec![], SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    for (x, expected) in [
+        ("-3", false),
+        ("-2", true),
+        ("1000000000000000000000000000000", true),
+    ] {
+        assert!(rt
+            .method(r.clone(), "contains", vec![n(x)], SITE)
+            .unwrap()
+            .equals(&Value::Bool(expected)));
+    }
+    let seq = rt.method(r.clone(), "to_sequence", vec![], SITE).unwrap();
+    let mut a = iteration_sequence(seq.clone(), SITE).unwrap();
+    let mut b = iteration_sequence(seq, SITE).unwrap();
+    assert!(a.next().unwrap().equals(&n("-2")));
+    assert!(a.next().unwrap().equals(&n("-1")));
+    assert!(b.next().unwrap().equals(&n("-2")));
+    let step = n("1000000000000000000000000000000");
+    let seq = rt.method(r, "step_by", vec![step.clone()], SITE).unwrap();
+    let xs: Vec<_> = iteration_sequence(seq, SITE).unwrap().take(3).collect();
+    assert_eq!(xs.len(), 3);
+    assert!(xs[0].equals(&n("-2")));
+    assert!(xs[1].equals(&binary("+", n("-2"), step.clone(), SITE).unwrap()));
+    assert!(xs[2].equals(&binary("+", xs[1].clone(), step, SITE).unwrap()));
+}
+
+#[test]
+fn unbounded_ranges_are_not_listable_but_slice_to_the_collection_end() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (start, expected) in [("0", "a😀文"), ("1", "😀文"), ("3", "")] {
+        let r = rt
+            .call(Value::Builtin("Range.from"), vec![n(start)], SITE)
+            .unwrap();
+        assert!(rt
+            .method(Value::string("a😀文"), "substring", vec![r.clone()], SITE)
+            .unwrap()
+            .equals(&Value::string(expected)));
+        let error = rt.method(r.clone(), "to_list", vec![], SITE).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: unbounded range is not listable"
+        );
+        let mut args = vec![n("9")];
+        assert_eq!(
+            splice_arguments(&mut args, r, SITE)
+                .unwrap_err()
+                .to_string(),
+            "unit.rhm:3:7: unbounded range is not listable"
+        );
+        assert_eq!(args.len(), 1);
+    }
+    let r = rt
+        .call(Value::Builtin("Range.from"), vec![n("1")], SITE)
+        .unwrap();
+    assert!(rt
+        .method(
+            Value::list(vec![n("1"), n("2"), n("3")]),
+            "sublist",
+            vec![r],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::list(vec![n("2"), n("3")])));
+    for start in ["-1", "4", "1000000000000000000000000000000"] {
+        let r = rt
+            .call(Value::Builtin("Range.from"), vec![n(start)], SITE)
+            .unwrap();
+        assert!(rt
+            .method(Value::string("a😀文"), "substring", vec![r.clone()], SITE)
+            .is_err());
+        assert!(rt
+            .method(Value::list(vec![]), "sublist", vec![r], SITE)
+            .is_err());
+    }
+}
+
+#[test]
+fn unbounded_range_constructor_validates_contracts_and_has_unary_callback_metadata() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let f = Value::Builtin("Range.from");
+    for args in [vec![], vec![n("1"), n("2")]] {
+        assert!(rt
+            .call(f.clone(), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 1 arguments"));
+    }
+    for start in [n("1.0"), n("1/2"), n("#inf"), Value::Bool(false)] {
+        assert_eq!(
+            rt.call(f.clone(), vec![start], SITE)
+                .err()
+                .unwrap()
+                .to_string(),
+            "unit.rhm:3:7: range expected an exact integer"
+        );
+    }
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![f.clone()], SITE)
+        .is_ok());
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![f], SITE)
+        .is_err());
+    let r = rt
+        .call(Value::Builtin("Range.from"), vec![n("0")], SITE)
+        .unwrap();
+    for step in [n("0"), n("-1"), n("1.0"), n("1/2")] {
+        assert!(rt.method(r.clone(), "step_by", vec![step], SITE).is_err());
+    }
+    assert!(rt
+        .method(r, "to_list", vec![n("1")], SITE)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("expected 0 arguments"));
+}

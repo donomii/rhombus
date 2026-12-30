@@ -563,12 +563,33 @@ impl Parser {
                 break;
             }
             self.bump();
-            let right = self.expr(if right_assoc {
-                precedence
+            if op == ".."
+                && (matches!(
+                    self.token().kind,
+                    Kind::Right(_)
+                        | Kind::Comma
+                        | Kind::Newline
+                        | Kind::Dedent
+                        | Kind::Eof
+                        | Kind::Colon
+                        | Kind::Bar
+                        | Kind::Keyword(_)
+                ) || matches!(&self.token().kind, Kind::Op(op) if op == "~is"))
+            {
+                left = Expr {
+                    span: start.through(self.previous_span()),
+                    kind: ExprKind::RangeFrom {
+                        start: Box::new(left),
+                    },
+                };
             } else {
-                precedence + 1
-            })?;
-            left = self.binary_expression(op, left, right, start)?;
+                let right = self.expr(if right_assoc {
+                    precedence
+                } else {
+                    precedence + 1
+                })?;
+                left = self.binary_expression(op, left, right, start)?;
+            }
             if non_assoc {
                 let next = match &self.token().kind {
                     Kind::Op(s) | Kind::Ident(s) => binding_power(s),
