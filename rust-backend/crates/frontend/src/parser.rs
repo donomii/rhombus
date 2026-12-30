@@ -592,7 +592,11 @@ impl Parser {
                         | Kind::Colon
                         | Kind::Bar
                         | Kind::Keyword(_)
-                ) || matches!(&self.token().kind, Kind::Op(op) if op == "~is"))
+                ) || matches!(&self.token().kind, Kind::Op(op) if op == "~is")
+                    || self
+                        .infix()
+                        .and_then(|(op, _)| binding_power(&op))
+                        .is_some_and(|(next, _, _)| next < precedence))
             {
                 left = Expr {
                     span: start.through(self.previous_span()),
@@ -628,6 +632,7 @@ impl Parser {
         if op == "compose" {
             self.compose_precedence(&left, &right)?;
         }
+        self.range_order_precedence(&op, &left, &right)?;
         Ok(Expr {
             span: start.through(right.span),
             kind: ExprKind::Binary {
@@ -637,11 +642,38 @@ impl Parser {
             },
         })
     }
+    fn range_order_precedence(
+        &self,
+        op: &str,
+        left: &Expr,
+        right: &Expr,
+    ) -> Result<(), Diagnostic> {
+        // Enumeration binds before equivalence, but has no precedence relation
+        // with ordering comparisons. A numeric Pratt level alone cannot express
+        // that distinction, so retain the public explicit-grouping requirement.
+        if matches!(op, "<" | "<=" | ">" | ">=") {
+            for operand in [left, right] {
+                let range = match &operand.kind {
+                    ExprKind::Binary { op, .. } => matches!(op.as_str(), ".." | "..="),
+                    ExprKind::RangeFrom { .. } => true,
+                    _ => false,
+                };
+                if range && !self.parenthesized(operand.span) {
+                    return Err(Diagnostic::new(
+                        operand.span,
+                        "ranges and order comparisons require explicit parentheses",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
     fn compose_precedence(&self, left: &Expr, right: &Expr) -> Result<(), Diagnostic> {
         for (position, operand) in [left, right].into_iter().enumerate() {
             let other_operator = match &operand.kind {
                 ExprKind::Binary { op, .. } => op != "compose",
                 ExprKind::Unary { .. } => position == 0,
+                ExprKind::RangeFrom { .. } => true,
                 _ => false,
             };
             if other_operator && !self.parenthesized(operand.span) {
@@ -1186,7 +1218,8 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (0, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        ".." | "..=" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" => (30, false, true),
+        "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" => (30, false, true),
+        ".." | "..=" => (35, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),
         "div" | "mod" | "rem" => (45, false, false),

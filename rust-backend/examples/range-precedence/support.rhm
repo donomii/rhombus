@@ -1,0 +1,5 @@
+#lang rhombus
+export choose range
+
+def range = 2 ..
+fun choose(n): n in 1 ..= 3
