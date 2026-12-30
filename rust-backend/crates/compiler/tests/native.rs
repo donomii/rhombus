@@ -1183,7 +1183,7 @@ fn native_character_errors_preserve_prior_output_and_source_locations() {
     for (source, expected) in [
         (
             "print(\"before\")\nChar\"a\" < 1",
-            "case.rhm:2:1: comparison expected two numbers or two characters",
+            "case.rhm:2:1: comparison expected two numbers, two characters, or two strings",
         ),
         (
             "print(\"before\")\n\"a\".to_int()",
@@ -1603,7 +1603,7 @@ fn native_list_sort_errors_validate_small_inputs_and_preserve_inner_sites_and_pr
         ("[].sort(9)", "case.rhm:1:1: expected a function accepting 2 arguments", ""),
         ("fun unary(x): print(\"body\")\n[1].sort(unary)", "function accepting 2 arguments", ""),
         ("[1].sort(1, 2)", "expected 0 to 1 arguments; got 2", ""),
-        ("print(\"before\")\n[1, \"a\"].sort()", "case.rhm:2:1: expected a number", "before"),
+        ("print(\"before\")\n[1, \"a\"].sort()", "case.rhm:2:1: comparison expected two numbers, two characters, or two strings", "before"),
         ("fun bad(a, b):\n  print(\"comparison\")\n  error(\"sort failure\")\n[3, 2, 1].sort(bad)", "case.rhm:3:3: sort failure", "comparison"),
         ("[2, 1].sort(print(\"argument\"))", "function accepting 2 arguments", "argument"),
     ] {
@@ -1777,6 +1777,51 @@ fn native_composition_errors_keep_factory_call_and_inner_sites_and_stop_later_ef
         ("fun pair(a, b): a\n[].map(List compose pair)", "function accepting 1 argument", ""),
         ("fun bad(x):\n  print(\"pre\")\n  error(\"pre failed\")\n(math.abs compose bad)(1)", "case.rhm:3:3: pre failed", "pre"),
         ("fun bad(x):\n  print(\"post\")\n  error(\"post failed\")\n(bad compose math.abs)(1)\nprint(\"after\")", "case.rhm:3:3: post failed", "post"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_ordering_handles_unicode_callbacks_effects_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/string-ordering.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string ordering checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_comparison_errors_keep_sites_and_operand_effects() {
+    for (source, expected, output) in [
+        ("\"a\" < Char\"a\"", "case.rhm:1:1: comparison expected two numbers, two characters, or two strings", ""),
+        ("1 >= \"a\"", "case.rhm:1:1: comparison expected two numbers, two characters, or two strings", ""),
+        ("fun left():\n  print(\"L\")\n  \"a\"\nfun right():\n  print(\"R\")\n  #false\nleft() <= right()\nprint(\"after\")", "case.rhm:7:1: comparison expected two numbers, two characters, or two strings", "LR"),
+        ("fun bad():\n  error(\"operand failed\")\nbad() > print(\"later\")", "case.rhm:2:3: operand failed", ""),
     ] {
         let (_temp, binary) = native(source);
         let result = Command::new(binary).output().unwrap();

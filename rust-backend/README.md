@@ -54,7 +54,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   functions and `Char.from_int` are available as qualified calls and function values.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
   qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
-* Strings with Unicode scalar indexing/length, `substring`, signed `slice`,
+* Strings with Unicode scalar ordering, indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
   `utf8_length` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
@@ -427,10 +427,24 @@ existing method-call evaluation rules.
 
 The `List.sort(...)` namespace form, saved sort method values, mutable lists,
 custom Comparable implementations and other value orderings remain unsupported.
-This increment does not extend the standalone `<` operator to strings. The
-behavior follows the public [list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+The behavior follows the public [list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/list-sort.rhm` checks stability, exactness, Unicode, callbacks and
 native tail transfers, and is included in optional public-reference comparison.
+
+## Native string ordering
+
+Strings support `<`, `<=`, `>`, and `>=` in Unicode scalar lexicographic order,
+including empty strings and prefixes. Comparison is case sensitive and does not
+normalize Unicode or apply locale collation. A string and a character, number,
+or other value cannot be ordered together. Failures retain the operator source
+location. Default list sorting uses the same comparison implementation; custom
+comparators can use the string operators directly.
+
+`examples/string-ordering.rhm` covers Unicode, prefixes, equality boundaries,
+operand effects, callbacks, and tail transfers, and runs in the optional oracle
+suite. Semantics follow the public [string reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
+Custom Comparable implementations, case-insensitive operators, and locale-aware
+comparison remain unsupported.
 
 ## Native function composition
 

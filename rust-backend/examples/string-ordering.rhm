@@ -1,0 +1,28 @@
+#lang rhombus
+check "" < "a" ~is #true
+check "a" < "aa" ~is #true
+check "aa" > "a" ~is #true
+check "same" < "same" ~is #false
+check "same" > "same" ~is #false
+check "same" <= "same" ~is #true
+check "same" >= "same" ~is #true
+check "A" < "a" ~is #true
+check "文" < "😀" ~is #true
+check "😀" >= "文" ~is #true
+// No Unicode normalization: this first string is e plus a combining accent.
+check "é" < "é" ~is #true
+check "é" == "é" ~is #false
+check "" < "𐀀" ~is #true
+check ["😀", "a", "", "文", "aa"].sort() ~is ["", "a", "aa", "文", "😀"]
+fun descending(a, b): a > b
+check ["😀", "a", "", "文", "aa"].sort(descending) ~is ["😀", "文", "aa", "a", ""]
+check descending.map(["a", "z", ""], ["b", "a", ""]) ~is [#false, #true, #false]
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+check mark("L", "a") < mark("R", "b") ~is #true
+check log ~is "LR"
+fun relay(n, a, b): if n == 0 | a <= b | relay(n - 1, a, b)
+check relay(10000, "a", "b") ~is #true
+println("native string ordering checks passed")
