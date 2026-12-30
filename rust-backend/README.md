@@ -1015,6 +1015,43 @@ namespace forms, mutable collections and the remaining list API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
 
+### List membership and first-match removal
+
+```rhombus
+check [1, 2, 3, 2].contains(2) ~is #true
+check [1, 2, 3, 2].index(2) ~is 1
+check [1, 2, 3, 2].remove(2) ~is [1, 3, 2]
+check [1, 2].contains(1.0) ~is #false
+check [1, 2, 3].index(2, fun (target, element): target < element) ~is 2
+```
+
+`list.contains(value, equals?)` returns a boolean and
+`list.index(value, equals?)` returns the first matching nonnegative exact index,
+or `#false` when absent. Both search left to right and stop at the first match.
+The default is the runtime's structural equality, including exact/inexact number
+distinctions, nested lists, range bounds, and function identity.
+
+An optional comparator is called as `equals(value, element)`; only `#false`
+means no match. Its contract must accept two positional arguments, even for an
+empty receiver. Saved/imported functions, optional/rest parameters, native
+functions, and composed functions use the existing callback arity checks.
+Callbacks run once per visited element, can have effects, and preserve inner
+error locations. An error stops the search immediately.
+
+`list.remove(value)` returns a list with only the first structurally equal
+element deleted. It takes one argument and does not accept a comparator. A
+missing value returns the original shared list storage. All searches and removal
+preserve the source list and its aliases. Search is linear in visited elements
+and equality/comparator costs; successful removal copies the vector and retains
+the original element values. String substring `contains` and exact integer range
+`contains` retain their existing, distinct contracts.
+
+`examples/list-membership.rhm` covers callback order, early stopping, truthiness,
+identity, modules, splices, source-order effects, and native tail transfers.
+Receiver-style methods are supported; `List.contains`, `List.index`, and
+`List.remove` namespace forms, custom-comparator removal, and `in` membership
+syntax remain gaps.
+
 ### Range-based substring and sublist selection
 
 ```rhombus

@@ -6,8 +6,8 @@ use std::ops::Range;
 /// list implementation when the receiver is not a string.
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
-        "substring" | "contains" | "starts_with" | "ends_with" | "utf8_length" => true,
-        "find" => !matches!(receiver, Value::List(_)),
+        "substring" | "starts_with" | "ends_with" | "utf8_length" => true,
+        "find" | "contains" => !matches!(receiver, Value::List(_)),
         "append" | "slice" | "to_list" | "to_sequence" => matches!(receiver, Value::String(_)),
         _ => false,
     };

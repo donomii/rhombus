@@ -1,0 +1,9 @@
+#lang rhombus
+export items visits reset equal
+
+def items = ["a", "b", "b", "c"]
+def mutable visits = []
+fun reset(): visits := []
+fun equal(target, element):
+  visits := visits.add([target, element])
+  target == element

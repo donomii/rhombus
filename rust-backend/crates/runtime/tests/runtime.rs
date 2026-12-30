@@ -2652,3 +2652,182 @@ fn range_canonicalization_preserves_integer_membership_slices_and_shared_canonic
         .unwrap()
         .equals(&Value::string("😀文")));
 }
+
+#[test]
+fn list_membership_and_removal_use_structural_equality_and_preserve_source_storage() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let xs = Value::list(vec![n("1"), n("2"), n("3"), n("2")]);
+    for (target, found, index, removed) in [
+        (
+            n("2"),
+            true,
+            n("1"),
+            Value::list(vec![n("1"), n("3"), n("2")]),
+        ),
+        (
+            n("1"),
+            true,
+            n("0"),
+            Value::list(vec![n("2"), n("3"), n("2")]),
+        ),
+        (n("2.0"), false, Value::Bool(false), xs.clone()),
+        (n("9"), false, Value::Bool(false), xs.clone()),
+    ] {
+        assert!(rt
+            .method(xs.clone(), "contains", vec![target.clone()], SITE)
+            .unwrap()
+            .equals(&Value::Bool(found)));
+        assert!(rt
+            .method(xs.clone(), "index", vec![target.clone()], SITE)
+            .unwrap()
+            .equals(&index));
+        let result = rt.method(xs.clone(), "remove", vec![target], SITE).unwrap();
+        assert!(result.equals(&removed));
+        assert!(xs.equals(&Value::list(vec![n("1"), n("2"), n("3"), n("2")])));
+        if !found {
+            let (Value::List(a), Value::List(b)) = (&xs, &result) else {
+                panic!()
+            };
+            assert!(std::rc::Rc::ptr_eq(a, b));
+        }
+    }
+    let nested = Value::list(vec![
+        Value::list(vec![Value::Bool(false)]),
+        Value::Bool(false),
+    ]);
+    assert!(rt
+        .method(
+            nested.clone(),
+            "index",
+            vec![Value::list(vec![Value::Bool(false)])],
+            SITE
+        )
+        .unwrap()
+        .equals(&n("0")));
+    assert!(rt
+        .method(nested, "contains", vec![Value::Bool(false)], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(
+            Value::string("a😀文"),
+            "contains",
+            vec![Value::string("😀")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(op("..=", "1", "3"), "contains", vec![n("3")], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+}
+
+#[test]
+fn list_search_comparators_receive_target_first_stop_early_and_keep_inner_errors() {
+    fn compare(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let calls = rt.get(env, "calls", SITE)?;
+        let calls = rt.method(calls, "add", vec![Value::list(args.clone())], SITE)?;
+        rt.assign(env, "calls", calls, SITE)?;
+        Ok(Step::Return(binary(
+            "<",
+            args[0].clone(),
+            args[1].clone(),
+            SITE,
+        )?))
+    }
+    fn fail(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        Err(Error::new("comparison failed").at(Site {
+            file: "equality.rhm",
+            line: 8,
+            column: 4,
+        }))
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    rt.declare(env, "calls", true);
+    rt.initialize(env, "calls", Value::list(vec![]));
+    let predicate = Value::function(2, env, compare);
+    let xs = Value::list(vec![n("1"), n("3"), n("9")]);
+    for (method, expected) in [("index", n("1")), ("contains", Value::Bool(true))] {
+        rt.assign(env, "calls", Value::list(vec![]), SITE).unwrap();
+        assert!(rt
+            .method(xs.clone(), method, vec![n("2"), predicate.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert!(rt
+            .get(env, "calls", SITE)
+            .unwrap()
+            .equals(&Value::list(vec![
+                Value::list(vec![n("2"), n("1")]),
+                Value::list(vec![n("2"), n("3")])
+            ])));
+        assert!(rt
+            .method(
+                xs.clone(),
+                method,
+                vec![n("2"), Value::Builtin("List")],
+                SITE
+            )
+            .unwrap()
+            .equals(&if method == "index" {
+                n("0")
+            } else {
+                Value::Bool(true)
+            }));
+        let error = rt
+            .method(
+                xs.clone(),
+                method,
+                vec![n("2"), Value::function(2, env, fail)],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "equality.rhm:8:4: comparison failed");
+    }
+}
+
+#[test]
+fn list_membership_validates_empty_receiver_callback_and_method_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for method in ["contains", "index"] {
+        for xs in [Value::list(vec![]), Value::list(vec![n("1")])] {
+            for args in [vec![], vec![n("1"), Value::Builtin("List"), n("2")]] {
+                let error = rt.method(xs.clone(), method, args, SITE).err().unwrap();
+                assert!(error
+                    .to_string()
+                    .starts_with("unit.rhm:3:7: expected 1 to 2 arguments"));
+            }
+            for callback in [n("2"), Value::Builtin("to_string")] {
+                let error = rt
+                    .method(xs.clone(), method, vec![n("1"), callback], SITE)
+                    .err()
+                    .unwrap();
+                assert_eq!(
+                    error.to_string(),
+                    "unit.rhm:3:7: expected a function accepting 2 arguments"
+                );
+            }
+        }
+        assert!(rt
+            .method(
+                Value::list(vec![]),
+                method,
+                vec![n("1"), Value::Builtin("List")],
+                SITE
+            )
+            .unwrap()
+            .equals(&Value::Bool(false)));
+    }
+    for args in [vec![], vec![n("1"), n("2")]] {
+        assert!(rt
+            .method(Value::list(vec![]), "remove", args, SITE)
+            .is_err());
+    }
+    assert!(rt.method(n("1"), "index", vec![n("1")], SITE).is_err());
+    assert!(rt.method(n("1"), "remove", vec![n("1")], SITE).is_err());
+}

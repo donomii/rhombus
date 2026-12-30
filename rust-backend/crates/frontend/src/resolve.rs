@@ -11,6 +11,8 @@ pub const METHODS: &[&str] = &[
     "reverse",
     "map",
     "find_index",
+    "index",
+    "remove",
     "for_each",
     "sort",
     "to_string",
@@ -317,6 +319,9 @@ impl Resolver<'_> {
             .any(|scope| scope.contains_key(prefix))
         {
             return Ok(false);
+        }
+        if prefix == "List" && matches!(member, "contains" | "index" | "remove") {
+            return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member}(...) on a list value")));
         }
         if prefix == "List" && member == "sort" {
             return Err(Diagnostic::new(span, "List.sort namespace form is not implemented; use list.sort(comparator) on a list value"));

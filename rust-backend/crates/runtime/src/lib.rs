@@ -809,6 +809,47 @@ impl<'a> Runtime<'a> {
                 })
                 .map(Value::list)
             }
+            "contains" | "index" => {
+                arity_range(&args, 1, 2)?;
+                let xs = receiver.as_list()?;
+                let callback = args.get(1);
+                if let Some(callback) = callback {
+                    // Contracts apply even to an empty receiver. The searched
+                    // value is the first comparator argument, as in Rhombus.
+                    callback.callback_arity(2)?;
+                }
+                for (i, element) in xs.iter().enumerate() {
+                    let found = if let Some(callback) = callback {
+                        self.call(
+                            callback.clone(),
+                            vec![args[0].clone(), element.clone()],
+                            site,
+                        )?
+                        .truthy()
+                    } else {
+                        args[0].equals(element)
+                    };
+                    if found {
+                        return Ok(if name == "contains" {
+                            Value::Bool(true)
+                        } else {
+                            Value::Number(Number::integer(i))
+                        });
+                    }
+                }
+                Ok(Value::Bool(false))
+            }
+            "remove" => {
+                arity(&args, 1)?;
+                let xs = receiver.as_list()?;
+                if let Some(index) = xs.iter().position(|element| args[0].equals(element)) {
+                    let mut result = xs.clone();
+                    result.remove(index);
+                    Ok(Value::list(result))
+                } else {
+                    Ok(receiver)
+                }
+            }
             "map" | "for_each" | "find" | "find_index" => {
                 arity(&args, 1)?;
                 let xs = receiver.as_list()?;
