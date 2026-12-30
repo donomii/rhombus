@@ -52,6 +52,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
+* Function-style `map`/`for_each` over one or more equal-length lists, with
+  qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
 * Strings with Unicode scalar indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
   `utf8_length` methods.
@@ -354,6 +356,44 @@ state, callback evaluation order, defaults/rest parameters, identity, string
 compatibility and 10,000 native tail transfers. The optional reference comparison
 runs the same example with the public implementation.
 
+## Function iteration over parallel lists
+
+```rhombus
+fun add(a, b): a + b
+check add.map([1, 2], [10, 20]) ~is [11, 22]
+check Function.map(math.sum, [1, 2], [3, 4]) ~is [4, 6]
+```
+
+A function's `map` and `for_each` methods accept one or more immutable lists.
+They call the function with one element from each list per position, in order.
+All lists must have the same length; unequal lengths are errors before any
+callback runs, unlike `for`'s shortest-sequence stopping rule. All list argument
+types are checked first, then lengths, then callback arity, including when every
+list is empty. `map` collects each result in a new immutable list. `for_each`
+discards results and returns `#void`. A callback error stops immediately and
+retains its inner source location and prior effects.
+
+`Function.map(f, lists...)` and `Function.for_each(f, lists...)` provide the
+same behavior and can be saved/exported as function values. Required, optional
+and rest callback arities are supported, as are closures, parameter patterns,
+imported functions and supported native builtins. Source-order evaluation and
+the existing general-splice callee-order rules still apply. Callback tail calls
+use the native trampoline; nesting callbacks still obeys the existing non-tail
+call-depth and environment arena limits.
+
+List receivers keep their distinct `list.map(callback)` and
+`list.for_each(callback)` behavior. `List.map(...)`/`List.for_each(...)` namespace
+forms remain unsupported and are rejected explicitly; use `Function.map(List, ...lists)`
+to use the list constructor as a function callback, or save the constructor
+in an ordinary function binding first. Generic sequences, keyword arguments and
+other `Function` namespace members remain unsupported.
+
+The public [function reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
+defines these operations. `examples/function-iteration.rhm` covers multiple lists,
+empty inputs, imported/saved operations, defaults/rest/pattern callbacks,
+constructor/native callbacks, effects, splices, identity and 10,000 native tail
+transfers, with optional public-reference comparison.
+
 ## Numeric loop reducers
 
 ```rhombus
@@ -588,11 +628,11 @@ above the Unicode limit are errors. NUL and supplementary characters are
 supported; conversion uses Rust's scalar validation without narrowing or wrapping
 arbitrary-precision inputs.
 
-The three qualified names can be saved, exported, passed as callbacks/defaults,
+These qualified names can be saved, exported, passed as callbacks/defaults,
 and used in native tail calls. Only the function members are expression values;
-bare `math`/`Char` namespaces and namespace-value aliases are unsupported. Lexical
+bare `math`/`Char`/`Function` namespaces and namespace-value aliases are unsupported. Lexical
 bindings and imports shadow the built-in prefixes. Imported aliases named `math`
-or `Char` use their own exports, with the ordinary static checks and runtime
+or `Char` (and `Function` for iteration functions) use their own exports, with the ordinary static checks and runtime
 export guards; they never silently fall back to native members. General fields
 on ordinary shadowing values and the full separate binding-space protocol remain
 gaps. Other native namespace members are rejected explicitly.

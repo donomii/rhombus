@@ -1530,3 +1530,144 @@ fn native_function_exports_are_unary_callbacks_and_do_not_bypass_user_exports() 
     rt.initialize(env, "math", user.clone());
     assert!(rt.get(env, "math", SITE).unwrap().equals(&user));
 }
+
+#[test]
+fn function_iteration_visits_parallel_lists_in_order_and_discards_for_each_results() {
+    fn collect(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let row = Value::list(args);
+        let calls = rt.get(env, "calls", SITE)?;
+        let calls = rt.method(calls, "add", vec![row.clone()], SITE)?;
+        rt.assign(env, "calls", calls, SITE)?;
+        Ok(Step::Return(row))
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    rt.declare(env, "calls", true);
+    rt.initialize(env, "calls", Value::list(vec![]));
+    let f = Value::function(2, env, collect);
+    let a = Value::list(vec![n("1"), n("2")]);
+    let b = Value::list(vec![n("3"), n("4")]);
+    let expected = Value::list(vec![
+        Value::list(vec![n("1"), n("3")]),
+        Value::list(vec![n("2"), n("4")]),
+    ]);
+    let prefix = rt.get(env, "Function", SITE).unwrap();
+    let mapper = rt.member(prefix, "map", SITE).unwrap();
+    let result = rt
+        .call(mapper, vec![f.clone(), a.clone(), b.clone()], SITE)
+        .unwrap();
+    assert!(result.equals(&expected));
+    assert!(rt.get(env, "calls", SITE).unwrap().equals(&expected));
+    rt.assign(env, "calls", Value::list(vec![]), SITE).unwrap();
+    assert!(matches!(
+        rt.method(f, "for_each", vec![a.clone(), b], SITE).unwrap(),
+        Value::Void
+    ));
+    assert!(rt.get(env, "calls", SITE).unwrap().equals(&expected));
+    assert!(a.equals(&Value::list(vec![n("1"), n("2")])));
+}
+
+#[test]
+fn function_iteration_validates_all_lists_lengths_and_arities_even_when_empty() {
+    fn unused(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        panic!("callback must not run")
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let one = Value::function(1, env, unused);
+    let two = Value::function(2, env, unused);
+    let empty = Value::list(vec![]);
+    for name in ["map", "for_each"] {
+        for (callback, args, message) in [
+            (one.clone(), vec![], "expected at least 1 arguments"),
+            (one.clone(), vec![empty.clone(), n("9")], "expected a list"),
+            (
+                one.clone(),
+                vec![empty.clone(), Value::list(vec![n("1")])],
+                "same length",
+            ),
+            (
+                one.clone(),
+                vec![empty.clone(), empty.clone()],
+                "function accepting 2 arguments",
+            ),
+            (
+                two.clone(),
+                vec![empty.clone()],
+                "function accepting 1 argument",
+            ),
+        ] {
+            let error = rt.method(callback, name, args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+            assert!(error.message.contains(message), "{error}");
+        }
+        assert!(rt
+            .method(two.clone(), name, vec![empty.clone(), empty.clone()], SITE)
+            .is_ok());
+    }
+    let prefix = rt.get(env, "Function", SITE).unwrap();
+    for name in ["map", "for_each"] {
+        let function = rt.member(prefix.clone(), name, SITE).unwrap();
+        assert!(rt.call(function.clone(), vec![two.clone()], SITE).is_err());
+        let error = rt
+            .call(function.clone(), vec![n("9"), empty.clone()], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("expected a function"));
+        let error = rt
+            .method(empty.clone(), "map", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 1 argument"));
+    }
+}
+
+#[test]
+fn function_iteration_checks_builtin_callback_arity_and_preserves_inner_failures() {
+    fn fail(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        Err(Error::new("inner failure").at(Site {
+            file: "callback.rhm",
+            line: 7,
+            column: 3,
+        }))
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let a = Value::list(vec![n("1"), n("2")]);
+    let b = Value::list(vec![n("3"), n("4")]);
+    let math = rt.get(env, "math", SITE).unwrap();
+    let sum = rt.member(math, "sum", SITE).unwrap();
+    assert!(rt
+        .method(sum, "map", vec![a.clone(), b.clone()], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("4"), n("6")])));
+    let char_prefix = rt.get(env, "Char", SITE).unwrap();
+    let convert = rt.member(char_prefix, "from_int", SITE).unwrap();
+    assert!(rt
+        .method(
+            convert,
+            "map",
+            vec![Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    for name in ["map", "for_each"] {
+        let error = rt
+            .method(
+                Value::function(2, env, fail),
+                name,
+                vec![a.clone(), b.clone()],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "callback.rhm:7:3: inner failure");
+    }
+    assert!(rt
+        .call(Value::Builtin("math.sum"), vec![n("1")], SITE)
+        .unwrap()
+        .equals(&n("1")));
+}

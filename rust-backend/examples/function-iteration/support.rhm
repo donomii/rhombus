@@ -1,0 +1,8 @@
+#lang rhombus
+def mapper = Function.map
+def visitor = Function.for_each
+def mutable calls = []
+fun add(a, b):
+  calls := calls.add([a, b])
+  a + b
+export mapper visitor calls add

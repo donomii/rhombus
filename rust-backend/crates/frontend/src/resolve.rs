@@ -312,9 +312,13 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
+        if prefix == "List" && matches!(member, "map" | "for_each") {
+            return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
+        }
         let supported = match prefix.as_str() {
             "math" => matches!(member, "sum" | "product"),
             "Char" => member == "from_int",
+            "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),
         };
         if supported {
