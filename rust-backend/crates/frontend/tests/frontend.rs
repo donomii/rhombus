@@ -2458,3 +2458,82 @@ fn rational_divisors_resolve_variadic_native_functions_and_preserve_shadowing() 
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.gcd", "math.lcm"]);
 }
+
+#[test]
+fn function_result_annotations_preserve_header_spans_defaults_rest_patterns_and_bodies() {
+    let source = "fun f([x], y = 2, &rest) :: (Int): x + y";
+    let program = check(source).unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let ExprKind::Function {
+        params,
+        rest,
+        result,
+        body,
+    } = &value.kind
+    else {
+        panic!()
+    };
+    assert_eq!(params.len(), 2);
+    assert!(params[1].default.is_some());
+    assert!(rest.is_some());
+    assert_eq!(body.len(), 1);
+    let annotation = result.as_ref().unwrap();
+    assert_eq!(annotation.name, "Int");
+    assert_eq!(&source[annotation.span.start..annotation.span.end], "(Int)");
+    let ExprKind::Function { result, .. } = expression("fun(x) :: Any: x").kind else {
+        panic!()
+    };
+    assert_eq!(result.unwrap().name, "Any");
+    let ExprKind::Function { result, .. } = expression("fun(x): x").kind else {
+        panic!()
+    };
+    assert!(result.is_none());
+}
+
+#[test]
+fn function_result_annotations_resolve_outside_parameters_and_body_with_conservative_outer_shadowing(
+) {
+    check("fun f(Int) :: Int: Int\nfun g() :: Int:\n  def Int = 1\n  Int").unwrap();
+    for source in [
+        "def Int = 3\nfun f() :: Int: 1",
+        "fun outer(Int):\n  fun inner() :: Int: 1\n  inner()",
+        "fun outer():\n  def Int = 3\n  fun inner() :: Int: 1\n  inner()",
+        // Current conservative scope deliberately also rejects forward and
+        // self bindings, unlike the public declaration-header expander.
+        "fun f() :: Int: 1\ndef Int = 3",
+        "fun Int() :: Int: 1",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("Int is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        check(&format!("fun f() :: {annotation}: #void")).unwrap();
+    }
+}
+
+#[test]
+fn unsupported_function_result_annotations_fail_at_the_header_without_panics() {
+    for source in [
+        "fun f() :: Missing: 1",
+        "fun f() :: List.of(Int): []",
+        "fun f() :: Int && Real: 1",
+        "fun f() :: (Int, String): 1",
+        "fun f() :: values(Int): 1",
+        "fun f() :: (): 1",
+        "fun f() :: Int :: Real: 1",
+        "fun f() :: Int\n  1",
+        "fun f() :~ Int: 1",
+    ] {
+        let error = check(source).unwrap_err();
+        assert_eq!(error.span.line, 1, "{source}: {error}");
+        assert!(error.span.column > 8, "{source}: {error}");
+    }
+    let source = format!("fun f() :: {}Int{}: 1", "(".repeat(200), ")".repeat(200));
+    let error = check(&source).unwrap_err();
+    assert!(error.message.contains("nesting"));
+}

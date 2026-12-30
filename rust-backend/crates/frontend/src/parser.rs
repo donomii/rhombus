@@ -407,9 +407,24 @@ impl Parser {
             Kind::Right(')'),
             "expected ); supported parameters are binding patterns with optional = defaults and a final & rest pattern",
         )?;
+        let result = if self.op("::") {
+            self.bump();
+            let (name, span) = self.primitive_annotation()?;
+            if !self.at(&Kind::Colon) {
+                return Err(self.error("expected : after a single primitive result annotation; annotation combinations and multiple values are not implemented"));
+            }
+            Some(Box::new(ResultAnnotation { name, span }))
+        } else {
+            None
+        };
         let body = self.suite()?;
         Ok(Expr {
-            kind: ExprKind::Function { params, rest, body },
+            kind: ExprKind::Function {
+                params,
+                rest,
+                result,
+                body,
+            },
             span: start.through(self.previous_span()),
         })
     }

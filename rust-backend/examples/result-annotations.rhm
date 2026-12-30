@@ -1,0 +1,72 @@
+#lang rhombus
+import "result-annotations/support.rhm" as saved
+fun natural() :: Nat: 10 ** 400
+fun rational() :: Rational: 1/3
+fun exact() :: Exact: 1/3
+fun inexact() :: Inexact: -0.0
+fun flonum() :: Flonum: #nan
+fun number() :: Number: #inf
+fun real() :: Real: #neginf
+fun integral() :: Integral: 3.0
+fun boolean() :: Boolean: #false
+fun truthy() :: True: []
+fun falsey() :: False: #false
+fun character() :: Char: Char"λ"
+fun text() :: String: "λ😀"
+fun symbol() :: Symbol: #'hello
+fun keyword() :: Keyword: #'~hello
+fun items() :: List: [1, 2]
+fun range() :: Range: 1 ..
+fun nothing() :: Void: #void
+check natural() ~is (10 ** 400)
+check rational() ~is 1/3
+check exact() ~is 1/3
+check inexact() ~is -0.0
+check flonum() ~is #nan
+check number() ~is #inf
+check real() ~is #neginf
+check integral() ~is 3.0
+check boolean() ~is #false
+check truthy() ~is []
+check falsey() ~is #false
+check character() ~is Char"λ"
+check text() ~is "λ😀"
+check symbol() ~is (#'hello)
+check keyword() ~is (#'~hello)
+check items() ~is [1, 2]
+check range().start() ~is 1
+check nothing() ~is #void
+check saved.integral() ~is 3
+check saved.integral(& [4]) ~is 4
+check saved.join("λ", & ["😀"]) ~is "λ😀"
+check saved.maker(2)(3) ~is 5
+check [1, 2, 3].map(saved.integral) ~is [1, 2, 3]
+check (to_string compose saved.integral)(7) ~is "7"
+fun destructure([a, b], [c] = [3], &rest) :: (Int): a + b + c + rest.length()
+check destructure([1, 2]) ~is 6
+check destructure([1, 2], [4], 99) ~is 8
+fun parameter_shadow(Int) :: Int: Int
+check parameter_shadow(3) ~is 3
+fun body_shadow() :: Int:
+  def Int = 7
+  Int
+check body_shadow() ~is 7
+def mutable count = 0
+fun once() :: List:
+  count := count + 1
+  [count]
+check once() ~is [1]
+check count ~is 1
+fun choose(n) :: Int:
+  if n == 0
+  | 1
+  | (match n | 1: 2 | ~else: 3)
+check [0, 1, 2].map(choose) ~is [1, 2, 3]
+fun plain(n): if n == 0 | 1 | plain(n - 1)
+fun wrapper() :: Int: plain(10000)
+check wrapper() ~is 1
+check saved.tail(10000) ~is #false
+fun mutual_left(n) :: (Any): if n == 0 | #void | mutual_right(n - 1)
+fun mutual_right(n) :: Any: mutual_left(n)
+check mutual_left(10000) ~is #void
+println("native result annotation checks passed")
