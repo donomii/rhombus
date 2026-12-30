@@ -1,0 +1,59 @@
+#lang rhombus
+import "string-segmentation/support.rhm" as saved
+import "string-segmentation/shadow.rhm" as user
+check "  a  ".split(" ") ~is ["", "a", ""]
+check "aaXaa".split("a") ~is ["", "X", ""]
+check "aaa".split("a") ~is ["", ""]
+check "aaaa".split("aa") ~is []
+check "ababa".split("aba") ~is []
+check "".split() ~is []
+check "".split("x") ~is []
+check "".split("") ~is ["", ""]
+check "λ😀".split("") ~is ["", "λ", "😀", ""]
+check "a\u0301😀a\u0301".split("a\u0301") ~is ["😀"]
+check "a.*b.*c".split(".*") ~is ["a", "b", "c"]
+check "a\u0000b".split("\u0000") ~is ["a", "b"]
+check "a\\b".split("\\") ~is ["a", "b"]
+check " \t\n\r\u000c a  b\n".split() ~is ["a", "b"]
+check "\u000ba\u000b".split() ~is ["\u000ba\u000b"]
+check "\u000ba\u000b".trim() ~is "a"
+check "\u00a0a\u00a0".split() ~is ["\u00a0a\u00a0"]
+check "\u00a0a\u00a0".trim() ~is "\u00a0a\u00a0"
+check " \t\n\r\u000b\u000c a  b\n".trim() ~is "a  b"
+check "".trim() ~is ""
+check "abc".trim("") ~is "abc"
+check "abc".trim("longer") ~is "abc"
+check "aaXaa".trim("a") ~is "aXa"
+check "ababa".trim("aba") ~is ""
+check "aaaa".trim("aa") ~is ""
+check "λ😀λ".trim("λ") ~is "😀"
+check "ax\n".trim("x") ~is "ax\n"
+check String.split(" a  b ") ~is ["a", "b"]
+check String.trim("aXa", "a") ~is "X"
+check [" a ", " b "].map(saved.trim) ~is ["a", "b"]
+check [" a ", " b "].map(saved.split) ~is [["a"], ["b"]]
+check [].map(String.split) ~is []
+check [].sort(String.trim) ~is []
+check user.observed ~is [["a", "b"], "a"]
+fun use(value, operation = saved.trim): operation(value)
+check use(" a ") ~is "a"
+fun shadow(String): String(" a ")
+check shadow(saved.trim) ~is "a"
+check (String.trim compose String.join)(["", "a", ""]) ~is "a"
+check String.split(& ["a,b"], ",") ~is ["a", "b"]
+check "a,b".split(& [","]) ~is ["a", "b"]
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun receiver(): record("receiver ", "aaXaa")
+check receiver().trim(record("separator ", "a")) ~is "aXa"
+check trace ~is "receiver separator "
+trace := ""
+check receiver().split(& [], record("separator ", "a")) ~is ["", "X", ""]
+check trace ~is "separator receiver "
+fun tail_split(n): if n == 0 | saved.split(" a b ") | tail_split(n - 1)
+fun tail_trim(n): if n == 0 | saved.trim(" a ") | tail_trim(n - 1)
+check tail_split(10000) ~is ["a", "b"]
+check tail_trim(10000) ~is "a"
+println("native string segmentation checks passed")

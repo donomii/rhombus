@@ -2281,3 +2281,26 @@ fn checked_expressions_respect_annotation_shadowing_and_import_member_checks() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["m.value", "m.make"]);
 }
+
+#[test]
+fn string_segmentation_resolves_native_values_methods_and_shadowed_module_members() {
+    check("def split = String.split\ndef trim = String.trim\n\"a b\".split()\n\"aaa\".trim(\"a\")\nsplit(& [\"x y\"])\n[\"x\"].map(trim)\nfun use(String): String([])").unwrap();
+    for source in [
+        "String.split(missing)",
+        "String.trim(\"x\", missing)",
+        "\"x\".split(~trim: #false)",
+        "\"x\".trim(~repeat: #true)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as String\nString.split(\"x\")\nString.trim(\"x\")").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.split", "String.trim"]);
+}
