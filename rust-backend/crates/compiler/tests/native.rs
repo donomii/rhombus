@@ -1903,3 +1903,60 @@ fn native_numeric_extrema_errors_preserve_contracts_sites_and_argument_effects()
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_special_real_literals_support_modules_patterns_arithmetic_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/special-reals.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native special real checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_special_real_literals_retain_integer_contract_and_pattern_failure_sites() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\n[1][#inf]",
+            "case.rhm:2:1: expected a nonnegative exact index",
+        ),
+        (
+            "print(\"before\")\n#nan .. 2",
+            "case.rhm:2:1: range expected an exact integer",
+        ),
+        (
+            "print(\"before\")\ndef #inf = #neginf",
+            "case.rhm:2:5: literal binding pattern did not match",
+        ),
+        (
+            "fun f(#nan): 1\nprint(\"before\")\nf(#inf)",
+            "case.rhm:1:7: literal binding pattern did not match",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

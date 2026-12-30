@@ -1673,3 +1673,49 @@ fn numeric_extrema_resolve_first_class_calls_and_preserve_namespace_shadowing() 
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.min", "math.max"]);
 }
+
+#[test]
+fn special_real_literals_keep_numeric_ast_patterns_and_exact_source_spans() {
+    let tokens = lex("#inf #neginf #nan").unwrap();
+    for (token, literal, start, end) in [
+        (&tokens[0], "#inf", 0, 4),
+        (&tokens[1], "#neginf", 5, 12),
+        (&tokens[2], "#nan", 13, 17),
+    ] {
+        assert_eq!(token.kind, Kind::Number(literal.into()));
+        assert_eq!((token.span.start, token.span.end), (start, end));
+        assert_eq!((token.span.line, token.span.column), (1, start + 1));
+        assert!(matches!(expression(literal).kind, ExprKind::Number(ref n) if n == literal));
+    }
+    assert!(matches!(expression("-#inf").kind, ExprKind::Unary { .. }));
+    check("def [#inf, #neginf, #nan] = [#inf, #neginf, #nan]\nfun f(#nan): #inf\nmatch #neginf | #inf: 1 | #neginf: 2 | #nan: 3").unwrap();
+    check("[#inf,#neginf,#nan]\nmath.min(#inf, #neginf)\n#nan / 2\n#inf/* comment */+1").unwrap();
+    let tokens = lex("// heading\r\n  #nan").unwrap();
+    let token = tokens
+        .iter()
+        .find(|t| matches!(t.kind, Kind::Number(_)))
+        .unwrap();
+    assert_eq!((token.span.line, token.span.column), (2, 3));
+}
+
+#[test]
+fn special_real_literal_suffixes_and_unknown_hash_forms_are_diagnostics() {
+    for literal in ["#inf", "#neginf", "#nan"] {
+        for suffix in ["0", "_", "x", "文"] {
+            let error = lex(&format!("  {literal}{suffix}")).unwrap_err();
+            assert_eq!(error.message, "invalid literal suffix");
+            assert_eq!((error.span.line, error.span.column), (1, 3));
+        }
+    }
+    for source in [
+        "#in",
+        "#NaN",
+        "#Inf",
+        "#negativeinf",
+        "#i_nf",
+        "#n_an",
+        "2#inf",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

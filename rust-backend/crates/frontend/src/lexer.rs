@@ -289,6 +289,12 @@ impl Lexer<'_> {
                         Some((6, Kind::Bool(false)))
                     } else if self.starts("#void") {
                         Some((5, Kind::Void))
+                    } else if self.starts("#inf") {
+                        Some((4, Kind::Number("#inf".into())))
+                    } else if self.starts("#neginf") {
+                        Some((7, Kind::Number("#neginf".into())))
+                    } else if self.starts("#nan") {
+                        Some((4, Kind::Number("#nan".into())))
                     } else {
                         None
                     };

@@ -1,0 +1,39 @@
+#lang rhombus
+import "special-reals/constants.rhm" as saved
+check saved.positive ~is #inf
+check saved.negative ~is #neginf
+check saved.not_number ~is #nan
+check to_string(#inf) ~is "#inf"
+check to_string(#neginf) ~is "#neginf"
+check to_string(#nan) ~is "#nan"
+check -#inf ~is #neginf
+check -#neginf ~is #inf
+check #inf + #neginf ~is #nan
+check 1 / #inf ~is 0.0
+check 1 / #neginf ~is -0.0
+check 0 * #inf ~is 0
+check 0.0 * #inf ~is #nan
+check #nan == #nan ~is #true
+check #nan != #nan ~is #false
+check #nan < #inf ~is #false
+check #nan <= #nan ~is #false
+check #nan > #neginf ~is #false
+check #nan >= 0 ~is #false
+check #neginf < -(10 ** 400) ~is #true
+check #inf > (10 ** 400) ~is #true
+check [#inf, 0, #neginf].sort() ~is [#neginf, 0, #inf]
+check math.min(#inf, #neginf) ~is #neginf
+check math.max(#neginf, 2) ~is 2.0
+check math.min(1, #nan, 2) ~is #nan
+check math.round(#inf) ~is #inf
+check math.abs(#neginf) ~is #inf
+check [#inf, #nan].map(math.floor) ~is [#inf, #nan]
+def [#inf, #neginf, #nan] = [saved.positive, saved.negative, saved.not_number]
+fun only_nan(#nan = #nan): #inf
+check only_nan() ~is #inf
+check only_nan(saved.not_number) ~is #inf
+check (match #nan | #inf: "positive" | #nan: "nan" | ~else: "other") ~is "nan"
+check (match #neginf | #inf: "positive" | #neginf: "negative" | ~else: "other") ~is "negative"
+fun relay(n, x): if n == 0 | only_nan(x) | relay(n - 1, x)
+check relay(10000, #nan) ~is #inf
+println("native special real checks passed")
