@@ -2041,3 +2041,52 @@ fn native_unbounded_range_errors_keep_constructor_splice_slice_and_inner_sites()
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_inspection_supports_exact_bounds_canonicalization_modules_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-inspection.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range inspection checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_inspection_errors_preserve_argument_order_and_inner_source_sites() {
+    for (source, expected, output) in [
+        (
+            "fun choose():\n  print(\"receiver\")\n  1 ..= 3\nchoose().canonicalize(print(\"argument\"))",
+            "case.rhm:4:1: expected 0 arguments; got 1", "receiverargument",
+        ),
+        (
+            "fun fail():\n  print(\"before\")\n  error(\"endpoint failed\")\n(1 .. fail()).end()",
+            "case.rhm:3:3: endpoint failed", "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

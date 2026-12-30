@@ -692,7 +692,7 @@ parentheses when combining range and comparison/equality operators, for example
 receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
 descending ranges, range binding patterns, `in` membership syntax,
-constructors other than `Range.from` and the remaining range methods are not implemented. The
+constructors other than `Range.from` and range set operations are not implemented. The
 general public `Listable` protocol remains a gap. Finite range overloads for
 `substring` and `sublist` are supported as described below; ordinary string/list
 bracket indexing still requires a single nonnegative exact integer.
@@ -749,6 +749,31 @@ not general `Sequence` construction, protocols, methods or other sequence types.
 `examples/range-sequences.rhm` covers these rules, modules, shortest parallel
 stopping, enormous steps, scoped captures and 10,000 native tail transfers.
 
+
+## Inspecting and canonicalizing ranges
+
+`r.start()` and `r.end()` return the original exact integer bounds. A range
+without an upper bound returns the inexact value `#inf` from `end()`.
+`r.includes_start()` and `r.includes_end()` report endpoint inclusion. All
+currently supported ranges include their starting point; an unbounded ending
+point is never included. An empty range such as `3 .. 3` still reports its
+original bounds and inclusion flags.
+
+`r.canonicalize()` returns an equivalent range in exclusive-end form:
+`(2 ..= 4).canonicalize()` is `2 .. 5`. It increments inclusive endpoints using
+arbitrary-precision integer arithmetic, without enumerating the range, and
+leaves the original value unchanged. Already-canonical bounded and unbounded
+ranges retain their shared immutable storage. Canonicalization preserves integer
+membership, sequence contents, and slicing behavior. Structural equality still
+compares the original bounds and inclusion, so a noncanonical range can differ
+from its canonical equivalent under `==`.
+
+All five methods take zero arguments. Chained calls, functions returning ranges,
+module exports, exact bounds beyond machine integer limits, and empty ranges are
+supported. `examples/range-inspection.rhm` exercises those cases, fresh cursors,
+list/call splices, Unicode slices, evaluation order, and native tail transfers.
+Namespace forms such as `Range.start(r)`, method values, exclusive lower bounds,
+range binding patterns, and range set operations remain unsupported.
 
 ## Ranges without an upper bound
 
