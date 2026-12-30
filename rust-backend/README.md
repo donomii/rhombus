@@ -56,6 +56,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   truthiness and the supported collection/function/value types. Expression-level
   `value :: Annotation` checks and single-value function result annotations
   return the original value or a source-located error.
+* Unicode character classifications, scalar-to-integer conversion and UTF-8
+  lengths, with receiver methods and first-class `Char` namespace functions.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
   literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
@@ -1983,3 +1985,59 @@ inner errors and checked non-tail recursion. The optional public-reference suite
 includes this example; native compilation and execution do not invoke Racket.
 Public specification:
 [Rhombus function declarations and expressions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).
+
+
+## Character properties and encoding lengths
+
+```rhombus
+check Char"λ".is_alphabetic() ~is #true
+check Char"λ".is_lowercase() ~is #true
+check Char"Ⅷ".is_numeric() ~is #true
+check Char"\n".is_blank() ~is #false
+check Char"\u00a0".is_blank() ~is #true
+check Char"😀".utf8_length() ~is 4
+check [Char"λ", Char"a"].map(Char.to_int) ~is [955, 97]
+```
+
+The following operations accept one character through `Char.operation(ch)`,
+or no extra arguments through `ch.operation()`. Namespace operations are
+first-class native functions, usable through imports, defaults, callbacks,
+composition and positional splices.
+
+| Operation | Result |
+| --- | --- |
+| `is_alphabetic` | Unicode alphabetic property |
+| `is_lowercase` | Unicode lowercase property, including non-letter lowercase characters |
+| `is_uppercase` | Unicode uppercase property, including non-letter uppercase characters |
+| `is_numeric` | Numeric character categories supported by Rust `char::is_numeric` |
+| `is_whitespace` | Unicode whitespace property |
+| `is_blank` | Tab or a space separator (general category Zs) |
+| `to_int` | Exact Unicode scalar value |
+| `utf8_length` | Exact byte count of the scalar's UTF-8 encoding, from one to four |
+
+Whitespace and blank are distinct: line separators, newline, vertical tab, form
+feed and NEL are whitespace but are not blanks. Nonbreaking space is both.
+Zero-width space and the Mongolian vowel separator are neither. Numeric
+classification includes superscript digits and Roman numerals; a CJK character
+such as `四` is alphabetic but is not numeric under the supported classification.
+Character and string `utf8_length` methods coexist; the latter still counts the
+whole string's UTF-8 bytes.
+
+Alphabetic, lower/uppercase, numeric and whitespace classifications use the Rust
+standard library's Unicode tables. Their Unicode version follows the Rust
+compiler used to build the runtime; it is not pinned independently. Results for
+recently assigned or reclassified scalars can therefore differ between Rust
+toolchains and the public Rhombus implementation. Tests use established scalars
+supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
+set plus Tab. No new dependencies or locale settings are involved.
+
+Case conversion, titlecase/symbolic/punctuation/graphic/ISO-control/pictographic
+predicates, general categories and grapheme properties remain unsupported.
+`examples/character-properties.rhm` covers Unicode classifications, encoding
+boundaries, saved exports, namespace shadowing by imports, callbacks, splices,
+effect order and 10,000 tail calls. It is included in the optional public-reference
+suite; native compilation and execution never invoke Racket.
+
+Public references: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[public character operations](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt),
+and [Rust character properties and Unicode version](https://doc.rust-lang.org/std/primitive.char.html).

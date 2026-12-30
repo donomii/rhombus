@@ -1,0 +1,62 @@
+#lang rhombus
+import "character-properties/support.rhm" as saved
+import "character-properties/shadow.rhm" as user
+check Char"λ".is_alphabetic() ~is #true
+check Char"λ".is_lowercase() ~is #true
+check Char"Λ".is_uppercase() ~is #true
+check Char"ª".is_lowercase() ~is #true
+check Char"Ⅰ".is_uppercase() ~is #true
+check Char"\u0345".is_alphabetic() ~is #true
+check Char"\u0301".is_alphabetic() ~is #false
+check Char"中".is_alphabetic() ~is #true
+check Char"😀".is_alphabetic() ~is #false
+check Char"²".is_numeric() ~is #true
+check Char"Ⅷ".is_numeric() ~is #true
+check Char"四".is_numeric() ~is #false
+check Char"\t".is_whitespace() ~is #true
+check Char"\u0085".is_whitespace() ~is #true
+check Char"\u2028".is_whitespace() ~is #true
+check Char"\u200b".is_whitespace() ~is #false
+check Char"\u180e".is_whitespace() ~is #false
+check Char"\t".is_blank() ~is #true
+check Char"\n".is_blank() ~is #false
+check Char"\v".is_blank() ~is #false
+check Char"\f".is_blank() ~is #false
+check Char"\u0085".is_blank() ~is #false
+check Char"\u00a0".is_blank() ~is #true
+check Char"\u2007".is_blank() ~is #true
+check Char"\u2028".is_blank() ~is #false
+check Char"\u3000".is_blank() ~is #true
+check Char"a".utf8_length() ~is 1
+check Char"λ".utf8_length() ~is 2
+check Char"中".utf8_length() ~is 3
+check Char"😀".utf8_length() ~is 4
+check "λ😀".utf8_length() ~is 6
+check saved.utf8_length(Char"😀") ~is 4
+check saved.to_int(Char"λ") ~is 955
+check saved.to_int(Char.from_int(0x10FFFF)) ~is 0x10FFFF
+check saved.is_alphabetic(& [Char"λ"]) ~is #true
+check saved.is_blank(& [Char" "]) ~is #true
+check saved.is_numeric.map([Char"0", Char"a", Char"²"]) ~is [#true, #false, #true]
+check [Char"λ", Char"a"].map(saved.to_int) ~is [955, 97]
+check [].map(saved.is_uppercase) ~is []
+check user.observed ~is [#true, 955, 4]
+check (to_string compose saved.is_lowercase)(Char"λ") ~is "#true"
+fun use(ch, operation = saved.is_alphabetic) :: Boolean: operation(ch)
+check use(Char"中") ~is #true
+def flags = for List (ch in "λA2😀"):
+  [ch.is_alphabetic(), ch.is_lowercase(), ch.is_uppercase(), ch.is_numeric()]
+check flags ~is [[#true, #true, #false, #false], [#true, #false, #true, #false], [#false, #false, #false, #true], [#false, #false, #false, #false]]
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("callee ", saved.is_numeric)
+check select()(record("argument ", Char"²")) ~is #true
+check trace ~is "callee argument "
+trace := ""
+check select()(& [], record("argument ", Char"²")) ~is #true
+check trace ~is "argument callee "
+fun tail(n): if n == 0 | Char"λ".is_alphabetic() | tail(n - 1)
+check tail(10000) ~is #true
+println("native character property checks passed")

@@ -2,6 +2,7 @@
 pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
+mod character;
 mod string;
 
 use num_traits::Signed;
@@ -207,6 +208,14 @@ impl Value {
                 "to_string"
                 | "error"
                 | "Char.from_int"
+                | "Char.to_int"
+                | "Char.utf8_length"
+                | "Char.is_alphabetic"
+                | "Char.is_lowercase"
+                | "Char.is_uppercase"
+                | "Char.is_numeric"
+                | "Char.is_whitespace"
+                | "Char.is_blank"
                 | "Range.from"
                 | "String.from_list"
                 | "math.abs"
@@ -379,7 +388,17 @@ impl<'a> Runtime<'a> {
                 ("from_string", "Keyword.from_string"),
                 ("from_symbol", "Keyword.from_symbol"),
             ]),
-            native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
+            native_char: Value::native_namespace(&[
+                ("from_int", "Char.from_int"),
+                ("to_int", "Char.to_int"),
+                ("utf8_length", "Char.utf8_length"),
+                ("is_alphabetic", "Char.is_alphabetic"),
+                ("is_lowercase", "Char.is_lowercase"),
+                ("is_uppercase", "Char.is_uppercase"),
+                ("is_numeric", "Char.is_numeric"),
+                ("is_whitespace", "Char.is_whitespace"),
+                ("is_blank", "Char.is_blank"),
+            ]),
             native_range: Value::native_namespace(&[("from", "Range.from")]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
@@ -693,6 +712,10 @@ impl<'a> Runtime<'a> {
             }
             "String.make" | "String.from_list" | "String.join" | "String.replace"
             | "String.split" | "String.trim" => string::native(name, &args),
+            "Char.to_int" | "Char.utf8_length" | "Char.is_alphabetic" | "Char.is_lowercase"
+            | "Char.is_uppercase" | "Char.is_numeric" | "Char.is_whitespace" | "Char.is_blank" => {
+                character::native(name, &args)
+            }
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()
@@ -782,6 +805,9 @@ impl<'a> Runtime<'a> {
                 return result;
             }
         }
+        if let Some(result) = character::method(&receiver, name, &args) {
+            return result;
+        }
         if let Some(result) = string::method(&receiver, name, &args) {
             return result;
         }
@@ -794,13 +820,6 @@ impl<'a> Runtime<'a> {
                     _ => return Err(Error::new("length expects a string or list")),
                 };
                 Ok(Value::Number(Number::integer(n)))
-            }
-            "to_int" => {
-                arity(&args, 0)?;
-                let Value::Char(value) = receiver else {
-                    return Err(Error::new("to_int expected a character"));
-                };
-                Ok(Value::Number(Number::integer(value as usize)))
             }
             "to_string" => {
                 arity(&args, 0)?;

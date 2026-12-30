@@ -4118,3 +4118,181 @@ fn result_annotation_failures_distinguish_result_context_and_preserve_the_annota
         "unit.rhm:3:7: unsupported primitive annotation Missing"
     );
 }
+
+const CHARACTER_FUNCTIONS: &[(&str, &str)] = &[
+    ("is_alphabetic", "Char.is_alphabetic"),
+    ("is_lowercase", "Char.is_lowercase"),
+    ("is_uppercase", "Char.is_uppercase"),
+    ("is_numeric", "Char.is_numeric"),
+    ("is_whitespace", "Char.is_whitespace"),
+    ("is_blank", "Char.is_blank"),
+    ("to_int", "Char.to_int"),
+    ("utf8_length", "Char.utf8_length"),
+];
+
+#[test]
+fn character_properties_classify_ascii_and_match_receiver_namespace_function_results() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..128u8 {
+        let c = scalar as char;
+        let expected = [
+            c.is_ascii_alphabetic(),
+            c.is_ascii_lowercase(),
+            c.is_ascii_uppercase(),
+            c.is_ascii_digit(),
+            matches!(scalar, 9..=13 | 32),
+            matches!(scalar, 9 | 32),
+        ];
+        for ((member, function), expected) in CHARACTER_FUNCTIONS.iter().take(6).zip(expected) {
+            let receiver = rt.method(Value::Char(c), member, vec![], SITE).unwrap();
+            let qualified = rt
+                .call(Value::Builtin(function), vec![Value::Char(c)], SITE)
+                .unwrap();
+            assert!(
+                receiver.equals(&Value::Bool(expected)),
+                "U+{scalar:04X}.{member}: {receiver}"
+            );
+            assert!(qualified.equals(&receiver));
+        }
+    }
+}
+
+#[test]
+fn character_properties_cover_unicode_letters_numbers_combining_marks_and_horizontal_whitespace() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    // Alphabetic, lowercase, uppercase, numeric, whitespace, blank.
+    for (c, expected) in [
+        ('λ', [true, true, false, false, false, false]),
+        ('Λ', [true, false, true, false, false, false]),
+        ('ª', [true, true, false, false, false, false]),
+        ('Ⅷ', [true, false, true, true, false, false]),
+        ('²', [false, false, false, true, false, false]),
+        ('四', [true, false, false, false, false, false]),
+        ('\u{0345}', [true, true, false, false, false, false]),
+        ('\u{0301}', [false; 6]),
+        ('😀', [false; 6]),
+        ('\u{0085}', [false, false, false, false, true, false]),
+        ('\u{2028}', [false, false, false, false, true, false]),
+        ('\u{2029}', [false, false, false, false, true, false]),
+        ('\u{200b}', [false; 6]),
+        ('\u{180e}', [false; 6]),
+        ('\u{10ffff}', [false; 6]),
+    ] {
+        for ((member, function), expected) in CHARACTER_FUNCTIONS.iter().take(6).zip(expected) {
+            let actual = rt.method(Value::Char(c), member, vec![], SITE).unwrap();
+            assert!(
+                actual.equals(&Value::Bool(expected)),
+                "U+{:04X}.{member}: {actual}",
+                c as u32
+            );
+            assert!(rt
+                .call(Value::Builtin(function), vec![Value::Char(c)], SITE)
+                .unwrap()
+                .equals(&actual));
+        }
+    }
+    let blanks = [
+        0x9, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+        0x2008, 0x2009, 0x200a, 0x202f, 0x205f, 0x3000,
+    ];
+    for scalar in blanks.into_iter().chain([
+        0xa, 0xb, 0xc, 0xd, 0x85, 0x180e, 0x200b, 0x2028, 0x2029, 0xfeff,
+    ]) {
+        let c = char::from_u32(scalar).unwrap();
+        let actual = rt.method(Value::Char(c), "is_blank", vec![], SITE).unwrap();
+        assert!(
+            actual.equals(&Value::Bool(blanks.contains(&scalar))),
+            "U+{scalar:04X}: {actual}"
+        );
+    }
+}
+
+#[test]
+fn character_scalar_conversions_and_utf8_lengths_preserve_string_dispatch() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (scalar, bytes) in [
+        (0, 1),
+        (0x7f, 1),
+        (0x80, 2),
+        (0x7ff, 2),
+        (0x800, 3),
+        (0xd7ff, 3),
+        (0xe000, 3),
+        (0xffff, 3),
+        (0x10000, 4),
+        (0x10ffff, 4),
+    ] {
+        let c = char::from_u32(scalar).unwrap();
+        for (member, function, expected) in [
+            ("to_int", "Char.to_int", n(&scalar.to_string())),
+            ("utf8_length", "Char.utf8_length", n(&bytes.to_string())),
+        ] {
+            assert!(rt
+                .method(Value::Char(c), member, vec![], SITE)
+                .unwrap()
+                .equals(&expected));
+            assert!(rt
+                .call(Value::Builtin(function), vec![Value::Char(c)], SITE)
+                .unwrap()
+                .equals(&expected));
+        }
+    }
+    assert!(rt
+        .method(Value::string("λ😀"), "utf8_length", vec![], SITE)
+        .unwrap()
+        .equals(&n("6")));
+    assert!(rt
+        .method(Value::string(""), "utf8_length", vec![], SITE)
+        .unwrap()
+        .equals(&n("0")));
+}
+
+#[test]
+fn character_functions_validate_receivers_arities_and_empty_callback_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Char", SITE).unwrap();
+    for (member, name) in CHARACTER_FUNCTIONS {
+        let function = rt.member(namespace.clone(), member, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let error = rt
+            .method(Value::list(vec![]), "sort", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 2 arguments"));
+        for args in [vec![], vec![Value::Char('a'), Value::Char('b')]] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error
+                .to_string()
+                .starts_with("unit.rhm:3:7: expected 1 arguments; got"));
+        }
+        for value in [
+            n("97"),
+            Value::string("a"),
+            Value::Bool(false),
+            Value::list(vec![]),
+        ] {
+            let error = rt
+                .call(Value::Builtin(name), vec![value], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                format!("unit.rhm:3:7: {member} expected a character")
+            );
+        }
+        let error = rt
+            .method(Value::Char('a'), member, vec![n("1")], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: expected 0 arguments; got 1"
+        );
+    }
+}

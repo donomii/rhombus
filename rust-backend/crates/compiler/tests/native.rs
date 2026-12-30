@@ -2985,3 +2985,82 @@ fn native_result_annotations_check_after_body_effects_keep_inner_errors_and_prev
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_character_properties_support_unicode_exports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character property checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_properties_preserve_receiver_argument_effects_contracts_and_inner_sites() {
+    for (source, expected, output) in [
+        (
+            "Char.is_alphabetic(\"a\")",
+            "case.rhm:1:1: is_alphabetic expected a character",
+            "",
+        ),
+        (
+            "Char.is_lowercase()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Char\"λ\".is_uppercase(print(\"argument\"))",
+            "case.rhm:1:1: expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "fun receiver():\n  print(\"receiver\")\n  1\nreceiver().is_numeric()",
+            "case.rhm:4:1: is_numeric expected a character",
+            "receiver",
+        ),
+        (
+            "Char.to_int(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "Char.utf8_length(1)",
+            "case.rhm:1:1: utf8_length expected a character",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.is_blank(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
