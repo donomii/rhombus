@@ -1,0 +1,5 @@
+#lang rhombus
+import "custom.rhm" as math
+import "custom.rhm" as Char
+fun run(): [math.sum(1, 2), Char.from_int(65)]
+export run

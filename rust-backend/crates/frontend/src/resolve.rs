@@ -298,6 +298,34 @@ impl Resolver<'_> {
             _ => None,
         }
     }
+    // Native namespaces are qualified prefixes, not first-class values. Any
+    // lexical binding (including an import) shadows the predefined prefix.
+    fn native_member(&self, receiver: &Expr, member: &str, span: Span) -> Result<bool, Diagnostic> {
+        let ExprKind::Name(prefix) = &receiver.kind else {
+            return Ok(false);
+        };
+        if self
+            .scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.contains_key(prefix))
+        {
+            return Ok(false);
+        }
+        let supported = match prefix.as_str() {
+            "math" => matches!(member, "sum" | "product"),
+            "Char" => member == "from_int",
+            _ => return Ok(false),
+        };
+        if supported {
+            Ok(true)
+        } else {
+            Err(Diagnostic::new(
+                span,
+                format!("native namespace function {prefix}.{member} is not implemented yet"),
+            ))
+        }
+    }
     fn imported_member(&self, receiver: &Expr, name: &str, span: Span) -> Result<bool, Diagnostic> {
         let Some(mut path) = self.module_path(receiver) else {
             return Ok(false);
@@ -318,13 +346,15 @@ impl Resolver<'_> {
         self.depth += 1;
         match &expr.kind {
             ExprKind::Member { receiver, name } => {
-                if !self.imported_member(receiver, name, expr.span)? {
-                    return Err(Diagnostic::new(
-                        expr.span,
-                        "field access is currently supported only on imported module prefixes",
-                    ));
+                if !self.native_member(receiver, name, expr.span)? {
+                    if !self.imported_member(receiver, name, expr.span)? {
+                        return Err(Diagnostic::new(
+                            expr.span,
+                            "field access is currently supported only on imported module prefixes",
+                        ));
+                    }
+                    self.expr(receiver)?;
                 }
-                self.expr(receiver)?;
             }
             ExprKind::Name(name) => {
                 self.lookup(name, expr.span)?;
@@ -350,15 +380,17 @@ impl Resolver<'_> {
                 name,
                 args,
             } => {
-                if !self.imported_member(receiver, name, expr.span)?
-                    && !METHODS.contains(&name.as_str())
-                {
-                    return Err(Diagnostic::new(
-                        expr.span,
-                        format!("method {name} is not implemented by the Rust backend yet"),
-                    ));
+                if !self.native_member(receiver, name, expr.span)? {
+                    if !self.imported_member(receiver, name, expr.span)?
+                        && !METHODS.contains(&name.as_str())
+                    {
+                        return Err(Diagnostic::new(
+                            expr.span,
+                            format!("method {name} is not implemented by the Rust backend yet"),
+                        ));
+                    }
+                    self.expr(receiver)?;
                 }
-                self.expr(receiver)?;
                 for a in args {
                     self.expr(&a.value)?;
                 }
@@ -375,6 +407,18 @@ impl Resolver<'_> {
                 body,
                 reducer,
             } => {
+                if matches!(reducer, ForReducer::Sum | ForReducer::Product)
+                    && self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("math"))
+                {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "numeric reducers require the unshadowed built-in math prefix",
+                    ));
+                }
                 if let ForReducer::Fold { initial, .. } = reducer {
                     self.expr(initial)?;
                 }

@@ -76,7 +76,12 @@ pub enum Value {
 }
 
 pub struct Module {
-    exports: HashMap<String, EnvId>,
+    exports: HashMap<String, Export>,
+}
+
+enum Export {
+    Binding(EnvId),
+    Native(&'static str),
 }
 
 pub struct Function {
@@ -129,7 +134,20 @@ impl Value {
     /// Each export keeps the lexical environment at its source position.
     pub fn module_bindings(exports: Vec<(String, EnvId)>) -> Self {
         Self::Module(Rc::new(Module {
-            exports: exports.into_iter().collect(),
+            exports: exports
+                .into_iter()
+                .map(|(name, env)| (name, Export::Binding(env)))
+                .collect(),
+        }))
+    }
+    // Reuse immutable export lookup internally; the frontend permits only
+    // qualified native members, never bare namespace values.
+    fn native_namespace(members: &[(&str, &'static str)]) -> Self {
+        Self::Module(Rc::new(Module {
+            exports: members
+                .iter()
+                .map(|(member, function)| ((*member).to_owned(), Export::Native(function)))
+                .collect(),
         }))
     }
     pub fn truthy(&self) -> bool {
@@ -159,7 +177,17 @@ impl Value {
         let accepts_one = match self {
             Self::Function(f) => f.required <= 1 && f.arity.is_none_or(|maximum| maximum >= 1),
             Self::Builtin(name) => {
-                matches!(*name, "print" | "println" | "to_string" | "List" | "error")
+                matches!(
+                    *name,
+                    "print"
+                        | "println"
+                        | "to_string"
+                        | "List"
+                        | "error"
+                        | "math.sum"
+                        | "math.product"
+                        | "Char.from_int"
+                )
             }
             _ => false,
         };
@@ -244,6 +272,8 @@ struct Environment {
 pub struct Runtime<'a> {
     environments: Vec<Environment>,
     modules: Vec<Value>,
+    native_math: Value,
+    native_char: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -253,6 +283,11 @@ impl<'a> Runtime<'a> {
         Self {
             environments: vec![],
             modules: vec![],
+            native_math: Value::native_namespace(&[
+                ("sum", "math.sum"),
+                ("product", "math.product"),
+            ]),
+            native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
             output,
             call_depth: 0,
         }
@@ -279,11 +314,14 @@ impl<'a> Runtime<'a> {
         let Value::Module(module) = receiver else {
             return Err(Error::new("expected an imported module prefix").at(site));
         };
-        let env = module
+        let export = module
             .exports
             .get(name)
             .ok_or_else(|| Error::new(format!("module does not export {name}")).at(site))?;
-        self.get(*env, name, site)
+        match export {
+            Export::Binding(env) => self.get(*env, name, site),
+            Export::Native(function) => Ok(Value::Builtin(function)),
+        }
     }
     /// A module prints each non-void expression result in expression mode.
     pub fn display_result(&mut self, value: Value, site: Site) -> Result<()> {
@@ -336,6 +374,8 @@ impl<'a> Runtime<'a> {
                 .ok_or_else(|| Error::new(format!("{name} used before initialization")).at(site));
         }
         match name {
+            "math" => Ok(self.native_math.clone()),
+            "Char" => Ok(self.native_char.clone()),
             "print" => Ok(Value::Builtin("print")),
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
@@ -415,6 +455,21 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "math.sum" | "math.product" => {
+                let sum = name == "math.sum";
+                let mut result = Number::integer(if sum { 0 } else { 1 });
+                for arg in args {
+                    result = result.binary(if sum { "+" } else { "*" }, arg.as_number()?)?;
+                }
+                Ok(Value::Number(result))
+            }
+            "Char.from_int" => {
+                arity(&args, 1)?;
+                let scalar = args[0].as_number()?.index().ok()
+                    .and_then(|n| u32::try_from(n).ok()).and_then(char::from_u32)
+                    .ok_or_else(|| Error::new("Char.from_int expected an exact Unicode scalar value (0..=0x10FFFF excluding 0xD800..=0xDFFF)"))?;
+                Ok(Value::Char(scalar))
+            }
             "error" => {
                 arity(&args, 1)?;
                 Err(Error::new(args[0].to_string()))

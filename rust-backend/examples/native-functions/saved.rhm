@@ -1,0 +1,5 @@
+#lang rhombus
+def sum = math.sum
+def product = math.product
+def from_int = Char.from_int
+export sum product from_int

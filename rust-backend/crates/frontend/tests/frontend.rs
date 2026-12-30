@@ -1344,3 +1344,59 @@ fn multiple_call_splices_visit_every_imported_operand_in_order() {
         ["data.first", "data.middle", "data.last"]
     );
 }
+
+#[test]
+fn native_namespace_functions_resolve_calls_values_and_arguments_without_namespace_values() {
+    check("def sum = math.sum\ndef c = Char.from_int\nmath.product(1, 2)\nc(65)\n[1].map(sum)")
+        .unwrap();
+    for (source, expected) in [
+        ("def m = math", "unbound identifier math"),
+        (
+            "math.abs(1)",
+            "native namespace function math.abs is not implemented",
+        ),
+        (
+            "Char.unknown(65)",
+            "native namespace function Char.unknown is not implemented",
+        ),
+        ("math.sum(missing)", "unbound identifier missing"),
+        ("def math = 9\nmath.sum(1)", "method sum is not implemented"),
+        ("fun f(math): math.sum(1)", "method sum is not implemented"),
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains(expected),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn imported_native_prefix_names_keep_export_checks_and_shadowing() {
+    use std::cell::RefCell;
+    let program = check(
+        "import \"user.rhm\" as math\nimport \"char.rhm\" as Char\nmath.sum(1)\nChar.from_int(65)",
+    )
+    .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.sum", "Char.from_int"]);
+}
+
+#[test]
+fn numeric_reducers_reject_shadowed_native_prefixes_before_binding_iteration_names() {
+    check("for math.sum (math in [1]): math").unwrap();
+    for source in [
+        "def math = 9\nfor math.sum (n in []): n",
+        "fun f(math): for math.product (n in []): n",
+        "import \"custom.rhm\" as math\nfor math.sum (n in []): n",
+    ] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unshadowed built-in math prefix"));
+    }
+}
