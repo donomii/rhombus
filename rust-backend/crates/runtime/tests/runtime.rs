@@ -3491,3 +3491,85 @@ fn symbol_and_keyword_conversions_are_saved_unary_callbacks_with_located_contrac
         )
         .is_err());
 }
+
+#[test]
+fn primitive_annotation_matrix_preserves_exactness_numeric_boundaries_and_truthiness() {
+    let annotations = [
+        "Any", "Never", "Boolean", "True", "False", "Number", "Real", "Rational", "Exact",
+        "Inexact", "Int", "Nat", "Integral", "Flonum", "Char", "String", "Symbol", "Keyword",
+        "List", "Function", "Range", "Void",
+    ];
+    for (value, expected) in [
+        (
+            n("0"),
+            "Any True Number Real Rational Exact Int Nat Integral",
+        ),
+        (
+            n("-3/1"),
+            "Any True Number Real Rational Exact Int Integral",
+        ),
+        (n("1/3"), "Any True Number Real Rational Exact"),
+        (
+            n("-0.0"),
+            "Any True Number Real Rational Inexact Integral Flonum",
+        ),
+        (n("1.5"), "Any True Number Real Rational Inexact Flonum"),
+        (n("5e-324"), "Any True Number Real Rational Inexact Flonum"),
+        (
+            n("1e300"),
+            "Any True Number Real Rational Inexact Integral Flonum",
+        ),
+        (n("#inf"), "Any True Number Real Inexact Flonum"),
+        (n("#neginf"), "Any True Number Real Inexact Flonum"),
+        (n("#nan"), "Any True Number Real Inexact Flonum"),
+        (Value::Bool(false), "Any Boolean False"),
+        (Value::Bool(true), "Any Boolean True"),
+        (Value::Void, "Any True Void"),
+        (Value::string(""), "Any True String"),
+        (Value::Char('\0'), "Any True Char"),
+        (Value::symbol(""), "Any True Symbol"),
+        (Value::keyword(""), "Any True Keyword"),
+        (Value::list(vec![]), "Any True List"),
+        (Value::Builtin("List"), "Any True Function"),
+        (
+            binary("..", n("1"), n("3"), SITE).unwrap(),
+            "Any True Range",
+        ),
+    ] {
+        for annotation in annotations {
+            assert_eq!(
+                annotation_matches(&value, annotation).unwrap(),
+                expected.split(' ').any(|a| a == annotation),
+                "{value} is_a {annotation}"
+            );
+        }
+    }
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    assert!(annotation_matches(&huge, "Nat").unwrap());
+    assert!(annotation_matches(&huge, "Int").unwrap());
+    assert!(!annotation_matches(&huge, "Flonum").unwrap());
+    assert!(annotation_matches(&huge, "Unknown").is_err());
+}
+
+#[test]
+fn function_and_range_annotations_do_not_confuse_native_values_with_sequences_or_namespaces() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let id = Value::function(1, env, |_, _, mut args| Ok(Step::Return(args.remove(0))));
+    assert!(annotation_matches(&id, "Function").unwrap());
+    let composed = rt.compose(id.clone(), id, SITE).unwrap();
+    assert!(annotation_matches(&composed, "Function").unwrap());
+    let math = rt.get(env, "math", SITE).unwrap();
+    assert!(!annotation_matches(&math, "Function").unwrap());
+    let range = rt
+        .call(Value::Builtin("Range.from"), vec![n("0")], SITE)
+        .unwrap();
+    assert!(annotation_matches(&range, "Range").unwrap());
+    let sequence = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    assert!(!annotation_matches(&sequence, "Range").unwrap());
+    let sequence = rt
+        .method(Value::string("abc"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(!annotation_matches(&sequence, "String").unwrap());
+}

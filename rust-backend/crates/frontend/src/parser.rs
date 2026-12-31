@@ -537,19 +537,50 @@ impl Parser {
     }
     // Negated membership is a combination of the ! operator and the in name,
     // not a new lexer token. Preserve in's existing role in for headers.
-    fn infix(&self) -> Option<(String, usize)> {
-        if self.op("!")
-            && self
-                .tokens
-                .get(self.pos + 1)
-                .is_some_and(|token| token.kind == Kind::Ident("in".into()))
-        {
-            Some(("!in".into(), 2))
-        } else {
-            match &self.token().kind {
-                Kind::Op(op) | Kind::Ident(op) => Some((op.clone(), 1)),
-                _ => None,
+    fn primitive_annotation(&mut self) -> Result<(String, Span), Diagnostic> {
+        if self.depth >= 128 {
+            return Err(self.error("annotation nesting exceeds the current frontend limit (128)"));
+        }
+        self.depth += 1;
+        let result = self.primitive_annotation_inner();
+        self.depth -= 1;
+        result
+    }
+    fn primitive_annotation_inner(&mut self) -> Result<(String, Span), Diagnostic> {
+        let token = self.bump();
+        match token.kind {
+            Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
+                if matches!(self.token().kind, Kind::Dot | Kind::Left('(' | '[')) {
+                    return Err(self.error("parameterized and qualified annotations are not implemented; use a primitive annotation name"));
+                }
+                Ok((name, token.span))
             }
+            Kind::Left('(') => {
+                let (name, _) = self.primitive_annotation()?;
+                self.expect(Kind::Right(')'), "expected ) after a primitive annotation; annotation combinations are not implemented")?;
+                Ok((name, token.span.through(self.previous_span())))
+            }
+            _ => Err(Diagnostic::new(
+                token.span,
+                "expected a supported primitive annotation name",
+            )),
+        }
+    }
+    fn infix(&self) -> Option<(String, usize)> {
+        if self.op("!") {
+            if let Some(Token {
+                kind: Kind::Ident(name),
+                ..
+            }) = self.tokens.get(self.pos + 1)
+            {
+                if matches!(name.as_str(), "in" | "is_a") {
+                    return Some((format!("!{name}"), 2));
+                }
+            }
+        }
+        match &self.token().kind {
+            Kind::Op(op) | Kind::Ident(op) => Some((op.clone(), 1)),
+            _ => None,
         }
     }
     fn expr_tail(&mut self, mut left: Expr, min: u8) -> Result<Expr, Diagnostic> {
@@ -614,7 +645,19 @@ impl Parser {
             for _ in 0..width {
                 self.bump();
             }
-            if op == ".."
+            let type_test = matches!(op.as_str(), "is_a" | "!is_a");
+            if type_test {
+                let (annotation, annotation_span) = self.primitive_annotation()?;
+                left = Expr {
+                    span: start.through(annotation_span),
+                    kind: ExprKind::TypeTest {
+                        value: Box::new(left),
+                        annotation,
+                        annotation_span,
+                        inverted: op == "!is_a",
+                    },
+                };
+            } else if op == ".."
                 && (matches!(
                     self.token().kind,
                     Kind::Right(_)
@@ -645,7 +688,10 @@ impl Parser {
                 })?;
                 left = self.binary_expression(op, left, right, start)?;
             }
-            if non_assoc {
+            // The public is_a macro consumes its annotation and exposes the
+            // resulting boolean to following operators, including equivalence.
+            // A preceding ordinary comparison still requires grouping.
+            if non_assoc && !type_test {
                 let next = self.infix().and_then(|(op, _)| binding_power(&op));
                 if next.is_some_and(|(p, _, n)| n && p == precedence) {
                     return Err(self
@@ -1251,7 +1297,9 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (0, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" => (30, false, true),
+        "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" => {
+            (30, false, true)
+        }
         ".." | "..=" => (35, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),

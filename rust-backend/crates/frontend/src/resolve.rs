@@ -402,6 +402,28 @@ impl Resolver<'_> {
             }
             ExprKind::Unary { value, .. } => self.expr(value)?,
             ExprKind::RangeFrom { start } => self.expr(start)?,
+            ExprKind::TypeTest {
+                value,
+                annotation,
+                annotation_span,
+                ..
+            } => {
+                self.expr(value)?;
+                if !PRIMITIVE_ANNOTATIONS.contains(&annotation.as_str()) {
+                    return Err(Diagnostic::new(
+                        *annotation_span,
+                        "unsupported primitive annotation",
+                    ));
+                }
+                if self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .any(|scope| scope.contains_key(annotation))
+                {
+                    return Err(Diagnostic::new(*annotation_span, format!("{annotation} is shadowed by an expression binding; user-defined annotations are not implemented")));
+                }
+            }
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left)?;
                 self.expr(right)?;
