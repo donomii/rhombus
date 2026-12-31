@@ -277,7 +277,7 @@ impl Value {
                 "String.make" | "String.get" | "String.find" | "String.contains"
                 | "String.starts_with" | "String.ends_with" | "math.expt"
                 | "Range.is_connected" => Some((2, Some(2))),
-                "math.atan" => Some((1, Some(2))),
+                "math.atan" | "math.log" => Some((1, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
@@ -431,6 +431,7 @@ impl<'a> Runtime<'a> {
                     ("abs", "math.abs"),
                     ("sqrt", "math.sqrt"),
                     ("exp", "math.exp"),
+                    ("log", "math.log"),
                     ("sin", "math.sin"),
                     ("asin", "math.asin"),
                     ("acos", "math.acos"),
@@ -833,6 +834,12 @@ impl<'a> Runtime<'a> {
                     .as_number()?
                     .trigonometric(&name[5..])
                     .map(Value::Number)
+            }
+            "math.log" => {
+                arity_range(&args, 1, 2)?;
+                let value = args[0].as_number()?;
+                let base = args.get(1).map(Value::as_number).transpose()?;
+                value.logarithm(base).map(Value::Number)
             }
             "math.exp" => {
                 arity(&args, 1)?;

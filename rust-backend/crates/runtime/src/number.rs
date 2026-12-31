@@ -141,6 +141,66 @@ impl Number {
         Ok(Self::Inexact(operation(self.as_f64())))
     }
 
+    pub fn logarithm(&self, base: Option<&Self>) -> Result<Self> {
+        let numerator = self.natural_logarithm()?;
+        let Some(base) = base else {
+            return Ok(numerator);
+        };
+        if matches!(base, Self::Exact(value) if value.is_one()) {
+            return Err(Error::new("math.log is undefined for exact base 1"));
+        }
+        let denominator = base.natural_logarithm()?;
+        if matches!(&numerator, Self::Exact(value) if value.is_zero()) {
+            return Ok(numerator);
+        }
+        // Logarithmic division follows IEEE floating behavior, including an
+        // inexact base 1 whose logarithm is zero. General / stays unchanged.
+        Ok(Self::Inexact(numerator.as_f64() / denominator.as_f64()))
+    }
+
+    fn natural_logarithm(&self) -> Result<Self> {
+        let complex = || {
+            Error::new("math.log requires a nonnegative real; complex results are not implemented")
+        };
+        match self {
+            Self::Inexact(value) => {
+                if *value < 0.0 {
+                    return Err(complex());
+                }
+                Ok(Self::Inexact(value.ln()))
+            }
+            Self::Exact(value) => {
+                if value.is_negative() {
+                    return Err(complex());
+                }
+                if value.is_zero() {
+                    return Err(Error::new("math.log is undefined for exact zero"));
+                }
+                if value.is_one() {
+                    return Ok(Self::integer(0));
+                }
+                let approximate = self.as_f64();
+                if approximate.is_finite() && approximate > 0.0 {
+                    return Ok(Self::Inexact(approximate.ln()));
+                }
+                // Scale only when the original rational cannot be represented
+                // as a finite positive float. The mantissa lies in (1/2, 2).
+                let exponent = i128::from(value.numer().bits()) - i128::from(value.denom().bits());
+                let shift = usize::try_from(exponent.unsigned_abs()).map_err(|_| {
+                    Error::new("math.log exact input exceeds platform scaling limits")
+                })?;
+                let mantissa = if exponent >= 0 {
+                    BigRational::new(value.numer().clone(), value.denom() << shift)
+                } else {
+                    BigRational::new(value.numer() << shift, value.denom().clone())
+                };
+                Ok(Self::Inexact(
+                    Self::Exact(mantissa).as_f64().ln() + exponent as f64 * std::f64::consts::LN_2,
+                ))
+            }
+        }
+    }
+
     /// The sole exact identity is exp(0) = 1; other inputs use binary64.
     pub fn exponential(&self) -> Self {
         if matches!(self, Self::Exact(value) if value.is_zero()) {
