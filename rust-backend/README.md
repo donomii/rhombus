@@ -73,8 +73,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
-  `value :: Annotation` checks and single-value function result annotations
-  return the original value or a source-located error.
+  `value :: Annotation` checks, positional parameter checks, and single-value
+  function result annotations return the original value or a source-located error.
 * Unicode character classifications, scalar-to-integer conversion and UTF-8
   lengths, with receiver methods and first-class `Char` namespace functions.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
@@ -195,7 +195,9 @@ interpreter in a compiled executable. `examples/binding-patterns.rhm` exercises
 these rules, live module exports and native tail recursion through destructuring.
 
 The same pattern subset is available for positional function parameters, as
-described below. Annotation patterns, named `List[...]` patterns, multiple
+described below. Ordinary parameters additionally accept an outer primitive
+annotation as described under checked positional parameters. General annotation
+patterns, named `List[...]` patterns, multiple
 or non-final rest patterns, repetition bindings, multiple values and extensible
 binding operators remain unsupported. Pattern nesting is limited to 128 levels.
 The full Rhombus binding-space and static-information protocols remain gaps.
@@ -1248,7 +1250,7 @@ check [#'a, #'~a].map(fun (v): v is_a Keyword) ~is [#false, #true]
 `!is_a` (also spelled `! is_a`) negates the test. The operand retains its
 ordinary evaluation and error behavior, even for `Any` and `Never`. The
 annotation is syntax, rather than a first-class value or a runtime function.
-This initial predicate-only subset accepts these primitive names, optionally
+The native primitive annotation subset accepts these names, optionally
 inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `Rational`,
@@ -1277,7 +1279,7 @@ transfer in tail position through its other branches.
 `examples/type-predicates.rhm` covers all supported annotations, numeric boundaries,
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
-qualified, parameterized and combined annotations are rejected. Checked
+qualified, parameterized and combined annotations are rejected. General checked
 bindings, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
@@ -1312,8 +1314,9 @@ shadow those names are diagnosed. Qualified/parameterized annotations and calls
 immediately following the annotation are rejected by this bounded parser; group
 a checked function before calling it, as in `(f :: Function)(arg)`.
 
-This implements runtime expression checks only. Checked binding/parameter/result
-annotations, converters, static-information propagation, unchecked `:~`,
+These expression checks, ordinary positional parameter checks, and single-value
+result checks implement runtime predicates only. General checked binding patterns,
+converters, static-information propagation, unchecked `:~`,
 annotation combinations, user-defined annotations and repetition checks remain
 gaps. Code requiring those facilities is outside this subset. The public
 [annotation reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
@@ -1999,7 +2002,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, parameter/binding annotations, `:~`, annotation combinations,
+converters, general binding annotations, `:~`, annotation combinations,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -2399,8 +2402,9 @@ public [Rhombus List documentation source](https://github.com/donomii/rhombus/bl
 ## Nonempty immutable list annotation
 
 `NonemptyList` is supported wherever the native predicate annotation subset is
-accepted: `is_a`/`!is_a`, checked expressions (`::`), and single function result
-annotations. It accepts an immutable list with at least one element, including
+accepted: `is_a`/`!is_a`, checked expressions (`::`), ordinary positional parameter
+checks, and single function result annotations. It accepts an immutable list with
+at least one element, including
 `[#false]`, `[#void]`, and `[[]]`; it rejects the empty list and all other value
 kinds. This is a constant-time length check and does not traverse, copy, convert,
 or constrain the elements. Successful checks preserve the original shared list
@@ -2416,8 +2420,8 @@ check (singleton(7) :: NonemptyList).first ~is 7
 The existing annotation scope, evaluation order, source errors, and recursion
 limits also apply. Result checks run after the body returns; recursion through a
 checked `NonemptyList` result is an ordinary call subject to the native call-depth
-limit. No static method information is attached. `NonemptyList.of(...)`, checked
-binding patterns, unchecked `:~` annotations, and user-defined annotations remain
+limit. No static method information is attached. `NonemptyList.of(...)`, general
+checked binding patterns, unchecked `:~` annotations, and user-defined annotations remain
 unsupported. See the public
 [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
@@ -2607,3 +2611,52 @@ size, without claiming differential verification of those extreme cases.
 Runtime regression tests cover signed machine-integer behavior and both sides
 of the growth budget. Public references remain the Number and operator-order
 documentation linked above.
+
+## Checked positional parameter annotations
+
+```rhombus
+fun add(x :: Int, increment :: Nat = 2) :: Int: x + increment
+fun sum_pair([a, b] :: List): a + b
+check add(3) ~is 5
+check sum_pair([2, 3]) ~is 5
+```
+
+Named and anonymous functions accept one outer primitive `:: Annotation` on each
+ordinary positional parameter pattern, before its optional default. The closed
+primitive set is shared with expression and result checks; a parenthesized
+primitive name is accepted. The check constrains the whole incoming value, not
+each element of a destructured pattern. It also applies to `_` and literal
+patterns. Required, optional and unannotated final rest parameters retain their
+existing arity and binding behavior.
+
+At invocation, explicit arguments have already been evaluated using the ordinary
+call/splice rules. Parameters are then processed left to right: select the
+argument or evaluate its default once, check it without conversion, and bind its
+pattern before continuing to the next parameter. Earlier bindings are visible
+to later defaults and their closures. A mismatch reports `function parameter
+annotation failed` at the annotation's source position, before that pattern,
+later defaults, or the body run. Argument/default errors retain their original
+source sites. A successful check preserves exactness, float bits, callable
+values and shared collection storage.
+
+Parameter checks do not add a return-time obligation, so they preserve native
+tail transfers, including mutual recursion and defaulted arguments. Every
+function entry checks the supplied values again. Result annotations retain their
+separate rules: checked results other than `Any` require ordinary returns.
+
+All header annotations resolve outside the function's own parameter and body
+bindings. As with result checks, surrounding expression bindings conservatively
+shadow primitive names, including forward and self bindings. No static method
+information is attached. Checked mutable parameter patterns are rejected until
+assignment checks are implemented. Annotated rest parameters, annotations nested
+inside patterns, general checked `def`/`let`/`match` bindings, converters,
+compound/user-defined annotations, unchecked `:~`, keyword parameters and
+multiple-value contracts remain unsupported.
+
+`examples/parameter-annotations.rhm` covers primitive classes, imports, callbacks,
+composition, defaults and their effects/closures, destructuring, splices, and
+10,000 tail transfers. The optional public-reference suite includes it; native
+builds and execution do not invoke Racket. Failure regressions cover explicit and
+defaulted mismatches, pattern ordering, preserved errors and checks on later tail
+entries. Public specification:
+[Rhombus function declarations and expressions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).

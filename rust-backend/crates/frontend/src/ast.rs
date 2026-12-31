@@ -115,12 +115,13 @@ pub struct Import {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Parameter {
     pub pattern: Pattern,
+    pub annotation: Option<PrimitiveAnnotation>,
     pub default: Option<Expr>,
 }
 
-/// A checked, single-value primitive function result annotation.
+/// A checked primitive annotation in a function header.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ResultAnnotation {
+pub struct PrimitiveAnnotation {
     pub name: String,
     pub span: Span,
 }
@@ -234,7 +235,7 @@ pub enum ExprKind {
     Function {
         params: Vec<Parameter>,
         rest: Option<Pattern>,
-        result: Option<Box<ResultAnnotation>>,
+        result: Option<Box<PrimitiveAnnotation>>,
         body: Block,
     },
     For {

@@ -261,10 +261,26 @@ impl Resolver<'_> {
         &mut self,
         params: &[Parameter],
         rest: &Option<Pattern>,
-        result: &Option<Box<ResultAnnotation>>,
+        result: &Option<Box<PrimitiveAnnotation>>,
         body: &Block,
     ) -> Result<(), Diagnostic> {
-        // Result annotations are outside the function's parameter/body scope.
+        // Header annotations are outside the function's parameter/body scope.
+        for param in params {
+            if let Some(annotation) = &param.annotation {
+                self.annotation(&annotation.name, annotation.span)?;
+                if param
+                    .pattern
+                    .bindings()
+                    .iter()
+                    .any(|(_, mutable, _)| *mutable)
+                {
+                    return Err(Diagnostic::new(
+                        annotation.span,
+                        "checked mutable parameter patterns are not implemented",
+                    ));
+                }
+            }
+        }
         if let Some(annotation) = result {
             self.annotation(&annotation.name, annotation.span)?;
         }
