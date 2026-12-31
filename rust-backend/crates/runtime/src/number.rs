@@ -140,6 +140,21 @@ impl Number {
             _ => Err(Error::new(format!("{context} expected an exact integer"))),
         }
     }
+    pub fn bitwise_not(&self) -> Result<Self> {
+        let value = self.bit_integer("bits.not")?;
+        Ok(Self::Exact(BigRational::from_integer(!value)))
+    }
+    pub fn bitwise_binary(&self, op: &str, other: &Self) -> Result<Self> {
+        let left = self.bit_integer(op)?;
+        let right = other.bit_integer(op)?;
+        let result = match op {
+            "bits.and" => left & right,
+            "bits.or" => left | right,
+            "bits.xor" => left ^ right,
+            _ => return Err(Error::new(format!("unsupported bitwise operator {op}"))),
+        };
+        Ok(Self::Exact(BigRational::from_integer(result)))
+    }
     /// Remove identical leading sign bits in the semi-infinite two's-complement
     /// representation. A negative integer's length is the length of its inverse.
     pub fn bit_length(&self) -> Result<Self> {

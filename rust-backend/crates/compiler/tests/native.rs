@@ -3953,3 +3953,78 @@ fn native_bit_inspection_reports_located_contract_bounds_and_budget_errors_after
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bitwise_operators_support_signed_big_integers_precedence_imports_callbacks_and_effects() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bitwise-operators.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native bitwise operator checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bitwise_operators_preserve_eager_effects_and_source_located_contract_errors() {
+    for (source, expected, output) in [
+        (
+            "1.0 bits.and 3",
+            "case.rhm:1:1: bits.and expected an exact integer",
+            "",
+        ),
+        (
+            "1 bits.or 3.0",
+            "case.rhm:1:1: bits.or expected an exact integer",
+            "",
+        ),
+        (
+            "bits.not 1/2",
+            "case.rhm:1:1: bits.not expected an exact integer",
+            "",
+        ),
+        ("bits.not #false", "case.rhm:1:1: expected a number", ""),
+        (
+            "print(\"a\") bits.xor print(\"b\")",
+            "case.rhm:1:1: expected a number",
+            "ab",
+        ),
+        (
+            "bits.not print(\"a\")",
+            "case.rhm:1:1: expected a number",
+            "a",
+        ),
+        (
+            "error(\"left failed\") bits.and print(\"unreached\")",
+            "case.rhm:1:1: left failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
