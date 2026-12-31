@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+def observed = [String.split(" a b "), String.trim(" a ")]
+export observed

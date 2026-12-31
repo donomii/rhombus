@@ -2,9 +2,10 @@
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
 
-// Constructors, join and replace share a checked result-byte budget. Other
+// Constructors, join, replace and segmentation share a checked result-byte budget. Other
 // string operations retain their existing allocation behavior.
 const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SPLIT_FIELDS: usize = 1_000_000;
 
 fn construction_length(length: Option<usize>) -> Result<usize> {
     length
@@ -85,6 +86,10 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             }
             text
         }
+        "String.split" | "String.trim" => {
+            arity_range(args, 1, 2)?;
+            return segment(args[0].as_string()?, name == "String.split", &args[1..]);
+        }
         "String.replace" => {
             arity(args, 3)?;
             return replace_first(args[0].as_string()?, &args[1..]);
@@ -98,7 +103,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 /// list implementation when the receiver is not a string.
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
-        "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" => true,
+        "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
+        | "trim" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "append" | "slice" | "to_list" | "to_sequence" => matches!(receiver, Value::String(_)),
         _ => false,
@@ -113,6 +119,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     let text = storage.as_ref();
     match name {
         "replace" => replace_first(text, args),
+        "split" | "trim" => segment(text, name == "split", args),
         "to_list" => {
             arity(args, 0)?;
             Ok(Value::list(text.chars().map(Value::Char).collect()))
@@ -217,4 +224,81 @@ fn replace_first(text: &str, args: &[Value]) -> Result<Value> {
         result.push_str(text);
     }
     Ok(Value::String(result.into()))
+}
+
+// Match the public default string methods, not Rust's Unicode whitespace set.
+// Splitting preserves vertical tabs; trimming removes them.
+fn split_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
+}
+fn trim_space(c: char) -> bool {
+    split_space(c) || c == '\x0b'
+}
+
+fn literal_trim_bounds(text: &str, separator: &str) -> Range<usize> {
+    // Find both matches on the original text, remove at most one per end,
+    // and collapse overlapping matches to an empty result.
+    let start = if text.starts_with(separator) {
+        separator.len()
+    } else {
+        0
+    };
+    let end = if text.ends_with(separator) {
+        text.len() - separator.len()
+    } else {
+        text.len()
+    };
+    start..end.max(start)
+}
+
+fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
+    arity_range(args, 0, 1)?;
+    let separator = args.first().map(Value::as_string).transpose()?;
+    if split {
+        if let Some(separator) = separator {
+            let trimmed = &text[literal_trim_bounds(text, separator)];
+            collect_fields(trimmed.split(separator))
+        } else {
+            collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
+        }
+    } else {
+        let trimmed = if let Some(separator) = separator {
+            &text[literal_trim_bounds(text, separator)]
+        } else {
+            text.trim_matches(trim_space)
+        };
+        let bytes = construction_length(Some(trimmed.len()))?;
+        let mut output = construction_storage(bytes)?;
+        output.push_str(trimmed);
+        Ok(Value::String(output.into()))
+    }
+}
+
+fn collect_fields<'a>(fields: impl Iterator<Item = &'a str> + Clone) -> Result<Value> {
+    let mut count = 0usize;
+    let mut bytes = 0usize;
+    for part in fields.clone() {
+        count += 1;
+        if count > MAX_SPLIT_FIELDS {
+            return Err(Error::new(
+                "string split exceeds the current limit (1000000 fields)",
+            ));
+        }
+        bytes = construction_length(bytes.checked_add(part.len()))?;
+    }
+    // The public splitter turns only a singleton empty result into an empty
+    // list. Interior and repeated boundary empty fields must be retained.
+    if count == 1 && bytes == 0 {
+        return Ok(Value::list(vec![]));
+    }
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(count)
+        .map_err(|_| Error::new("could not allocate string split storage"))?;
+    for part in fields {
+        let mut text = construction_storage(part.len())?;
+        text.push_str(part);
+        output.push(Value::String(text.into()));
+    }
+    Ok(Value::list(output))
 }

@@ -27,6 +27,8 @@ pub const METHODS: &[&str] = &[
     "slice",
     "substring",
     "replace",
+    "split",
+    "trim",
     "find",
     "contains",
     "starts_with",
@@ -348,7 +350,10 @@ impl Resolver<'_> {
             "Char" => member == "from_int",
             "Symbol" => member == "from_string",
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
-            "String" => matches!(member, "make" | "from_list" | "join" | "replace"),
+            "String" => matches!(
+                member,
+                "make" | "from_list" | "join" | "replace" | "split" | "trim"
+            ),
             "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),

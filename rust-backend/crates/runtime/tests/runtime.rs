@@ -3659,3 +3659,152 @@ fn checked_annotations_use_predicate_semantics_and_source_located_failures() {
         assert_eq!(error.to_string(), format!("unit.rhm:3:7: {expected}"));
     }
 }
+
+#[test]
+fn string_segmentation_preserves_literal_empty_fields_overlap_and_unicode() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, separator, expected) in [
+        ("  a  ", " ", vec!["", "a", ""]),
+        ("aaXaa", "a", vec!["", "X", ""]),
+        ("aaa", "a", vec!["", ""]),
+        ("aaaa", "aa", vec![]),
+        ("ababa", "aba", vec![]),
+        ("", "x", vec![]),
+        ("", "", vec!["", ""]),
+        ("λ😀", "", vec!["", "λ", "😀", ""]),
+        ("λa\u{301}😀a\u{301}λ", "a\u{301}", vec!["λ", "😀", "λ"]),
+        ("a.*b.*c", ".*", vec!["a", "b", "c"]),
+        ("a\0b\0c", "\0", vec!["a", "b", "c"]),
+    ] {
+        let result = rt
+            .call(
+                Value::Builtin("String.split"),
+                vec![Value::string(text), Value::string(separator)],
+                SITE,
+            )
+            .unwrap();
+        assert!(
+            result.equals(&Value::list(
+                expected.into_iter().map(Value::string).collect()
+            )),
+            "{text:?} {separator:?}: {result}"
+        );
+    }
+    for (text, separator, expected) in [
+        ("aaXaa", "a", "aXa"),
+        ("ababa", "aba", ""),
+        ("aaaa", "aa", ""),
+        ("abc", "", "abc"),
+        ("abc", "longer", "abc"),
+        ("λ😀λ", "λ", "😀"),
+        ("ax\n", "x", "ax\n"),
+    ] {
+        let result = rt
+            .method(
+                Value::string(text),
+                "trim",
+                vec![Value::string(separator)],
+                SITE,
+            )
+            .unwrap();
+        assert!(
+            result.equals(&Value::string(expected)),
+            "{text:?} {separator:?}: {result}"
+        );
+    }
+}
+
+#[test]
+fn string_default_split_and_trim_use_distinct_public_ascii_whitespace_sets() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in (0..128).chain([
+        0x85, 0xa0, 0x1680, 0x2000, 0x2007, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0x301, 0x1f600,
+    ]) {
+        let c = char::from_u32(scalar).unwrap();
+        // Unicode-only whitespace and combining characters must survive.
+        let text = format!("{c}x{c}");
+        let trimmed = rt
+            .method(Value::string(&text), "trim", vec![], SITE)
+            .unwrap();
+        let split = rt
+            .method(Value::string(&text), "split", vec![], SITE)
+            .unwrap();
+        let trim_space = matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c');
+        let split_space = trim_space && c != '\x0b';
+        assert!(
+            trimmed.equals(&Value::string(if trim_space { "x" } else { &text })),
+            "U+{scalar:04X}"
+        );
+        assert!(
+            split.equals(&Value::list(vec![Value::string(if split_space {
+                "x"
+            } else {
+                &text
+            })])),
+            "U+{scalar:04X}"
+        );
+    }
+}
+
+#[test]
+fn string_segmentation_checks_optional_native_arities_types_and_result_limits() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["String.split", "String.trim"] {
+        let (prefix, member) = name.split_once('.').unwrap();
+        let namespace = rt.get(env, prefix, SITE).unwrap();
+        let function = rt.member(namespace, member, SITE).unwrap();
+        // An optional separator permits callbacks receiving either one or two
+        // arguments, including empty inputs that do not invoke the callback.
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        rt.method(Value::list(vec![]), "sort", vec![function], SITE)
+            .unwrap();
+        for args in [
+            vec![],
+            vec![Value::string("x"), Value::string("x"), Value::string("x")],
+            vec![n("1")],
+            vec![Value::string(""), n("1")],
+        ] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        let error = rt.method(n("1"), member, vec![], SITE).err().unwrap();
+        assert!(error.message.contains("expected a string"));
+        let error = rt
+            .call(
+                Value::Builtin(name),
+                vec![Value::string(&"x".repeat(16 * 1024 * 1024 + 1))],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert!(error.message.contains("16777216 UTF-8 bytes"));
+    }
+    let fields = rt
+        .method(
+            Value::string(&"|".repeat(1_000_001)),
+            "split",
+            vec![Value::string("|")],
+            SITE,
+        )
+        .unwrap();
+    let Value::List(fields) = fields else {
+        panic!()
+    };
+    assert_eq!(fields.len(), 1_000_000);
+    drop(fields);
+    let error = rt
+        .method(
+            Value::string(&"|".repeat(1_000_002)),
+            "split",
+            vec![Value::string("|")],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("1000000 fields"));
+}

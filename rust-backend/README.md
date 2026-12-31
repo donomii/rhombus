@@ -60,7 +60,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Function-style `map`/`for_each` over one or more equal-length lists, with
   qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
 * Strings with Unicode scalar ordering, indexing/length, `substring`, signed `slice`,
-  `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
+  `find`, `contains`, `starts_with`, `ends_with`, `split`, `trim`, variadic `append`, and
   `utf8_length` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
   indexing and
@@ -1078,6 +1078,61 @@ a fourth positional argument is an arity error. `examples/string-composition.rhm
 covers the supported forms, module-prefix shadowing, callback arities, evaluation
 order and 10,000 tail transfers, and is registered in the optional comparison
 against the public string implementation.
+
+## String splitting and trimming
+
+```rhombus
+check "  Hello  World  ".split() ~is ["Hello", "World"]
+check "  Hello  World  ".split(" ") ~is ["", "Hello", "", "World", ""]
+check "aaXaa".trim("a") ~is "aXa"
+check "ababa".trim("aba") ~is ""
+check String.split("λ😀", "") ~is ["", "λ", "😀", ""]
+check [" a ", " b "].map(String.trim) ~is ["a", "b"]
+```
+
+`String.split(text, separator)` and `text.split(separator)` accept an optional
+literal string separator and return an immutable list of strings. With a literal
+separator, one matching instance is removed from each end **on the original
+input**, then non-overlapping matches delimit the fields. Repeated edge and
+interior separators can therefore produce empty fields; those fields are
+preserved. Only a singleton empty result is normalized to an empty list. An empty
+separator splits at Unicode scalar boundaries, including empty boundary fields:
+`"".split("")` is `["", ""]`. Separators are literal, including regexp punctuation,
+backslashes and NUL; no regular-expression interpretation or Unicode
+normalization takes place.
+
+`String.trim(text, separator)` and `text.trim(separator)` return a string with at
+most one literal match removed per end. Both end matches are found on the
+original input; overlapping matches produce an empty string. Empty or absent
+literal matches leave the text content unchanged.
+
+Without an explicit separator, both methods remove runs of their respective
+public default whitespace sets. Splitting recognizes space, tab, newline,
+carriage return and form feed; trimming also recognizes vertical tab. Unicode
+whitespace such as nonbreaking space is retained. These sets deliberately follow
+the public implementation rather than Rust's broader Unicode whitespace helpers.
+Default splitting omits empty fields.
+
+The namespace functions are first-class values with arity one or two. They work
+through exports, callbacks, defaults, composition and tail calls; an imported or
+lexical `String` binding takes precedence over the native namespace. Arguments,
+including invalid separators for empty input, are validated with source-located
+errors. The existing native call/splice evaluation order is preserved.
+
+Split results are bounded to 1,000,000 fields, including empty fields. Both methods
+share the 16,777,216 UTF-8 result-byte construction budget; split counts the sum
+of its field byte lengths. Counts are checked before copying result strings and
+vector/string reservations are fallible. These checks bound construction; they
+do not make every process allocation recoverable.
+
+`examples/string-segmentation.rhm` covers empty/overlapping/literal separators,
+Unicode boundaries, default whitespace, imports, callbacks, defaults, composition,
+splices, effects and 10,000 tail transfers. It is registered for optional public
+reference comparison. Regular-expression separators, `~trim`, `~repeat`, `~start`
+and `~end` options, mutable strings and the full string protocol remain gaps.
+Reference: the public
+[string documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+and its public implementation.
 
 ## Primitive annotation predicates
 

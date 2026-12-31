@@ -2658,3 +2658,69 @@ fn native_checked_expressions_fail_before_following_effects_and_keep_operand_err
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_segmentation_supports_unicode_boundaries_imports_callbacks_splices_and_tail_calls()
+{
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-segmentation.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string segmentation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_segmentation_reports_contracts_arities_and_argument_effects() {
+    for (source, expected, output) in [
+        ("\"\".split(1)", "case.rhm:1:1: expected a string", ""),
+        (
+            "String.trim(\"\", 1)",
+            "case.rhm:1:1: expected a string",
+            "",
+        ),
+        (
+            "\"x\".trim(1, 2)",
+            "case.rhm:1:1: expected 0 to 1 arguments; got 2",
+            "",
+        ),
+        (
+            "String.split()",
+            "case.rhm:1:1: expected 1 to 2 arguments; got 0",
+            "",
+        ),
+        (
+            "fun receiver():\n  print(\"receiver\")\n  1\nreceiver().trim(print(\"separator\"))",
+            "case.rhm:4:1: expected a string",
+            "receiverseparator",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
