@@ -79,6 +79,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
   qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
+  First-class `Function.pass`, `Function.count`, and `Function.black_box` utilities
+  support positional calls and splices.
 * Strings with Unicode scalar ordering, indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, `split`, `trim`, variadic `append`, and
   `utf8_length` methods.
@@ -2416,3 +2418,43 @@ unsupported. See the public
 `examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
 filters, effects, and tail transfers, and is included in the optional reference
 comparison.
+
+
+## Native function utilities
+
+`Function.pass`, `Function.count`, and `Function.black_box` are first-class
+native functions. They support aliases, exports, positional list/range splices,
+callbacks, composition, and tail transfers through the same call path as other
+native functions.
+
+* `Function.pass(...)` accepts any number of positional arguments and returns
+  `#void`. Every argument is evaluated normally, in order, and argument errors
+  propagate before the function runs.
+* `Function.count(...)` accepts any number of positional arguments and returns
+  their count as an exact nonnegative integer. A list supplied as one argument
+  counts once; a spliced list contributes its number of elements.
+* `Function.black_box(value)` requires exactly one argument and returns that
+  original value, preserving shared storage and floating-point bits. Its native
+  implementation moves the value through Rust's `std::hint::black_box`
+  optimization barrier. As documented by Rust, suppression of optimizations is
+  best effort and depends on the compiler/platform; only identity behavior is a
+  semantic guarantee of this native implementation.
+
+```rhombus
+check Function.pass(1, #false) ~is #void
+check Function.count([1, 2], & [3, 4]) ~is 3
+check Function.black_box([#false]).first ~is #false
+check Function.map(Function.count, [1, 2], [3, 4]) ~is [2, 2]
+```
+
+Calls currently construct ordinary argument vectors, including `pass` and
+`count`; repetition-specific call elimination is not implemented. Keyword
+arguments, keyword splices, repetition arguments, and static-information
+propagation remain outside the native subset. In particular, `pass` currently
+supports positional arguments only. These are namespace functions, not bound
+methods on arbitrary values. See the public
+[Rhombus Function documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
+and [Rust black_box documentation](https://doc.rust-lang.org/std/hint/fn.black_box.html).
+`examples/function-utilities.rhm` is included in the optional reference comparison
+and covers imports, namespace shadowing, splices, callbacks, effects, and native
+tail transfers.

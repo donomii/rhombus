@@ -1,0 +1,8 @@
+#lang rhombus
+def pass = Function.pass
+def count = Function.count
+def black_box = Function.black_box
+fun tail_count(n): if n == 0 | count(#false, #void) | tail_count(n - 1)
+fun tail_pass(n): if n == 0 | pass(1, 2, 3) | tail_pass(n - 1)
+fun tail_black_box(n, value): if n == 0 | black_box(value) | tail_black_box(n - 1, value)
+export pass count black_box tail_count tail_pass tail_black_box

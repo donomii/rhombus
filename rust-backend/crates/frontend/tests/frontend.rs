@@ -2965,3 +2965,37 @@ fn nonempty_list_annotation_scope_and_unsupported_forms_are_checked() {
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn function_utilities_resolve_as_first_class_values_and_respect_namespace_shadowing() {
+    for member in ["pass", "count", "black_box"] {
+        check(&format!(
+            "def saved = Function.{member}\nsaved(& [1], 2)\nFunction.map(Function.{member}, [])"
+        ))
+        .unwrap();
+    }
+    check("fun shadow(Function): Function(1)\ndef Function = fun(x): x").unwrap();
+    use std::cell::RefCell;
+    let paths = RefCell::new(vec![]);
+    let program = check(
+        "import \"user.rhm\" as Function\nFunction.pass(1)\nFunction.count\nFunction.black_box(1)",
+    )
+    .unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["Function.pass", "Function.count", "Function.black_box"]
+    );
+    for source in [
+        "Function.unknown()",
+        "Function.count(missing)",
+        "Function.pass(~name: 1)",
+        "Function.count(1, ...)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

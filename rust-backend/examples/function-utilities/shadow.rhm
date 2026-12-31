@@ -1,0 +1,4 @@
+#lang rhombus
+import "custom.rhm" as Function
+fun run(): [Function.pass(1), Function.count(1), Function.black_box(1)]
+export run
