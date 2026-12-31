@@ -48,7 +48,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 ## Current runtime coverage
 
 * Arbitrary-precision exact integers and rational arithmetic through `rust-num`;
-  floating-point numbers, arithmetic, integer division/remainder/modulo, numeric
+  floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
@@ -445,6 +445,25 @@ operand effects, callbacks, and tail transfers, and runs in the optional oracle
 suite. Semantics follow the public [string reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
 Custom Comparable implementations, case-insensitive operators, and locale-aware
 comparison remain unsupported.
+
+## Special real literals
+
+`#inf`, `#neginf`, and `#nan` are inexact numeric literals for IEEE positive
+infinity, negative infinity, and NaN. They work in expressions and literal
+binding, parameter, and match patterns. Unary negation changes an infinity's
+sign. NaN is equal to NaN under Rhombus equality, so literal NaN patterns match;
+all four ordering comparisons involving NaN return false. Existing arithmetic,
+exact-zero multiplication, numeric functions, and integer-only contracts apply
+unchanged. Printing uses the same spellings, which the Rust number parser can
+now read back. Identifier suffixes such as `#infimum` or `#nan0` are errors at
+the literal's source location.
+
+`examples/special-reals.rhm` checks these literals through imports/exports,
+patterns, arithmetic, callbacks, and native tail calls, and is included in the
+optional public-reference comparison. Semantics follow the public
+[number reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [Shrubbery lexer](https://github.com/donomii/rhombus/blob/master/shrubbery-lib/shrubbery/lex.rkt).
+Complex literals and other unsupported `#` reader forms remain explicit gaps.
 
 ## Native numeric extrema
 
@@ -1274,7 +1293,7 @@ parameters, lexical scope, mutable assignment, and import/export declarations.
 No third-party dependencies are used in this frontend.
 
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
-numbers, rational and signed numeric literals; strings and `Char"…"` characters; `#true`, `#false`, `#void`;
+numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described

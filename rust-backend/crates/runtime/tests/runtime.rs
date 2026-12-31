@@ -2360,3 +2360,35 @@ fn numeric_extrema_validate_arity_types_and_callback_metadata_even_for_empty_inp
         assert!(rt.compose(f.clone(), Value::Builtin("List"), SITE).is_ok());
     }
 }
+
+#[test]
+fn special_real_literal_parsing_round_trips_and_keeps_ieee_arithmetic_and_equality() {
+    for (literal, expected) in [
+        ("#inf", f64::INFINITY),
+        ("#neginf", f64::NEG_INFINITY),
+        ("#nan", f64::NAN),
+    ] {
+        let value = Value::number(literal).unwrap();
+        assert!(value.equals(&Value::Number(number::Number::Inexact(expected))));
+        assert_eq!(value.to_string(), literal);
+        assert!(Value::number(&value.to_string()).unwrap().equals(&value));
+        for operator in ["<", "<=", ">", ">="] {
+            assert!(binary(operator, n("#nan"), value.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(false)));
+            assert!(binary(operator, value.clone(), n("#nan"), SITE)
+                .unwrap()
+                .equals(&Value::Bool(false)));
+        }
+    }
+    assert!(unary("-", n("#inf"), SITE).unwrap().equals(&n("#neginf")));
+    assert!(unary("-", n("#neginf"), SITE).unwrap().equals(&n("#inf")));
+    assert!(op("+", "#inf", "#neginf").equals(&n("#nan")));
+    assert!(op("/", "1", "#inf").equals(&n("0.0")));
+    assert!(op("/", "1", "#neginf").equals(&n("-0.0")));
+    assert!(op("*", "0", "#inf").equals(&n("0")));
+    assert!(op("*", "0.0", "#inf").equals(&n("#nan")));
+    for source in ["#i_nf", "#n_an", "#Inf", "#infinity", "#nan0", "-#inf"] {
+        assert!(Value::number(source).is_err(), "{source}");
+    }
+}

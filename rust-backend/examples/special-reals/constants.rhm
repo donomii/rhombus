@@ -1,0 +1,5 @@
+#lang rhombus
+def positive = #inf
+def negative = #neginf
+def not_number = #nan
+export positive negative not_number

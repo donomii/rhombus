@@ -12,6 +12,12 @@ pub enum Number {
 
 impl Number {
     pub fn parse(source: &str) -> Result<Self> {
+        match source {
+            "#inf" => return Ok(Self::Inexact(f64::INFINITY)),
+            "#neginf" => return Ok(Self::Inexact(f64::NEG_INFINITY)),
+            "#nan" => return Ok(Self::Inexact(f64::NAN)),
+            _ => {}
+        }
         let s = source.replace('_', "");
         if let Some((numerator, denominator)) = s.split_once('/') {
             let n = BigInt::parse_bytes(numerator.as_bytes(), 10)
