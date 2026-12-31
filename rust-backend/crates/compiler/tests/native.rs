@@ -4203,3 +4203,93 @@ fn native_parameter_annotations_check_before_patterns_later_defaults_and_body_ef
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_binding_annotations_support_exports_patterns_prefix_closures_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/binding-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native binding annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_binding_annotations_check_discards_before_patterns_and_keep_initializer_errors() {
+    for (source, expected, output) in [
+        (
+            "def x :: Int = 1.0\nprint(\"unreached\")",
+            "case.rhm:1:10: annotation check failed: expected Int; given 1.0",
+            "",
+        ),
+        (
+            "let x :: Int = 1.0\nprint(\"unreached\")",
+            "case.rhm:1:10: annotation check failed: expected Int; given 1.0",
+            "",
+        ),
+        (
+            "def _ :: Never = #void\nprint(\"unreached\")",
+            "annotation check failed: expected Never; given #void",
+            "",
+        ),
+        (
+            "let _ :: Int = print(\"initializer\")\nprint(\"unreached\")",
+            "annotation check failed: expected Int; given #void",
+            "initializer",
+        ),
+        (
+            "def [x] :: NonemptyList = []",
+            "annotation check failed: expected NonemptyList",
+            "",
+        ),
+        (
+            "let [x] :: List = []",
+            "binding pattern expected exactly 1 list element, got 0",
+            "",
+        ),
+        (
+            "def value :: Int:\n  print(\"initializer\")\n  1.0\nprint(\"unreached\")",
+            "case.rhm:1:14: annotation check failed: expected Int",
+            "initializer",
+        ),
+        (
+            "let x :: Int = error(\"initializer failure\")",
+            "case.rhm:1:16: initializer failure",
+            "",
+        ),
+        ("def x :: Int = x", "used before initialization", ""),
+        (
+            "fun loop(n :: Nat):\n  let x :: Nat = n - 1\n  loop(x)\nloop(1000)",
+            "annotation check failed: expected Nat; given -1",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

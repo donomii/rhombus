@@ -221,6 +221,29 @@ impl Generator {
             .unwrap();
         }
     }
+    fn binding_value(
+        &mut self,
+        value: &Expr,
+        annotation: &Option<PrimitiveAnnotation>,
+        out: &mut String,
+    ) -> String {
+        let value = self.expr(value, out);
+        if let Some(annotation) = annotation {
+            // Run even for a discard pattern, before any pattern checks or
+            // declarations/initializations expose the incoming value.
+            let checked = self.temp();
+            writeln!(
+                out,
+                "let {checked} = check_annotation({value}, {:?}, {})?;",
+                annotation.name,
+                self.site(annotation.span)
+            )
+            .unwrap();
+            checked
+        } else {
+            value
+        }
+    }
     fn block(&mut self, body: &Block, out: &mut String, top_level: bool) -> String {
         self.declarations(body, out);
         self.statements(body, out, top_level)
@@ -236,8 +259,12 @@ impl Generator {
                     }
                     "Value::Void".into()
                 }
-                StmtKind::Let { pattern, value } => {
-                    let value = self.expr(value, out);
+                StmtKind::Let {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    let value = self.binding_value(value, annotation, out);
                     let mut bindings = vec![];
                     self.match_pattern(pattern, value, out, &mut bindings);
                     if !bindings.is_empty() {
@@ -248,8 +275,12 @@ impl Generator {
                     }
                     "Value::Void".into()
                 }
-                StmtKind::Define { pattern, value } => {
-                    let value = self.expr(value, out);
+                StmtKind::Define {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    let value = self.binding_value(value, annotation, out);
                     let mut bindings = vec![];
                     self.match_pattern(pattern, value, out, &mut bindings);
                     // Every shape check finishes before any binding is initialized.

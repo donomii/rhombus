@@ -2233,7 +2233,6 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
         "1 is_a (Int || String)",
         "1 is_a !Int",
         "1 is_a (Int, String)",
-        "def x :: Int = 1",
         "1 :~ Int",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -2330,7 +2329,6 @@ fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
         "1 :: Int && #true",
         "1 :: (Int).length()",
         "1 :~ Int",
-        "def x :: Int = 1",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -3246,4 +3244,91 @@ fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
     }
     let source = format!("fun f(x :: {}Int{}): x", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn checked_bindings_record_outer_annotations_initializer_forms_and_source_spans() {
+    for (source, sequential, expected) in [
+        ("def [a, b] :: List = [1, 2]", false, "List"),
+        ("let value :: (Int):\n  1", true, "(Int)"),
+        ("def _ :: Any = #void", false, "Any"),
+        ("let 1 :: Int = 1", true, "Int"),
+    ] {
+        let program = check(source).unwrap();
+        let annotation = match &program.body[0].kind {
+            StmtKind::Define { annotation, .. } if !sequential => annotation,
+            StmtKind::Let { annotation, .. } if sequential => annotation,
+            _ => panic!(),
+        }
+        .as_ref()
+        .unwrap();
+        assert_eq!(
+            &source[annotation.span.start..annotation.span.end],
+            expected
+        );
+    }
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        check(&format!("def value :: {annotation} = #void")).unwrap();
+        check(&format!("let value :: ({annotation}) = #void")).unwrap();
+    }
+    check("def recursive :: Function = fun(n): if n == 0 | 1 | recursive(n - 1)").unwrap();
+    check("def value :: Int:\n  let local :: Int = 1\n  local").unwrap();
+}
+
+#[test]
+fn checked_binding_scope_preserves_recursive_definitions_and_sequential_let_prefixes() {
+    check("let Int :: Int = 1\nInt").unwrap();
+    check("let x :: Int = 1\nlet x :: Int = x + 1\nx").unwrap();
+    for source in [
+        "def Int :: Int = 1",
+        "def x :: Int = 1\ndef Int = 2",
+        "let Int = 1\nlet x :: Int = 2",
+        "fun f(Int):\n  let x :: Int = 1\n  x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("Int is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "let x :: Int = x",
+        "def x :: Int = missing",
+        "let x :: Int = missing",
+        "def x :: Int = 1\nx := 2",
+        "let x :: Int = 1\nx := 2",
+        "def x :: Int = 1\nlet x :: Int = 2",
+        "fun f():\n  let x :: Int = 1",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocols() {
+    for prefix in ["def", "let"] {
+        for binding in [
+            "mutable x :: Int = 1",
+            "[mutable x] :: List = [1]",
+            "x :: Missing = 1",
+            "x :: List.of(Int) = []",
+            "x :: Int && Real = 1",
+            "x :: Int :: Real = 1",
+            "x :: (Int, Nat) = 1",
+            "x :~ Int = 1",
+            "[x :: Int] = [1]",
+            "(x :: Int) = 1",
+            "x :: Int",
+        ] {
+            let source = format!("{prefix} {binding}");
+            let error = check(&source).unwrap_err();
+            assert_eq!(error.span.line, 1, "{source}: {error}");
+        }
+        let source = format!(
+            "{prefix} x :: {}Int{} = 1",
+            "(".repeat(200),
+            ")".repeat(200)
+        );
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
 }
