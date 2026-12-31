@@ -180,7 +180,8 @@ impl Value {
             }
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" => true,
-                "to_string" | "error" | "Char.from_int" => count == 1,
+                "to_string" | "error" | "Char.from_int" | "math.abs" | "math.floor"
+                | "math.ceiling" | "math.round" | "math.truncate" => count == 1,
                 "Function.map" | "Function.for_each" => count >= 2,
                 _ => false,
             },
@@ -285,6 +286,11 @@ impl<'a> Runtime<'a> {
             native_math: Value::native_namespace(&[
                 ("sum", "math.sum"),
                 ("product", "math.product"),
+                ("abs", "math.abs"),
+                ("floor", "math.floor"),
+                ("ceiling", "math.ceiling"),
+                ("round", "math.round"),
+                ("truncate", "math.truncate"),
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
             native_function: Value::native_namespace(&[
@@ -468,6 +474,13 @@ impl<'a> Runtime<'a> {
                     result = result.binary(if sum { "+" } else { "*" }, arg.as_number()?)?;
                 }
                 Ok(Value::Number(result))
+            }
+            "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .unary_math(&name[5..])
+                    .map(Value::Number)
             }
             "Char.from_int" => {
                 arity(&args, 1)?;

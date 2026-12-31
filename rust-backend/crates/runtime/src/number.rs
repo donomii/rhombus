@@ -86,6 +86,46 @@ impl Number {
             Self::Inexact(n) => Self::Inexact(-n),
         }
     }
+    /// Exact rational rounding never converts through a machine float. Halfway
+    /// cases round to the even integer, including negative quotients.
+    pub fn unary_math(&self, op: &str) -> Result<Self> {
+        if !matches!(op, "abs" | "floor" | "ceiling" | "round" | "truncate") {
+            return Err(Error::new(format!("unknown unary numeric operation {op}")));
+        }
+        Ok(match self {
+            Self::Inexact(n) => Self::Inexact(match op {
+                "abs" => n.abs(),
+                "floor" => n.floor(),
+                "ceiling" => n.ceil(),
+                "round" => n.round_ties_even(),
+                _ => n.trunc(),
+            }),
+            Self::Exact(n) if op == "abs" => Self::Exact(n.abs()),
+            Self::Exact(n) => {
+                let mut quotient = n.numer() / n.denom();
+                let remainder = n.numer() % n.denom();
+                match op {
+                    "floor" if remainder.is_negative() => quotient -= 1,
+                    "ceiling" if remainder.is_positive() => quotient += 1,
+                    "round" => {
+                        let twice_remainder = remainder.abs() * 2;
+                        let beyond_half = twice_remainder > *n.denom();
+                        let odd_tie = twice_remainder == *n.denom()
+                            && !(&quotient % BigInt::from(2)).is_zero();
+                        if beyond_half || odd_tie {
+                            if remainder.is_negative() {
+                                quotient -= 1;
+                            } else {
+                                quotient += 1;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                Self::Exact(BigRational::from_integer(quotient))
+            }
+        })
+    }
     pub fn binary(&self, op: &str, other: &Self) -> Result<Self> {
         if matches!(op, "div" | "mod" | "rem") {
             return self.integer_binary(op, other);

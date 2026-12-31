@@ -1875,3 +1875,172 @@ fn list_sort_stops_on_inner_errors_and_handles_inconsistent_comparators_without_
     }
     assert_eq!(out, b"once");
 }
+
+#[test]
+fn unary_numeric_rounding_preserves_exact_rationals_and_rounds_halves_to_even() {
+    use number::Number;
+    for (input, expected) in [
+        ("-7/2", ["-4", "-3", "-4", "-3"]),
+        ("-5/2", ["-3", "-2", "-2", "-2"]),
+        ("-3/2", ["-2", "-1", "-2", "-1"]),
+        ("-1/2", ["-1", "0", "0", "0"]),
+        ("-1/3", ["-1", "0", "0", "0"]),
+        ("0", ["0", "0", "0", "0"]),
+        ("1/3", ["0", "1", "0", "0"]),
+        ("1/2", ["0", "1", "0", "0"]),
+        ("3/2", ["1", "2", "2", "1"]),
+        ("5/2", ["2", "3", "2", "2"]),
+        ("7/2", ["3", "4", "4", "3"]),
+        (
+            "9007199254740995/2",
+            [
+                "4503599627370497",
+                "4503599627370498",
+                "4503599627370498",
+                "4503599627370497",
+            ],
+        ),
+        (
+            "-9007199254740995/2",
+            [
+                "-4503599627370498",
+                "-4503599627370497",
+                "-4503599627370498",
+                "-4503599627370497",
+            ],
+        ),
+        (
+            "1000000000000000000000000000001/2",
+            [
+                "500000000000000000000000000000",
+                "500000000000000000000000000001",
+                "500000000000000000000000000000",
+                "500000000000000000000000000000",
+            ],
+        ),
+    ] {
+        let input = Number::parse(input).unwrap();
+        for (op, expected) in ["floor", "ceiling", "round", "truncate"]
+            .into_iter()
+            .zip(expected)
+        {
+            let result = input.unary_math(op).unwrap();
+            assert!(matches!(&result, Number::Exact(_)));
+            assert_eq!(result.to_string(), expected, "{op}({input})");
+        }
+    }
+    for (input, expected) in [
+        ("-5/3", "5/3"),
+        ("5/3", "5/3"),
+        ("0", "0"),
+        (
+            "-999999999999999999999999999999",
+            "999999999999999999999999999999",
+        ),
+    ] {
+        let result = Number::parse(input).unwrap().unary_math("abs").unwrap();
+        assert!(matches!(&result, Number::Exact(_)));
+        assert_eq!(result.to_string(), expected);
+    }
+    assert!(Number::integer(0).unary_math("unknown").is_err());
+}
+
+#[test]
+fn unary_numeric_rounding_preserves_inexactness_signed_zero_and_nonfinite_values() {
+    use number::Number;
+    for (input, expected) in [
+        ("-2.5", ["-3.0", "-2.0", "-2.0", "-2.0"]),
+        ("-1.5", ["-2.0", "-1.0", "-2.0", "-1.0"]),
+        ("-0.5", ["-1.0", "-0.0", "-0.0", "-0.0"]),
+        ("0.5", ["0.0", "1.0", "0.0", "0.0"]),
+        ("1.5", ["1.0", "2.0", "2.0", "1.0"]),
+        ("2.5", ["2.0", "3.0", "2.0", "2.0"]),
+    ] {
+        for (op, expected) in ["floor", "ceiling", "round", "truncate"]
+            .into_iter()
+            .zip(expected)
+        {
+            let result = Number::parse(input).unwrap().unary_math(op).unwrap();
+            assert!(matches!(&result, Number::Inexact(_)));
+            assert_eq!(result.to_string(), expected, "{op}({input})");
+        }
+    }
+    for op in ["abs", "floor", "ceiling", "round", "truncate"] {
+        let Number::Inexact(zero) = Number::Inexact(-0.0).unary_math(op).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            zero.to_bits(),
+            if op == "abs" { 0.0_f64 } else { -0.0_f64 }.to_bits()
+        );
+        for input in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let Number::Inexact(result) = Number::Inexact(input).unary_math(op).unwrap() else {
+                panic!()
+            };
+            if input.is_nan() {
+                assert!(result.is_nan());
+            } else {
+                assert_eq!(result, if op == "abs" { input.abs() } else { input });
+            }
+        }
+    }
+}
+
+#[test]
+fn native_unary_numeric_functions_are_saved_unary_callbacks_with_source_located_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get(env, "math", SITE).unwrap();
+    for (name, expected) in [
+        ("abs", "3/2"),
+        ("floor", "-2"),
+        ("ceiling", "-1"),
+        ("round", "-2"),
+        ("truncate", "-1"),
+    ] {
+        let function = rt.member(prefix.clone(), name, SITE).unwrap();
+        assert!(rt
+            .call(function.clone(), vec![n("-3/2")], SITE)
+            .unwrap()
+            .equals(&n(expected)));
+        let mapped = rt
+            .method(
+                Value::list(vec![n("-3/2")]),
+                "map",
+                vec![function.clone()],
+                SITE,
+            )
+            .unwrap();
+        assert!(mapped.equals(&Value::list(vec![n(expected)])));
+        assert!(rt
+            .method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .is_ok());
+        assert!(rt
+            .method(
+                function.clone(),
+                "map",
+                vec![Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .err()
+            .unwrap()
+            .message
+            .contains("function accepting 2 arguments"));
+        for args in [vec![], vec![n("1"), n("2")]] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert!(error
+                .to_string()
+                .starts_with("unit.rhm:3:7: expected 1 arguments"));
+        }
+        for input in [
+            Value::Bool(false),
+            Value::Char('1'),
+            Value::string("1"),
+            Value::list(vec![]),
+        ] {
+            let error = rt.call(function.clone(), vec![input], SITE).err().unwrap();
+            assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+        }
+    }
+}

@@ -1352,8 +1352,8 @@ fn native_namespace_functions_resolve_calls_values_and_arguments_without_namespa
     for (source, expected) in [
         ("def m = math", "unbound identifier math"),
         (
-            "math.abs(1)",
-            "native namespace function math.abs is not implemented",
+            "math.sqrt(1)",
+            "native namespace function math.sqrt is not implemented",
         ),
         (
             "Char.unknown(65)",
@@ -1549,4 +1549,31 @@ fn while_imported_member_checks_visit_the_condition_guards_and_body_even_when_un
         paths.into_inner(),
         ["m.test", "m.keep", "m.skip", "m.stop", "m.last", "m.body"]
     );
+}
+
+#[test]
+fn unary_numeric_members_resolve_values_callbacks_and_shadowed_imports() {
+    for name in ["abs", "floor", "ceiling", "round", "truncate"] {
+        check(&format!(
+            "def f = math.{name}\nf(-5/2)\n[1/2].map(f)\nmath.{name}(& [1/2])"
+        ))
+        .unwrap();
+        assert!(check(&format!("math.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+        assert!(check(&format!("fun f(math): math.{name}(1)"))
+            .unwrap_err()
+            .message
+            .contains("is not implemented"));
+    }
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as math\nmath.floor(1)\nmath.round(1)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.floor", "math.round"]);
 }
