@@ -70,7 +70,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions, real square roots through `math.sqrt`, real trigonometry through
-  `math.sin`/`math.cos`/`math.tan`, rational `math.gcd`/`math.lcm`
+  `math.sin`/`math.cos`/`math.tan` and real inverse trigonometry through
+  `math.asin`/`math.acos`/`math.atan`, rational `math.gcd`/`math.lcm`
   and `math.numerator`/`math.denominator`,
   exact-integer `bits.length`/`bits.field`, and `Char.from_int` are available as
   qualified calls and function values.
@@ -2863,9 +2864,8 @@ These functions follow the existing call evaluation order and source-located
 numeric/arity errors. Aliases, imports, defaults, callbacks, composition,
 positional splices and native tail transfers work; lexical and imported `math`
 bindings take precedence. Their unary metadata is checked even on empty callback
-collections. This increment does not add inverse trigonometric functions,
-complex-number inputs, receiver-style numeric methods or numeric static
-specialization.
+collections. Real inverse functions are covered below. Complex-number inputs,
+receiver-style numeric methods and numeric static specialization remain gaps.
 
 `examples/trigonometry.rhm` is shared with the optional public-reference suite.
 It exercises exactness, rational inputs, signed zero, huge/tiny values,
@@ -2982,3 +2982,60 @@ export tests check dependency notices. Public references:
 [Rhombus string grapheme operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
 [unicode-segmentation APIs](https://docs.rs/unicode-segmentation/1.12.0/unicode_segmentation/)
 and its [public source and licensing](https://github.com/unicode-rs/unicode-segmentation).
+
+
+## Real inverse trigonometry
+
+```rhombus
+check math.asin(0) ~is 0
+check math.acos(1) ~is 0
+check math.atan(0) ~is 0
+check math.atan(-0.0, 0) ~is -0.0
+```
+
+`math.asin(value)` and `math.acos(value)` accept real values in the closed
+interval from minus one to one. An exact input is compared against these bounds
+before float conversion, so even an exact rational just outside the interval is
+rejected when it would round to a valid float endpoint. Values outside the real
+domain, including infinities, report a source-located unsupported-complex-result
+error. NaN passes through as an inexact NaN. Exact zero has exact arcsine zero,
+and exact one has exact arccosine zero; other accepted inputs produce inexact
+angles in radians using Rust's standard floating-point functions.
+
+`math.atan(value)` accepts any supported real. Exact zero produces exact zero;
+other inputs use `f64::atan`, including signed zero, infinities and NaN.
+`math.atan(y, x)` computes the quadrant-aware angle using `atan2`, with y first.
+Two exact zeros are undefined and report an error. An exact zero y with a
+nonnegative x produces exact zero, including positive inexact zero/infinity;
+negative floating zero x is distinguished and yields positive pi instead.
+
+When both coordinates are exact, the runtime first divides both by the larger
+absolute coordinate using exact rational arithmetic, then converts the scaled
+values to floats. This preserves their ratio when independent conversion would
+overflow both coordinates to infinity or underflow both to zero. It also avoids
+forming an enormous floating quotient. The scaled floats and final angle still
+have ordinary binary64 rounding and host-function precision; extreme ratios may
+underflow one coordinate to signed zero. Other mixed/inexact coordinate calls
+use the existing individual binary64 conversion and Rust `atan2` behavior. This
+is not arbitrary-precision angle evaluation. Ordinary exact arithmetic retains
+its existing resource behavior.
+
+These first-class functions support imports/shadowing, aliases, defaults,
+callbacks, composition, positional splices and native tail transfers. Unary
+callback arity is required for arcsine/arccosine; arctangent accepts one or two
+arguments, even when validating an empty callback collection. Argument effects
+and source errors follow existing call order. No dependency is added. Complex
+inputs/results, receiver-style numeric methods and static numeric specialization
+remain gaps. Rust documents host-dependent precision for the underlying
+functions; portable checks of nontrivial angles use tolerances and make no
+NaN-payload guarantee.
+
+`examples/inverse-trigonometry.rhm` matches public Rhombus with empty stderr and
+is registered in the optional reference suite. It covers exactness, signed axes,
+infinities/NaN, quadrants, huge/tiny exact coordinates, imports, callbacks, effects
+and 10,000 tail transfers. Runtime regressions test just-outside-domain exact
+rationals, all signed-zero/non-finite float coordinate pairs and scaling in all
+quadrants. Native regressions test invalid domains, zero coordinates, arity and
+effect ordering without compilers or runtimes on PATH. Public references:
+[Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [Rust inverse tangent](https://doc.rust-lang.org/std/primitive.f64.html#method.atan2).

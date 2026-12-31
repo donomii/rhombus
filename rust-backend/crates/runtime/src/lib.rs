@@ -245,6 +245,8 @@ impl Value {
                 | "String.normalize_nfkd"
                 | "math.abs"
                 | "math.sqrt"
+                | "math.asin"
+                | "math.acos"
                 | "math.sin"
                 | "math.cos"
                 | "math.tan"
@@ -262,6 +264,7 @@ impl Value {
                 "String.make" | "String.get" | "String.find" | "String.contains"
                 | "String.starts_with" | "String.ends_with" | "math.expt"
                 | "Range.is_connected" => Some((2, Some(2))),
+                "math.atan" => Some((1, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
@@ -414,6 +417,9 @@ impl<'a> Runtime<'a> {
                 ("abs", "math.abs"),
                 ("sqrt", "math.sqrt"),
                 ("sin", "math.sin"),
+                ("asin", "math.asin"),
+                ("acos", "math.acos"),
+                ("atan", "math.atan"),
                 ("cos", "math.cos"),
                 ("tan", "math.tan"),
                 ("floor", "math.floor"),
@@ -787,6 +793,21 @@ impl<'a> Runtime<'a> {
                 } else {
                     selected.clone()
                 }))
+            }
+            "math.asin" | "math.acos" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .inverse_trigonometric(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.atan" => {
+                arity_range(&args, 1, 2)?;
+                let y = args[0].as_number()?;
+                match args.get(1) {
+                    Some(x) => y.arctangent2(x.as_number()?).map(Value::Number),
+                    None => y.inverse_trigonometric("atan").map(Value::Number),
+                }
             }
             "math.sin" | "math.cos" | "math.tan" => {
                 arity(&args, 1)?;

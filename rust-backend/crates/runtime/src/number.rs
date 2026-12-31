@@ -141,6 +141,64 @@ impl Number {
         Ok(Self::Inexact(operation(self.as_f64())))
     }
 
+    pub fn inverse_trigonometric(&self, op: &str) -> Result<Self> {
+        if !matches!(op, "asin" | "acos" | "atan") {
+            return Err(Error::new(format!(
+                "unknown inverse trigonometric operation {op}"
+            )));
+        }
+        if op != "atan" {
+            let outside = match self {
+                Self::Exact(value) => value.abs() > BigRational::from_integer(BigInt::from(1)),
+                Self::Inexact(value) => value.abs() > 1.0,
+            };
+            if outside {
+                return Err(Error::new(format!(
+                    "math.{op} requires a real in [-1, 1]; complex results are not implemented"
+                )));
+            }
+        }
+        if let Self::Exact(value) = self {
+            if (op == "acos" && value.is_one()) || (op != "acos" && value.is_zero()) {
+                return Ok(Self::integer(0));
+            }
+        }
+        let value = self.as_f64();
+        Ok(Self::Inexact(match op {
+            "asin" => value.asin(),
+            "acos" => value.acos(),
+            _ => value.atan(),
+        }))
+    }
+
+    /// Two exact coordinates are scaled before float conversion, keeping their
+    /// ratio even when both would independently overflow or underflow.
+    pub fn arctangent2(&self, x: &Self) -> Result<Self> {
+        if let (Self::Exact(y), Self::Exact(x)) = (self, x) {
+            if y.is_zero() && x.is_zero() {
+                return Err(Error::new("math.atan is undefined for two exact zeros"));
+            }
+            if y.is_zero() && x.is_positive() {
+                return Ok(Self::integer(0));
+            }
+            let scale = y.abs().max(x.abs());
+            let y = Self::Exact(y / &scale).as_f64();
+            let x = Self::Exact(x / scale).as_f64();
+            return Ok(Self::Inexact(y.atan2(x)));
+        }
+        let y = self.as_f64();
+        let x = x.as_f64();
+        // Public exact-zero identity also applies to a nonnegative inexact x,
+        // including positive zero, but not negative zero or an unordered NaN.
+        if matches!(self, Self::Exact(value) if value.is_zero())
+            && x >= 0.0
+            && !x.is_sign_negative()
+        {
+            return Ok(Self::integer(0));
+        }
+        Ok(Self::Inexact(y.atan2(x)))
+    }
+
     /// Extract a reduced rational component without losing exact precision.
     /// Floats use their exact binary fraction, then convert the component back
     /// to a float. A subnormal's denominator can therefore overflow to infinity.
