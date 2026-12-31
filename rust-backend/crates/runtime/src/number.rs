@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::{cmp::Ordering, fmt};
 
 #[derive(Clone, Debug)]
@@ -257,6 +257,27 @@ impl Number {
             return self.integer_binary(op, other);
         }
         if op == "**" {
+            // Apply exact constant identities before float conversion or the
+            // general exact-power resource guard. In particular, tiny positive
+            // exact powers must not underflow to zero before this sign test.
+            if matches!(other, Self::Exact(exponent) if exponent.is_zero())
+                || matches!(self, Self::Exact(base) if base.is_one())
+            {
+                return Ok(Self::integer(1));
+            }
+            if matches!(self, Self::Exact(base) if base.is_zero()) {
+                let sign = match other {
+                    Self::Exact(exponent) => Some(exponent.cmp(&BigRational::zero())),
+                    Self::Inexact(exponent) => exponent.partial_cmp(&0.0),
+                };
+                match sign {
+                    Some(Ordering::Greater) => return Ok(Self::integer(0)),
+                    Some(Ordering::Less) => return Err(Error::new("division by zero")),
+                    // Inexact zero keeps an inexact identity, and NaN remains
+                    // NaN. Neither is the positive/negative exponent case.
+                    _ => {}
+                }
+            }
             if let (Self::Exact(base), Self::Exact(exponent)) = (self, other) {
                 if exponent.is_integer() {
                     // Resource bound is explicit, not integer truncation or wrapping.
