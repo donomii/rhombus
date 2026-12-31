@@ -691,7 +691,7 @@ parentheses when combining range and comparison/equality operators, for example
 `(1..3) == (1..3)`, and rejects chained ranges. Use parentheses around a range
 receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
-descending ranges, range binding patterns, `in` membership syntax,
+descending ranges and range binding patterns,
 constructors other than `Range.from` and range set operations are not implemented. The
 general public `Listable` protocol remains a gap. Finite range overloads for
 `substring` and `sublist` are supported as described below; ordinary string/list
@@ -1053,6 +1053,46 @@ namespace forms, mutable collections and the remaining list API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
 
+### Membership operators
+
+```rhombus
+check 2 in [1, 2, 3] ~is #true
+check 4 !in [1, 2, 3] ~is #true
+check 2 in (1 ..= 3) ~is #true
+check (10 ** 100) in (5 ..) ~is #true
+```
+
+`value in collection` tests membership in an immutable list or supported range.
+`value !in collection` negates the boolean result. The left operand evaluates
+once before the right operand; both finish before membership validation.
+An error in the left operand prevents evaluation of the right operand, and inner
+errors keep their source location. Boolean `&&` and `||` retain their existing
+short-circuit behavior around membership expressions.
+
+List membership uses structural equality, including nested lists, exact/inexact
+number distinctions, range endpoint inclusion, and function identity. It matches
+`list.contains(value)` with the default comparator. Range membership requires an
+exact integer and checks bounds directly without enumerating or narrowing them;
+unbounded ranges work without conversion to a list or sequence. `!in` negates a
+successful test and does not suppress type errors. Neither operator changes its
+operands.
+
+Arithmetic binds inside the left operand; membership binds before `&&` and `||`.
+The bounded reader requires parentheses around range operands and around mixed
+or chained comparison/membership expressions: write `n in (0 .. 3)` and
+`(n in xs) == #true`. Unparenthesized range membership such as `n in 0 .. 3` is
+not yet supported. `!in` is parsed as the `!` and `in` token combination, so
+spacing between them is accepted. The `in` separator in `for` headers retains
+its existing meaning, and membership expressions work in loop bodies/guards,
+conditions, closures, module functions, defaults, and tail-return expressions.
+
+Strings do not support membership operators: their `contains` method searches
+for a substring under a separate contract. Sequence descriptors and other values
+are rejected. Maps, sets, arrays, mutable/pair lists, custom MembershipTestable
+classes, repetition forms, and the full public operator-order protocol remain
+unsupported. `examples/membership-operators.rhm` covers native and optional
+public-reference checks, including left-to-right effects and 10,000 tail transfers.
+
 ### List membership and first-match removal
 
 ```rhombus
@@ -1087,8 +1127,7 @@ the original element values. String substring `contains` and exact integer range
 `examples/list-membership.rhm` covers callback order, early stopping, truthiness,
 identity, modules, splices, source-order effects, and native tail transfers.
 Receiver-style methods are supported; `List.contains`, `List.index`, and
-`List.remove` namespace forms, custom-comparator removal, and `in` membership
-syntax remain gaps.
+`List.remove` namespace forms and custom-comparator removal remain gaps.
 
 ### Range-based substring and sublist selection
 

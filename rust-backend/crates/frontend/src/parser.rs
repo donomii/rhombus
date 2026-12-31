@@ -502,6 +502,23 @@ impl Parser {
         let left = self.primary()?;
         self.expr_tail(left, min)
     }
+    // Negated membership is a combination of the ! operator and the in name,
+    // not a new lexer token. Preserve in's existing role in for headers.
+    fn infix(&self) -> Option<(String, usize)> {
+        if self.op("!")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|token| token.kind == Kind::Ident("in".into()))
+        {
+            Some(("!in".into(), 2))
+        } else {
+            match &self.token().kind {
+                Kind::Op(op) | Kind::Ident(op) => Some((op.clone(), 1)),
+                _ => None,
+            }
+        }
+    }
     fn expr_tail(&mut self, mut left: Expr, min: u8) -> Result<Expr, Diagnostic> {
         let start = left.span;
         loop {
@@ -552,9 +569,8 @@ impl Parser {
                     continue;
                 }
             }
-            let op = match &self.token().kind {
-                Kind::Op(op) | Kind::Ident(op) => op.clone(),
-                _ => break,
+            let Some((op, width)) = self.infix() else {
+                break;
             };
             let Some((precedence, right_assoc, non_assoc)) = binding_power(&op) else {
                 break;
@@ -562,7 +578,9 @@ impl Parser {
             if precedence < min {
                 break;
             }
-            self.bump();
+            for _ in 0..width {
+                self.bump();
+            }
             if op == ".."
                 && (matches!(
                     self.token().kind,
@@ -591,10 +609,7 @@ impl Parser {
                 left = self.binary_expression(op, left, right, start)?;
             }
             if non_assoc {
-                let next = match &self.token().kind {
-                    Kind::Op(s) | Kind::Ident(s) => binding_power(s),
-                    _ => None,
-                };
+                let next = self.infix().and_then(|(op, _)| binding_power(&op));
                 if next.is_some_and(|(p, _, n)| n && p == precedence) {
                     return Err(self
                         .error("range and comparison operators are non-associative in the current subset; use parentheses or &&"));
@@ -1171,7 +1186,7 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (0, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        ".." | "..=" | "==" | "!=" | "<" | "<=" | ">" | ">=" => (30, false, true),
+        ".." | "..=" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" => (30, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),
         "div" | "mod" | "rem" => (45, false, false),

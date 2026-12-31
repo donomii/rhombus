@@ -1859,3 +1859,60 @@ fn string_constructors_resolve_qualified_values_arguments_and_import_shadowing()
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.make", "String.from_list"]);
 }
+
+#[test]
+fn membership_operators_preserve_ast_spans_bang_tokens_and_boolean_precedence() {
+    let tokens = lex("2 !in [3]").unwrap();
+    assert_eq!(tokens[1].kind, Kind::Op("!".into()));
+    assert_eq!(tokens[2].kind, Kind::Ident("in".into()));
+    for source in ["2 in [2]", "2 !in [3]", "2 ! in [3]"] {
+        let expr = expression(source);
+        assert_eq!((expr.span.start, expr.span.end), (0, source.len()));
+        let ExprKind::Binary { op, left, right } = expr.kind else {
+            panic!()
+        };
+        assert_eq!(op, if source.contains('!') { "!in" } else { "in" });
+        assert!(matches!(left.kind, ExprKind::Number(_)));
+        assert!(matches!(right.kind, ExprKind::List(_)));
+    }
+    let expr = expression("1 + 1 in [2] && 3 !in [2]");
+    let ExprKind::Binary { op, left, right } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "&&");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "in"));
+    assert!(matches!(right.kind, ExprKind::Binary { ref op, .. } if op == "!in"));
+    check("for List (x in [1,2]): x in [2]\nfor List (x in [1]): x !in (2 ..)").unwrap();
+}
+
+#[test]
+fn membership_operators_resolve_operands_and_keep_bounded_reader_diagnostics() {
+    for source in ["missing in []", "0 !in missing", "0 ! in missing"] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unbound identifier missing"),
+            "{source}"
+        );
+    }
+    for source in [
+        "1 in",
+        "1 !in",
+        "in [1]",
+        "1 ! [1]",
+        "1 in [] in []",
+        "1 in [] !in []",
+        "1 !in [] in []",
+        "1 in [] == #true",
+        "1 in 0 .. 2",
+        "1 !in 0 .. 2",
+        "1 .. 2 in []",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    check("(1 in [1]) in [#true]\n1 in (0 .. 2)\n(1 .. 2) in [1 .. 2]\n(1 !in []) == #true")
+        .unwrap();
+    let source = format!("{}1 in [1]{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
