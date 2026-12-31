@@ -242,7 +242,7 @@ impl Value {
                 "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
                 "String.replace" => Some((3, Some(3))),
-                "math.min" | "math.max" => Some((1, None)),
+                "math.min" | "math.max" | "Range.span" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
             },
@@ -412,6 +412,7 @@ impl<'a> Runtime<'a> {
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
                 ("encloses", "Range.encloses"),
+                ("span", "Range.span"),
                 ("is_connected", "Range.is_connected"),
             ]),
             native_string: Value::native_namespace(&[
@@ -741,7 +742,7 @@ impl<'a> Runtime<'a> {
                 };
                 Ok(Value::Keyword(name.clone()))
             }
-            "Range.encloses" | "Range.is_connected" => range::native_relation(name, &args),
+            "Range.encloses" | "Range.is_connected" | "Range.span" => range::native(name, &args),
             "Range.from" => {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
@@ -841,7 +842,7 @@ impl<'a> Runtime<'a> {
         if receiver.positional_arity().is_some() && matches!(name, "map" | "for_each") {
             return self.function_iteration(receiver, args, name == "map", site);
         }
-        if let Some(result) = range::relation_method(&receiver, name, &args) {
+        if let Some(result) = range::operation_method(&receiver, name, &args) {
             return result;
         }
         if let Value::Range(range) = &receiver {

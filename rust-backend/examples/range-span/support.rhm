@@ -1,0 +1,3 @@
+#lang rhombus
+def span = Range.span
+export span

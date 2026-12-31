@@ -2234,7 +2234,7 @@ Connection uses the represented endpoints, not canonicalized integer sets:
 `1..3` connects with `3..5`, while `1..=2` does not connect with `3..5`.
 Inclusive and exclusive ending bounds are also distinguished in enclosure.
 
-Excluded starting bounds, unbounded-to/full ranges, overlap/intersection/span
+Excluded starting bounds, unbounded-to/full ranges, overlap/intersection
 operations, and general range protocols remain unsupported. This increment does
 not change range equality, canonicalization, slicing, or iteration. See
 `examples/range-relations.rhm` and the public
@@ -2266,3 +2266,33 @@ bases keep their ordinary float behavior, including `-0.0 ** 3` and
 `math.expt(0.0, -1)`. Both operands are still evaluated and validated as numbers
 before applying an identity. Other fractional exact powers and complex results
 remain unsupported. See `examples/expt-identities.rhm`.
+
+
+### Spanning ranges
+
+```rhombus
+check (1..3).span(5..=8) ~is (1..=8)
+check Range.span(5.., 1..3, -2..=8) ~is (-2..)
+check Function.map(Range.span, [1..3], [5..7]) ~is [1..7]
+```
+
+`Range.span(first, ...)` requires at least one range and returns the smallest
+range enclosing all inputs. `first.span(...)` allows zero additional ranges.
+These are first-class native function and receiver forms, with the usual
+imports, callbacks, composition, splices, and tail calls.
+
+Spanning compares exact bounds directly without enumeration or float conversion.
+It chooses the smallest starting bound and greatest ending bound; equal ending
+bounds include the endpoint if either input includes it. An unbounded ending
+bound wins over finite bounds, but all later arguments are still validated.
+Empty ranges keep their represented position: spanning `3..3` and `10..10`
+produces `3..10`. This operates on represented bounds, as do the existing
+range relation functions, rather than first canonicalizing integer sets.
+
+Inputs remain immutable. A single input retains its shared range storage;
+combining inputs uses copy-on-write range storage. Results remain ordinary
+ranges usable with enclosure, connection, iteration, canonicalization, and
+supported collection slicing. The previously documented range-form and general
+range-protocol gaps remain; intersection and gap construction are not added.
+See `examples/range-span.rhm` and the public
+[Rhombus Range documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).

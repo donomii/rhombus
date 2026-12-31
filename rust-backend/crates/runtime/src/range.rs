@@ -107,6 +107,26 @@ impl Range {
                 }
             }
     }
+    fn extend_span(&mut self, other: &Self) {
+        if other.start < self.start {
+            self.start = other.start.clone();
+        }
+        match (&self.end, &other.end) {
+            (None, _) => {}
+            (Some(_), None) => {
+                self.end = None;
+                self.inclusive = false;
+            }
+            (Some(end), Some(other_end)) => match end.cmp(other_end) {
+                std::cmp::Ordering::Less => {
+                    self.end = Some(other_end.clone());
+                    self.inclusive = other.inclusive;
+                }
+                std::cmp::Ordering::Equal => self.inclusive |= other.inclusive,
+                std::cmp::Ordering::Greater => {}
+            },
+        }
+    }
     fn is_connected(&self, other: &Self) -> bool {
         // Both supported starting bounds are inclusive. Touching endpoints
         // connect even when the ending bound excludes the touching point.
@@ -317,9 +337,10 @@ fn enclosure_chain<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Value>
     Ok(Value::Bool(enclosed))
 }
 
-pub(crate) fn native_relation(name: &str, args: &[Value]) -> Result<Value> {
+pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
     match name {
         "Range.encloses" => enclosure_chain(args.iter()),
+        "Range.span" => span(args.iter()),
         "Range.is_connected" => {
             arity(args, 2)?;
             Ok(Value::Bool(
@@ -330,12 +351,13 @@ pub(crate) fn native_relation(name: &str, args: &[Value]) -> Result<Value> {
     }
 }
 
-pub(crate) fn relation_method(
+pub(crate) fn operation_method(
     receiver: &Value,
     name: &str,
     args: &[Value],
 ) -> Option<Result<Value>> {
     match name {
+        "span" => Some(span(std::iter::once(receiver).chain(args.iter()))),
         "encloses" => Some(enclosure_chain(
             std::iter::once(receiver).chain(args.iter()),
         )),
@@ -347,4 +369,20 @@ pub(crate) fn relation_method(
         })()),
         _ => None,
     }
+}
+
+fn span<'a>(mut values: impl Iterator<Item = &'a Value>) -> Result<Value> {
+    let first = values
+        .next()
+        .ok_or_else(|| Error::new("expected at least 1 arguments; got 0"))?;
+    let Value::Range(first) = first else {
+        return Err(Error::new("expected a range"));
+    };
+    let mut result = first.clone();
+    for value in values {
+        // Still validate later inputs after an unbounded ending bound wins.
+        let range = as_range(value)?;
+        Rc::make_mut(&mut result).extend_span(range);
+    }
+    Ok(Value::Range(result))
 }
