@@ -266,6 +266,14 @@ impl Parser {
     }
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
+        if self.at(&Kind::Quote) {
+            self.bump();
+            let (literal, span) = self.quoted_literal(start)?;
+            return Ok(Pattern {
+                kind: PatternKind::Literal(literal),
+                span,
+            });
+        }
         if self.word("Char") {
             self.bump();
             let (value, end) = self.character_literal()?;
@@ -414,10 +422,35 @@ impl Parser {
         self.depth -= 1;
         result
     }
+    fn quoted_literal(&mut self, start: Span) -> Result<(Literal, Span), Diagnostic> {
+        let token = self.bump();
+        let literal = match token.kind {
+            Kind::Ident(name) => Literal::Symbol(name),
+            Kind::Keyword(name) => Literal::Keyword(name),
+            // The bounded lexer treats ~is as an operator outside quotation.
+            Kind::Op(name) if name == "~is" => Literal::Keyword("is".into()),
+            _ => {
+                return Err(Diagnostic::new(
+                    start,
+                    "#' expected an identifier or keyword",
+                ))
+            }
+        };
+        Ok((literal, start.through(token.span)))
+    }
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.bump();
         let start = token.span;
         Ok(match token.kind {
+            Kind::Quote => {
+                let (literal, span) = self.quoted_literal(start)?;
+                let kind = match literal {
+                    Literal::Symbol(name) => ExprKind::Symbol(name),
+                    Literal::Keyword(name) => ExprKind::Keyword(name),
+                    _ => unreachable!(),
+                };
+                Expr { kind, span }
+            }
             Kind::Number(n) => Expr {
                 kind: ExprKind::Number(n),
                 span: start,

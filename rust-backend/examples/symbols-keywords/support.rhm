@@ -1,0 +1,9 @@
+#lang rhombus
+def symbol_value = Symbol.from_string
+def keyword_value = Keyword.from_string
+def from_symbol_value = Keyword.from_symbol
+def tag = #'ready
+def key = #'~ready
+fun from_string(name): "user"
+fun from_symbol(name): "shadow"
+export symbol_value keyword_value from_symbol_value tag key from_string from_symbol

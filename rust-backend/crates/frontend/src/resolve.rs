@@ -346,6 +346,8 @@ impl Resolver<'_> {
                     | "inexact"
             ),
             "Char" => member == "from_int",
+            "Symbol" => member == "from_string",
+            "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "String" => matches!(member, "make" | "from_list" | "join" | "replace"),
             "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),

@@ -2015,3 +2015,71 @@ fn string_composition_resolves_native_values_methods_splices_and_shadowed_import
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.join", "String.replace"]);
 }
+
+#[test]
+fn quoted_symbols_and_keywords_are_literal_values_with_complete_source_spans() {
+    let sym = expression("#'λ");
+    assert!(matches!(sym.kind, ExprKind::Symbol(ref name) if name == "λ"));
+    assert_eq!((sym.span.start, sym.span.end, sym.span.column), (0, 4, 1));
+    let keyword = expression("#'~is");
+    assert!(matches!(keyword.kind, ExprKind::Keyword(ref name) if name == "is"));
+    assert_eq!((keyword.span.start, keyword.span.end), (0, 5));
+    for source in [
+        "#'missing",
+        "#'if",
+        "#'Char",
+        "#' hello",
+        "#'~keyword",
+        "check (#'~is) ~is (#'~is)",
+        "def #'ok = #'ok",
+        "fun f(#'ok, [#'~key, x]): x",
+        "match #'ok\n| #'~ok: 0\n| #'ok: 1",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn malformed_symbol_quotation_and_unsupported_keyword_calls_remain_diagnostics() {
+    for source in [
+        "#'",
+        "#'1",
+        "#'\"hello\"",
+        "#'+",
+        "#'[]",
+        "#'#true",
+        "#'#'x",
+        "#'\nx",
+        "~key",
+        "fun f(~key: x): x",
+        "Symbol.uninterned_from_string(\"x\")",
+        "Keyword.from_symbol(missing)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    assert!(check("#'+")
+        .unwrap_err()
+        .message
+        .contains("expected an identifier or keyword"));
+}
+
+#[test]
+fn symbol_keyword_conversions_resolve_native_values_and_respect_module_prefix_shadowing() {
+    check("def symbol = Symbol.from_string\ndef keyword = Keyword.from_string\ndef from_symbol = Keyword.from_symbol\n[\"a\"].map(symbol)\nfrom_symbol(#'a)\nkeyword(& [\"a\"])\nfun use(Symbol): Symbol([])").unwrap();
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as Symbol\nimport \"user.rhm\" as Keyword\nSymbol.from_string(\"a\")\nKeyword.from_string(\"a\")\nKeyword.from_symbol(#'a)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        [
+            "Symbol.from_string",
+            "Keyword.from_string",
+            "Keyword.from_symbol"
+        ]
+    );
+}

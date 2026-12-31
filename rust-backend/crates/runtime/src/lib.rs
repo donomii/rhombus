@@ -65,6 +65,8 @@ pub enum Value {
     Bool(bool),
     String(Rc<str>),
     Char(char),
+    Symbol(Rc<str>),
+    Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
@@ -112,6 +114,12 @@ impl Value {
     }
     pub fn string(s: &str) -> Self {
         Self::String(s.into())
+    }
+    pub fn symbol(name: &str) -> Self {
+        Self::Symbol(name.into())
+    }
+    pub fn keyword(name: &str) -> Self {
+        Self::Keyword(name.into())
     }
     pub fn list(xs: Vec<Self>) -> Self {
         Self::List(Rc::new(xs))
@@ -173,6 +181,7 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
             (Self::Char(a), Self::Char(b)) => a == b,
+            (Self::Symbol(a), Self::Symbol(b)) | (Self::Keyword(a), Self::Keyword(b)) => a == b,
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
@@ -193,9 +202,21 @@ impl Value {
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
-                "to_string" | "error" | "Char.from_int" | "Range.from" | "String.from_list"
-                | "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate"
-                | "math.exact" | "math.inexact" => Some((1, Some(1))),
+                "to_string"
+                | "error"
+                | "Char.from_int"
+                | "Range.from"
+                | "String.from_list"
+                | "math.abs"
+                | "math.floor"
+                | "math.ceiling"
+                | "math.round"
+                | "math.truncate"
+                | "math.exact"
+                | "math.inexact"
+                | "Symbol.from_string"
+                | "Keyword.from_string"
+                | "Keyword.from_symbol" => Some((1, Some(1))),
                 "String.make" => Some((2, Some(2))),
                 "String.join" => Some((1, Some(2))),
                 "String.replace" => Some((3, Some(3))),
@@ -248,8 +269,26 @@ impl Value {
         match self {
             Self::String(s) => format!("{s:?}"),
             Self::Char(c) => format!("Char{:?}", c.to_string()),
+            Self::Symbol(name) => quoted_name(name, false),
+            Self::Keyword(name) => quoted_name(name, true),
             _ => self.to_string(),
         }
+    }
+}
+
+// Ordinary names use the native reader's quoted-token form. Other names use a
+// valid escaped Racket-datum spelling for diagnostics; the full public printer's
+// choice of escapes is outside the bounded reader/printer subset.
+fn quoted_name(name: &str, keyword: bool) -> String {
+    let prefix = if keyword { "#'~" } else { "#'" };
+    let mut chars = name.chars();
+    if chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
+        && chars.all(|c| c == '_' || c.is_alphanumeric())
+    {
+        format!("{prefix}{name}")
+    } else {
+        let escaped = name.replace('\\', "\\\\").replace('|', "\\|");
+        format!("{prefix}#{{|{escaped}|}}")
     }
 }
 
@@ -262,6 +301,7 @@ impl fmt::Display for Value {
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
+            Self::Symbol(name) | Self::Keyword(name) => write!(f, "{name}"),
             Self::Void => write!(f, "#void"),
             Self::Function(_) | Self::Composed(_) => write!(f, "#<function>"),
             Self::Module(_) => write!(f, "#<module>"),
@@ -301,6 +341,8 @@ pub struct Runtime<'a> {
     native_function: Value,
     native_range: Value,
     native_string: Value,
+    native_symbol: Value,
+    native_keyword: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -323,6 +365,11 @@ impl<'a> Runtime<'a> {
                 ("truncate", "math.truncate"),
                 ("exact", "math.exact"),
                 ("inexact", "math.inexact"),
+            ]),
+            native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
+            native_keyword: Value::native_namespace(&[
+                ("from_string", "Keyword.from_string"),
+                ("from_symbol", "Keyword.from_symbol"),
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
             native_range: Value::native_namespace(&[("from", "Range.from")]),
@@ -427,6 +474,8 @@ impl<'a> Runtime<'a> {
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
             "String" => Ok(self.native_string.clone()),
+            "Symbol" => Ok(self.native_symbol.clone()),
+            "Keyword" => Ok(self.native_keyword.clone()),
             "print" => Ok(Value::Builtin("print")),
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
@@ -600,6 +649,22 @@ impl<'a> Runtime<'a> {
                 } else {
                     Number::Inexact(number.as_f64())
                 }))
+            }
+            "Symbol.from_string" | "Keyword.from_string" => {
+                arity(&args, 1)?;
+                let name_value = args[0].as_string()?;
+                Ok(if name == "Symbol.from_string" {
+                    Value::symbol(name_value)
+                } else {
+                    Value::keyword(name_value)
+                })
+            }
+            "Keyword.from_symbol" => {
+                arity(&args, 1)?;
+                let Value::Symbol(name) = &args[0] else {
+                    return Err(Error::new("expected a symbol"));
+                };
+                Ok(Value::Keyword(name.clone()))
             }
             "Range.from" => {
                 arity(&args, 1)?;
@@ -1054,6 +1119,15 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {
             let order = match (&left, &right) {
+                (Value::Symbol(a), Value::Symbol(b)) | (Value::Keyword(a), Value::Keyword(b)) => {
+                    Some(a.cmp(b))
+                }
+                (Value::Symbol(_) | Value::Keyword(_), _)
+                | (_, Value::Symbol(_) | Value::Keyword(_)) => {
+                    return Err(Error::new(
+                        "comparison expected two symbols or two keywords of the same kind",
+                    ));
+                }
                 (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
                 (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
                 (Value::Char(_) | Value::String(_), _) | (_, Value::Char(_) | Value::String(_)) => {

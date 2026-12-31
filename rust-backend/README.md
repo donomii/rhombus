@@ -52,6 +52,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
   functions and `Char.from_int` are available as qualified calls and function values.
+* Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
+  literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
   qualified `Function.map`/`Function.for_each` functions and receiver-style calls.
 * Strings with Unicode scalar ordering, indexing/length, `substring`, signed `slice`,
@@ -1074,6 +1076,50 @@ covers the supported forms, module-prefix shadowing, callback arities, evaluatio
 order and 10,000 tail transfers, and is registered in the optional comparison
 against the public string implementation.
 
+## Symbols and keyword values
+
+```rhombus
+check Symbol.from_string("ready") ~is #'ready
+check Keyword.from_string("ready") ~is #'~ready
+check Keyword.from_symbol(#'ready) ~is #'~ready
+check #'ready == #'~ready ~is #false
+fun unpack(#'tag, [#'~key, value]): value
+check unpack(#'tag, [#'~key, 42]) ~is 42
+```
+
+`#'identifier` produces an interned-symbol value and `#'~keyword` produces a
+keyword value. The quoted name is literal, so it does not resolve a binding;
+reserved words such as `#'if` are supported. These forms also work in literal
+patterns in definitions, `let`, parameters, loops and `match`, including nested
+list patterns. Keywords remain distinct from both symbols and strings. A bare
+`~keyword` is not an expression and keyword arguments remain unsupported.
+
+`Symbol.from_string` and `Keyword.from_string` accept one string with arbitrary
+Unicode content, including spaces, an empty name and NUL. `Keyword.from_symbol`
+accepts one symbol, preserving its character content without a leading `~`.
+Within each supported value kind, equality compares names without normalization;
+equal names represent the same interned symbol/keyword for the supported
+operations. Values of different kinds are unequal even with the same name.
+`<`, `<=`, `>` and `>=` compare names lexically within one kind; mixed-kind
+comparisons are language errors. Membership, list operations and sorting use
+these same equality/comparison rules.
+
+`to_string`, printing and `+&` produce the name's content, including for a
+keyword (without `~`). List/diagnostic output quotes ordinary names as
+`#'name` or `#'~name`. Other names use an escaped `#{|...|}` datum spelling;
+that spelling can differ from the public printer's choice of escapes. The
+bounded Rust reader does not yet accept these escaped datum forms. For public
+`check` compatibility, parenthesize the literal `#'~is` when it is a checked
+expression, as in `check (#'~is) ~is Keyword.from_string("is")`.
+
+The three conversion functions are saved/exportable unary native functions,
+including callback arity checking on empty inputs, defaults, composition,
+splices and tail calls. `examples/symbols-keywords.rhm` covers these forms,
+module-prefix shadowing, Unicode names, patterns and 10,000 tail transfers,
+and runs in the optional public-reference comparison. Uninterned/unreadable
+symbols, generated symbols, identity operators, escaped Shrubbery identifiers,
+annotations, syntax objects, and keyword call/binding protocols remain gaps.
+
 ## Immutable list operations
 
 ```rhombus
@@ -1526,7 +1572,7 @@ parameters, lexical scope, mutable assignment, and import/export declarations.
 No third-party dependencies are used in this frontend.
 
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
-numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; `#true`, `#false`, `#void`;
+numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described

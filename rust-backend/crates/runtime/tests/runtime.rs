@@ -3344,3 +3344,150 @@ fn string_join_and_replace_check_the_utf8_result_budget_before_copying() {
         .message
         .contains("16777216 UTF-8 bytes"));
 }
+
+#[test]
+fn symbols_and_keywords_preserve_kind_unicode_content_and_name_equality() {
+    for name in [
+        "apple", "", "a b", "λ😀", "e\u{301}", "\0", "a|b", "~name", "1",
+    ] {
+        let symbol = Value::symbol(name);
+        let keyword = Value::keyword(name);
+        assert!(symbol.equals(&Value::symbol(name)));
+        assert!(keyword.equals(&Value::keyword(name)));
+        assert!(!symbol.equals(&keyword));
+        assert!(!symbol.equals(&Value::string(name)));
+        assert!(!keyword.equals(&Value::string(name)));
+        assert_eq!(symbol.to_string(), name);
+        assert_eq!(keyword.to_string(), name);
+        assert!(symbol.truthy());
+        assert!(keyword.truthy());
+    }
+    assert!(!Value::symbol("é").equals(&Value::symbol("e\u{301}")));
+    assert_eq!(
+        Value::list(vec![Value::symbol("apple"), Value::keyword("key")]).to_string(),
+        "[#'apple, #'~key]"
+    );
+    assert_eq!(
+        Value::list(vec![Value::symbol("a b"), Value::keyword("a|b")]).to_string(),
+        "[#'#{|a b|}, #'~#{|a\\|b|}]"
+    );
+    assert!(
+        binary("+&", Value::keyword("key"), Value::string("!"), SITE)
+            .unwrap()
+            .equals(&Value::string("key!"))
+    );
+    assert!(binary(
+        "in",
+        Value::symbol("a"),
+        Value::list(vec![Value::keyword("a"), Value::symbol("a")]),
+        SITE
+    )
+    .unwrap()
+    .equals(&Value::Bool(true)));
+}
+
+#[test]
+fn symbols_and_keywords_compare_lexically_only_with_their_own_kind() {
+    for make in [Value::symbol, Value::keyword] {
+        for (left, right) in [("", "a"), ("a", "b"), ("z", "λ"), ("λ", "😀")] {
+            for (op, expected) in [("<", true), ("<=", true), (">", false), (">=", false)] {
+                assert!(binary(op, make(left), make(right), SITE)
+                    .unwrap()
+                    .equals(&Value::Bool(expected)));
+            }
+            assert!(binary("<=", make(left), make(left), SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+        }
+    }
+    for (left, right) in [
+        (Value::symbol("a"), Value::keyword("a")),
+        (Value::symbol("a"), Value::string("a")),
+        (n("1"), Value::keyword("a")),
+        (Value::Char('a'), Value::symbol("a")),
+    ] {
+        assert_eq!(
+            binary("<", left, right, SITE).err().unwrap().to_string(),
+            "unit.rhm:3:7: comparison expected two symbols or two keywords of the same kind"
+        );
+    }
+}
+
+#[test]
+fn symbol_and_keyword_conversions_are_saved_unary_callbacks_with_located_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (prefix, member, input, expected) in [
+        (
+            "Symbol",
+            "from_string",
+            Value::string("λ😀"),
+            Value::symbol("λ😀"),
+        ),
+        (
+            "Keyword",
+            "from_string",
+            Value::string("λ😀"),
+            Value::keyword("λ😀"),
+        ),
+        (
+            "Keyword",
+            "from_symbol",
+            Value::symbol("λ😀"),
+            Value::keyword("λ😀"),
+        ),
+    ] {
+        let namespace = rt.get(env, prefix, SITE).unwrap();
+        let function = rt.member(namespace, member, SITE).unwrap();
+        assert!(rt
+            .call(function.clone(), vec![input.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert!(rt
+            .method(
+                Value::list(vec![input]),
+                "map",
+                vec![function.clone()],
+                SITE
+            )
+            .unwrap()
+            .equals(&Value::list(vec![expected])));
+        assert!(rt
+            .method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .is_ok());
+        assert!(rt
+            .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("function accepting 2 arguments"));
+        for args in [
+            vec![],
+            vec![n("1")],
+            vec![Value::Bool(false)],
+            vec![n("1"), n("2")],
+        ] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unit.rhm:3:7:"));
+        }
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("Keyword.from_symbol"),
+            vec![Value::keyword("a")],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Symbol.from_string"),
+            vec![Value::symbol("a")],
+            SITE
+        )
+        .is_err());
+}
