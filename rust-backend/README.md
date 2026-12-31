@@ -22,8 +22,9 @@ cargo run -p rhombus-rust-compiler -- build examples/factorial.rhm -o factorial 
 # 815915283247897734345611269596115894272000000000
 ```
 
-The first workspace build downloads the public `rust-num` dependencies. Once
-cached, both the compiler and native-program build work offline. Generated native
+The first workspace build downloads the public `rust-num` and
+`unicode-normalization` dependencies, including `tinyvec`. Once cached, both the
+compiler and native-program build work offline. Generated native
 executables require the platform's normal system libraries; they require neither
 Rust/Cargo nor Racket at execution time. Native end-to-end tests execute with an
 empty compiler/runtime search path.
@@ -996,8 +997,9 @@ concatenations currently allocate copied strings rather than shared string views
 
 These operations work on immutable strings through receiver calls and the
 first-class `String` functions described below. Range `substring` overloads are
-supported as described below. Mutable strings, grapheme operations, normalization,
-regex matching and the rest of the string API remain unimplemented.
+supported as described below, along with explicit Unicode normalization. Mutable
+strings, grapheme operations, regex matching and the rest of the string API remain
+unimplemented.
 See `examples/strings.rhm` for Unicode boundaries, empty patterns, encoded byte
 counts, source-order effects and imported values/functions.
 
@@ -2155,8 +2157,8 @@ receiver methods and character UTF-8 lengths retain their separate behavior.
 
 Append and slices copy their results; append has no additional result-size budget
 in this implementation. This increment adds no mutable strings, generalized
-`ReadableString` protocol, normalization, grapheme operations, regex matching, or
-bound receiver method values. Other String members remain explicit gaps.
+`ReadableString` protocol, grapheme operations, regex matching, or bound receiver
+method values. Explicit normalization functions are described below. Other String members remain explicit gaps.
 
 `examples/string-functions.rhm` covers Unicode, optional bounds, rest/spliced
 arguments, imports, prefix shadowing, callbacks, composition, evaluation order and
@@ -2217,8 +2219,8 @@ the final reference-counted string allocation retain their normal allocation
 failure behavior; these are not fallible-allocation guarantees.
 
 This subset does not implement case folding, title casing, locale-sensitive
-conversion, normalization, mutable strings, or the general ReadableString
-protocol. See `examples/string-case.rhm` and the public
+conversion, mutable strings, or the general ReadableString protocol. Unicode
+normalization is a separate operation described below. See `examples/string-case.rhm` and the public
 [Rhombus String documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and [Rust Unicode string conversion documentation](https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase).
 
@@ -2717,3 +2719,57 @@ use-before-initialization. No Racket compiler or runtime is used by native build
 or execution. Public references:
 [Rhombus checked annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
 and [definitions and sequential bindings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/def.scrbl).
+
+## Unicode string normalization
+
+```rhombus
+check "e\u0301".normalize_nfc() ~is "é"
+check String.normalize_nfd("é") ~is "e\u0301"
+check "①ﬃＡ".normalize_nfkc() ~is "1ffiA"
+check "각".normalize_nfkd() ~is "\u1100\u1161\u11a8"
+```
+
+`String.normalize_nfc(text)`, `normalize_nfd`, `normalize_nfkc` and
+`normalize_nfkd` are first-class unary native functions. Each is also available
+as a zero-argument receiver method, such as `text.normalize_nfc()`. They require
+an immutable string and return a normalized immutable string. They work through
+imports, saved values, callbacks, defaults, composition, positional splices and
+native tail transfers. Lexical/imported `String` bindings retain precedence over
+the native namespace, and the existing call evaluation order and source errors
+are preserved.
+
+NFC and NFD apply canonical composition/decomposition and combining-class
+ordering. NFKC and NFKD additionally apply compatibility mappings, which can
+change distinctions such as fullwidth forms and ligatures. Normalization does
+not case-fold, apply locale rules, segment graphemes, or alter string equality
+and searching implicitly. No stream-safe joiners are inserted into long runs of
+non-starters. Supplementary scalars, NUL, joiners and variation selectors are
+handled as Unicode scalar values.
+
+The runtime uses the public `unicode-normalization` 0.1.25 iterator APIs with
+Unicode 17.0.0 data, plus its `tinyvec` buffering dependency. This pins the data
+independently of the compiling Rust toolchain. A public Rhombus installation
+using another Unicode version can differ on newer characters; the optional
+comparison example covers established mappings rather than claiming equivalence
+across all Unicode versions. The frontend/compiler driver remain standard-library
+implementations. Both lockfiles pin registry versions/checksums, and exported
+projects include the new dependency and copyright notices; see
+[THIRD_PARTY.md](THIRD_PARTY.md).
+
+All four forms share the existing 16,777,216 UTF-8 result-byte construction limit.
+The first normalization pass counts actual output bytes with checked arithmetic
+and stops on an oversized result, then output storage is reserved fallibly and a
+second pass fills it. The limit applies to output rather than input bytes or
+scalar count. The crate's iterator buffers and the final reference-counted
+allocation retain normal allocation behavior; this is not a bound on all process
+memory or a general recoverable-allocation guarantee.
+
+`examples/string-normalization.rhm` covers all four forms, canonical ordering,
+composition exclusions, Hangul, supplementary characters, long combining runs,
+NUL/joiners, imports/shadowing, callbacks, effects and 10,000 tail transfers.
+Runtime regressions cover idempotence, contracts, unary callback arity, the exact
+byte boundary and expanding results. Native regressions also check source errors,
+argument ordering, exported dependency notices and the result limit. Native
+builds and execution do not use Racket. Public references:
+[Rhombus String documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+and [unicode-normalization APIs](https://docs.rs/unicode-normalization/0.1.25/unicode_normalization/).

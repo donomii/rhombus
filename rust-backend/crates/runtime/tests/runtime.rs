@@ -5826,3 +5826,145 @@ fn parameter_checks_preserve_storage_numbers_and_report_the_header_site() {
         .unwrap()
         .equals(&Value::Void));
 }
+
+const NORMALIZATION_FUNCTIONS: &[(&str, &str)] = &[
+    ("normalize_nfc", "String.normalize_nfc"),
+    ("normalize_nfd", "String.normalize_nfd"),
+    ("normalize_nfkc", "String.normalize_nfkc"),
+    ("normalize_nfkd", "String.normalize_nfkd"),
+];
+
+#[test]
+fn unicode_normalization_obeys_canonical_order_composition_and_compatibility() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    for (index, &(method, name)) in NORMALIZATION_FUNCTIONS.iter().enumerate() {
+        let function = rt.member(namespace.clone(), method, SITE).unwrap();
+        for (source, forms) in [
+            ("", ["", "", "", ""]),
+            ("e\u{301}", ["é", "e\u{301}", "é", "e\u{301}"]),
+            ("\u{212b}", ["Å", "A\u{30a}", "Å", "A\u{30a}"]),
+            (
+                "①ﬃＡ\u{3000}",
+                ["①ﬃＡ\u{3000}", "①ﬃＡ\u{3000}", "1ffiA ", "1ffiA "],
+            ),
+            (
+                "각",
+                [
+                    "각",
+                    "\u{1100}\u{1161}\u{11a8}",
+                    "각",
+                    "\u{1100}\u{1161}\u{11a8}",
+                ],
+            ),
+            (
+                "a\u{315}\u{300}",
+                ["à\u{315}", "a\u{300}\u{315}", "à\u{315}", "a\u{300}\u{315}"],
+            ),
+            (
+                "\u{344}",
+                [
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                ],
+            ),
+            (
+                "\u{1d15e}",
+                [
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                ],
+            ),
+            (
+                "😀\0\u{200d}\u{fe0f}",
+                [
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                ],
+            ),
+        ] {
+            let expected = Value::string(forms[index]);
+            let actual = rt
+                .call(function.clone(), vec![Value::string(source)], SITE)
+                .unwrap();
+            assert!(actual.equals(&expected), "{name}({source:?}): {actual}");
+            assert!(rt
+                .method(Value::string(source), method, vec![], SITE)
+                .unwrap()
+                .equals(&expected));
+            assert!(rt
+                .call(function.clone(), vec![actual], SITE)
+                .unwrap()
+                .equals(&expected));
+        }
+        // Ordinary UAX #15 normalization never inserts stream-safe joiners.
+        let run = Value::string(&"\u{301}".repeat(100));
+        assert!(rt
+            .call(function.clone(), vec![run.clone()], SITE)
+            .unwrap()
+            .equals(&run));
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let error = rt
+            .method(Value::list(vec![]), "sort", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 2 arguments"));
+    }
+}
+
+#[test]
+fn normalization_checks_contracts_and_counts_normalized_utf8_bytes_against_the_budget() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for &(method, name) in NORMALIZATION_FUNCTIONS {
+        for args in [
+            vec![],
+            vec![Value::string(""), n("1")],
+            vec![n("1")],
+            vec![Value::Char('a')],
+        ] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt.method(n("1"), method, vec![], SITE).is_err());
+        assert!(rt
+            .method(Value::string(""), method, vec![n("1")], SITE)
+            .is_err());
+    }
+    let limit = 16 * 1024 * 1024;
+    let input = "a".repeat(limit);
+    let result = rt
+        .call(
+            Value::Builtin("String.normalize_nfc"),
+            vec![Value::string(&input)],
+            SITE,
+        )
+        .unwrap();
+    let Value::String(result) = result else {
+        panic!("expected a string")
+    };
+    assert_eq!(result.len(), limit);
+    for (name, input) in [
+        ("String.normalize_nfd", "é".repeat(limit / 3 + 1)),
+        ("String.normalize_nfkd", "㍿".repeat(limit / 12 + 1)),
+        ("String.normalize_nfkc", "a".repeat(limit + 1)),
+    ] {
+        let error = rt
+            .call(Value::Builtin(name), vec![Value::string(&input)], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: string construction exceeds the current limit (16777216 UTF-8 bytes)"
+        );
+    }
+}
