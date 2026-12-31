@@ -753,11 +753,7 @@ impl<'a> Runtime<'a> {
                         self.call(callback.clone(), vec![left.clone(), right.clone()], site)
                             .map(|result| result.truthy())
                     } else {
-                        match (left, right) {
-                            (Value::String(left), Value::String(right)) => Ok(left < right),
-                            _ => binary_inner("<", left.clone(), right.clone())
-                                .map(|result| result.truthy()),
-                        }
+                        binary_inner("<", left.clone(), right.clone()).map(|result| result.truthy())
                     }
                 })
                 .map(Value::list)
@@ -931,9 +927,10 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
         "<" | "<=" | ">" | ">=" => {
             let order = match (&left, &right) {
                 (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
-                (Value::Char(_), _) | (_, Value::Char(_)) => {
+                (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
+                (Value::Char(_) | Value::String(_), _) | (_, Value::Char(_) | Value::String(_)) => {
                     return Err(Error::new(
-                        "comparison expected two numbers or two characters",
+                        "comparison expected two numbers, two characters, or two strings",
                     ));
                 }
                 _ => left.as_number()?.compare(right.as_number()?),

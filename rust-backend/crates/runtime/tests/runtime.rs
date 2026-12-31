@@ -1164,7 +1164,7 @@ fn character_order_uses_unicode_scalars_and_rejects_mixed_types_at_the_operator(
             let error = binary("<", left, right, SITE).err().unwrap();
             assert_eq!(
                 error.to_string(),
-                "unit.rhm:3:7: comparison expected two numbers or two characters"
+                "unit.rhm:3:7: comparison expected two numbers, two characters, or two strings"
             );
         }
     }
@@ -2201,4 +2201,57 @@ fn composition_arena_handles_growth_long_post_chains_and_bounded_pre_nesting() {
     assert!(rt.call(id, vec![n("8")], SITE).unwrap().equals(&n("8")));
     // Runtime teardown drops arena handles rather than recursively dropping an
     // ownership chain through the 10,000 composed functions.
+}
+
+#[test]
+fn string_order_is_scalar_lexicographic_without_normalization_or_case_folding() {
+    for (a, b) in [
+        ("", "\0"),
+        ("a", "aa"),
+        ("A", "a"),
+        ("e\u{301}", "é"),
+        ("文", "😀"),
+        ("\u{e000}", "\u{10000}"),
+        ("😀", "\u{10ffff}"),
+    ] {
+        for (op, forward, reverse, equal) in [
+            ("<", true, false, false),
+            ("<=", true, false, true),
+            (">", false, true, false),
+            (">=", false, true, true),
+        ] {
+            for (left, right, expected) in [(a, b, forward), (b, a, reverse), (a, a, equal)] {
+                assert!(
+                    binary(op, Value::string(left), Value::string(right), SITE)
+                        .unwrap()
+                        .equals(&Value::Bool(expected)),
+                    "{left:?} {op} {right:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn string_order_rejects_mixed_types_in_both_directions_with_source_location() {
+    for other in [
+        n("1"),
+        Value::Char('a'),
+        Value::Bool(false),
+        Value::Void,
+        Value::list(vec![]),
+    ] {
+        for (left, right) in [
+            (Value::string("a"), other.clone()),
+            (other, Value::string("a")),
+        ] {
+            for op in ["<", "<=", ">", ">="] {
+                let error = binary(op, left.clone(), right.clone(), SITE).err().unwrap();
+                assert_eq!(
+                    error.to_string(),
+                    "unit.rhm:3:7: comparison expected two numbers, two characters, or two strings"
+                );
+            }
+        }
+    }
 }
