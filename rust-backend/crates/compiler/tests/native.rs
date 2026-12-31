@@ -4028,3 +4028,87 @@ fn native_bitwise_operators_preserve_eager_effects_and_source_located_contract_e
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bitwise_shifts_and_tests_support_signed_huge_integers_imports_precedence_and_effects() {
+    for (name, expected) in [
+        ("bitwise-shifts", "native bitwise shift checks passed\n"),
+        ("bitwise-shifts-native", "native huge shift checks passed\n"),
+    ] {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../examples/{name}.rhm"));
+        let temp = build::Temp::new().unwrap();
+        let binary = temp
+            .0
+            .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+        build::build(
+            &rhombus_rust_compiler::compile_file(&source).unwrap(),
+            &binary,
+            true,
+        )
+        .unwrap();
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, expected.as_bytes());
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+fn native_bitwise_shifts_and_tests_validate_operands_positions_growth_and_source_effects() {
+    for (source, expected, output) in [
+        (
+            "1.0 bits.(<<) 1",
+            "case.rhm:1:1: bits.<< expected an exact integer",
+            "",
+        ),
+        (
+            "1 bits.(>>) 1.0",
+            "case.rhm:1:1: bits.>> count expected an exact integer",
+            "",
+        ),
+        (
+            "0 bits.(<<) -1",
+            "case.rhm:1:1: bits.<< count must be nonnegative",
+            "",
+        ),
+        (
+            "0 bits.(?) -1",
+            "case.rhm:1:1: bits.? position must be nonnegative",
+            "",
+        ),
+        (
+            "-1 bits.(<<) 1000001",
+            "case.rhm:1:1: left shift exceeds the current limit",
+            "",
+        ),
+        (
+            "print(\"a\") bits.(>>) print(\"b\")",
+            "case.rhm:1:1: expected a number",
+            "ab",
+        ),
+        (
+            "error(\"left failed\") bits.(?) print(\"unreached\")",
+            "case.rhm:1:1: left failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

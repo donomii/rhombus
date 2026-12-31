@@ -1362,6 +1362,14 @@ pub fn binary(op: &str, left: Value, right: Value, site: Site) -> Result<Value> 
 }
 fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
     match op {
+        "bits.<<" | "bits.>>" => left
+            .as_number()?
+            .bitwise_shift(op, right.as_number()?)
+            .map(Value::Number),
+        "bits.?" => left
+            .as_number()?
+            .bitwise_test(right.as_number()?)
+            .map(Value::Bool),
         "bits.and" | "bits.or" | "bits.xor" => left
             .as_number()?
             .bitwise_binary(op, right.as_number()?)

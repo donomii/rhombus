@@ -3013,12 +3013,7 @@ fn bit_inspection_functions_resolve_values_calls_splices_and_shadowed_prefixes()
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["bits.length", "bits.field"]);
-    for source in [
-        "bits",
-        "bits.unknown(1)",
-        "bits.length(missing)",
-        "5 bits.(<<) 2",
-    ] {
+    for source in ["bits", "bits.unknown(1)", "bits.length(missing)"] {
         assert!(check(source).is_err(), "{source}");
     }
 }
@@ -3095,11 +3090,79 @@ fn bitwise_mixing_shadowed_prefixes_and_malformed_operators_are_explicit_diagnos
         "bits.and 1",
         "1 bits.not 2",
         "bits.and(1, 2)",
-        "1 bits.(<<) 2",
-        "1 bits.(?) 0",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
     let error = check(&format!("{}1", "bits.not ".repeat(200))).unwrap_err();
     assert!(error.message.contains("nesting"), "{error}");
+}
+
+#[test]
+fn symbolic_bitwise_operators_preserve_tokens_spans_and_internal_precedence() {
+    let expr = expression("8 bits.(>>) 1 bits.(<<) 2 bits.(?) 3");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.?");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.<<");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "bits.>>"));
+    let expr = expression("1 bits.(<<) 2 bits.or 1");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.or");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "bits.<<"));
+    let expr = expression("1 bits.(?) 0");
+    assert_eq!(expr.span.start, 0);
+    assert_eq!(expr.span.end, 12);
+    for source in [
+        "bits.not 1 bits.(>>) 1",
+        "1 bits /* comment */ . ( << ) 2",
+        "(1 bits.(<<) 3) + 2",
+        "(1 bits.(?) 0) && #true",
+        "1 bits.(<<) (2 + 3)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn symbolic_bitwise_operators_diagnose_malformed_mixed_and_shadowed_forms() {
+    for source in [
+        "1 << 2",
+        "1 >> 2",
+        "1 ? 0",
+        "bits.(<<) 1",
+        "1 bits.(<) 2",
+        "1 bits.(<<",
+        "1 bits.(<<)",
+        "1 bits.(? 0",
+        "1 bits.(?)",
+        "1 bits.(??) 2",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    for source in [
+        "1 bits.(<<) 2 + 3",
+        "1 + 2 bits.(>>) 3",
+        "1 bits.(?) 0 && #true",
+        "1 bits.(<<) 2 == 4",
+        "1 bits.(>>) 2 :: Int",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains("parentheses"), "{source}: {error}");
+    }
+    for source in [
+        "def bits = 1\n1 bits.(<<) 2",
+        "fun f(bits): 1 bits.(?) 0",
+        "import \"user.rhm\" as bits\n1 bits.(>>) 2",
+    ] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("bits is shadowed"));
+    }
 }

@@ -5664,3 +5664,120 @@ fn bitwise_contracts_reject_non_exact_integers_with_operator_source_locations() 
         }
     }
 }
+
+#[test]
+fn bitwise_shifts_and_tests_match_signed_integer_semantics() {
+    for value in [-65537_i64, -256, -3, -2, -1, 0, 1, 2, 3, 255, 65536] {
+        for count in [0, 1, 2, 7, 16, 32, 63, 64, 100] {
+            let right = if count >= 64 {
+                if value < 0 {
+                    -1
+                } else {
+                    0
+                }
+            } else {
+                value >> count
+            };
+            let actual = binary(
+                "bits.>>",
+                n(&value.to_string()),
+                n(&count.to_string()),
+                SITE,
+            )
+            .unwrap();
+            assert!(
+                actual.equals(&n(&right.to_string())),
+                "{value} >> {count}: {actual}"
+            );
+            let bit = if count >= 64 {
+                value < 0
+            } else {
+                ((value >> count) & 1) != 0
+            };
+            let actual =
+                binary("bits.?", n(&value.to_string()), n(&count.to_string()), SITE).unwrap();
+            assert!(
+                actual.equals(&Value::Bool(bit)),
+                "{value} ? {count}: {actual}"
+            );
+        }
+        for count in [0, 1, 7, 32] {
+            let expected = i128::from(value) << count;
+            let actual = binary(
+                "bits.<<",
+                n(&value.to_string()),
+                n(&count.to_string()),
+                SITE,
+            )
+            .unwrap();
+            assert!(actual.equals(&n(&expected.to_string())));
+        }
+    }
+}
+
+#[test]
+fn bitwise_shifts_and_tests_handle_huge_positions_and_left_growth_boundaries() {
+    let huge = op("**", "10", "400");
+    for (value, right, bit) in [
+        (n("-256"), n("-1"), true),
+        (n("-1"), n("-1"), true),
+        (n("0"), n("0"), false),
+        (huge.clone(), n("0"), false),
+    ] {
+        assert!(binary("bits.>>", value.clone(), huge.clone(), SITE)
+            .unwrap()
+            .equals(&right));
+        assert!(binary("bits.?", value, huge.clone(), SITE)
+            .unwrap()
+            .equals(&Value::Bool(bit)));
+    }
+    assert!(binary("bits.<<", n("0"), huge.clone(), SITE)
+        .unwrap()
+        .equals(&n("0")));
+    let wide = binary("bits.<<", n("1"), n("1000000"), SITE).unwrap();
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    assert!(rt
+        .call(Value::Builtin("bits.length"), vec![wide.clone()], SITE)
+        .unwrap()
+        .equals(&n("1000001")));
+    assert!(binary("bits.>>", wide.clone(), n("1000000"), SITE)
+        .unwrap()
+        .equals(&n("1")));
+    assert!(binary("bits.?", wide, n("1000000"), SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    for count in [n("1000001"), huge] {
+        let error = binary("bits.<<", n("-1"), count, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert!(
+            error.contains("left shift exceeds the current limit"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn bitwise_shifts_and_tests_validate_exact_integer_operands_and_natural_positions() {
+    for op in ["bits.<<", "bits.>>", "bits.?"] {
+        for invalid in [
+            n("1.0"),
+            n("-0.0"),
+            n("1/2"),
+            n("#inf"),
+            n("#nan"),
+            Value::Bool(false),
+            Value::string("1"),
+        ] {
+            for (left, right) in [(invalid.clone(), n("0")), (n("0"), invalid)] {
+                let error = binary(op, left, right, SITE).err().unwrap().to_string();
+                assert!(error.contains("unit.rhm:3:7"), "{error}");
+            }
+        }
+        let error = binary(op, n("0"), n("-1"), SITE).err().unwrap().to_string();
+        assert!(error.contains("must be nonnegative"), "{error}");
+    }
+}

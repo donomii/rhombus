@@ -1825,7 +1825,8 @@ Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and bina
 numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; qualified `bits.and`/`bits.or`/`bits.xor`
-and prefix `bits.not` operators with explicit grouping at other operator-family
+prefix `bits.not`, and symbolic `bits.(<<)`/`bits.(>>)`/`bits.(?)` operators
+with explicit grouping at other operator-family
 boundaries; `matches`/`!matches` binding tests, primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
@@ -2499,8 +2500,7 @@ Rhombus language limit or a general fallible-allocation guarantee.
 These are first-class namespace functions supporting aliases, imports,
 composition, callbacks, positional splices, and native tail transfers. They are
 not methods on arbitrary receiver values. Lexical bindings, including import
-aliases, shadow the `bits` prefix. The four bitwise logical operators are described below; shifts and bit tests
-remain unsupported. See the public
+aliases, shadow the `bits` prefix. Bitwise logical operators, shifts, and bit tests are described below. See the public
 [Rhombus Number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
 `examples/bit-inspection.rhm` covers signed and large exact integers,
 imports, effects, callbacks, and tail transfers, and is registered in the optional
@@ -2548,11 +2548,62 @@ Custom operator namespaces and aliases are not supported. If any lexical
 expression binding shadows the `bits` prefix, including a forward binding or
 import alias, native operator use is conservatively rejected. Ordinary
 `bits.length`/`bits.field` function calls retain their existing namespace-shadowing
-behavior. Shifts, bit tests, custom operators, and the full operator-order lattice
-remain gaps. No static annotation information is attached to operator results.
+behavior. Custom operators and the full operator-order lattice remain gaps. No static annotation information is attached to operator results.
 
 `examples/bitwise-operators.rhm` covers signed and large integers, internal
 precedence, grouping, imports, callbacks, effects, and tail transfers through
-wrapper functions; it is registered in the optional reference suite. References:
+wrapper functions; it is registered in the optional reference suite. Shifts and
+bit tests extend this family as described below. References:
 the public [Number documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [operator-order documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/meta/operator-order.scrbl).
+
+
+## Qualified shifts and bit tests
+
+The bitwise operator family also supports `integer bits.(<<) count`,
+`integer bits.(>>) count`, and `integer bits.(?) position`. Values must be exact
+integers; counts and positions must be exact nonnegative integers. Arithmetic
+right shift preserves the sign, and bit testing returns a boolean, using the
+same semi-infinite two's-complement interpretation as the logical operators.
+
+```rhombus
+check -5 bits.(>>) 2 ~is -2
+check 1 bits.(<<) 4096 ~is (2 ** 4096)
+check -256 bits.(?) 8 ~is #true
+check (8 bits.(?) 3) && #true ~is #true
+```
+
+Within this family, negation binds before shifts, then conjunction,
+then disjunction/xor, then bit tests. Infix operators are left-associative,
+including mixed left/right shifts. For example, `1 bits.(<<) 2 bits.or 1`
+evaluates the shift first and returns 5. Use `1 bits.(<<) (2 bits.or 1)` to
+shift by the disjunction instead. This follows the public
+[operator-order implementation](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/order-primitive.rkt)
+and differential checks; the prose operator-order declaration lists a different
+shift ordering.
+The existing requirement for explicit grouping with other operator families
+continues to apply. Symbolic operators require the qualified `bits.(...)`
+spelling; unqualified shift/test symbols and custom aliases are unsupported.
+Whitespace and comments may separate the qualified tokens.
+
+Positions remain arbitrary precision until exact bounds comparisons show they
+can be narrowed. Right shifts and tests above the stored magnitude produce the
+sign extension directly; they do not allocate or enumerate skipped bits. Field
+extraction reuses the same checked right-shift helper. Bit tests read the
+existing integer representation without constructing a shifted integer.
+
+A nonzero left-shift operand may grow by at most 1,000,000 bit positions per
+operation. Larger counts report a source-located language error before shifting.
+An exact zero shifted by any valid natural count stays zero and bypasses the
+growth budget. Invalid counts are still rejected for zero. This budget is a
+native implementation limit, not a public language limit, a limit on total
+integer size, or a general fallible-allocation guarantee.
+
+The native examples exercise module wrappers, callbacks, positional splices,
+precedence, effects, 4096-bit results, and 10,000 tail transfers. The shared
+`examples/bitwise-shifts.rhm` is in the optional public-reference suite;
+`examples/bitwise-shifts-native.rhm` separately checks positions beyond machine
+size, without claiming differential verification of those extreme cases.
+Runtime regression tests cover signed machine-integer behavior and both sides
+of the growth budget. Public references remain the Number and operator-order
+documentation linked above.

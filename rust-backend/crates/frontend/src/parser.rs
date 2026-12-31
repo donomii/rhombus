@@ -461,11 +461,11 @@ impl Parser {
         Ok((literal, start.through(token.span)))
     }
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
-        if self.bitwise_name() == Some("bits.not") {
+        if self.bitwise_name() == Some(("bits.not", 3)) {
             let start = self.bump().span;
             self.bump();
             self.bump();
-            let value = Box::new(self.expr(26)?);
+            let value = Box::new(self.expr(9)?);
             self.bitwise_precedence("bits.not", &[&value])?;
             return Ok(Expr {
                 span: start.through(value.span),
@@ -601,18 +601,41 @@ impl Parser {
             )),
         }
     }
-    // Qualified native word operators occupy three ordinary reader tokens.
-    fn bitwise_name(&self) -> Option<&'static str> {
+    // Qualified word operators occupy three tokens; symbolic operators use
+    // bits.(op), including both grouping delimiters, for five tokens.
+    fn bitwise_name(&self) -> Option<(&'static str, usize)> {
         let tokens = self.tokens.get(self.pos..self.pos.checked_add(3)?)?;
-        match (&tokens[0].kind, &tokens[1].kind, &tokens[2].kind) {
-            (Kind::Ident(prefix), Kind::Dot, Kind::Ident(name)) if prefix == "bits" => {
-                match name.as_str() {
-                    "and" => Some("bits.and"),
-                    "or" => Some("bits.or"),
-                    "xor" => Some("bits.xor"),
-                    "not" => Some("bits.not"),
-                    _ => None,
-                }
+        let (Kind::Ident(prefix), Kind::Dot) = (&tokens[0].kind, &tokens[1].kind) else {
+            return None;
+        };
+        if prefix != "bits" {
+            return None;
+        }
+        match &tokens[2].kind {
+            Kind::Ident(name) => {
+                let op = match name.as_str() {
+                    "and" => "bits.and",
+                    "or" => "bits.or",
+                    "xor" => "bits.xor",
+                    "not" => "bits.not",
+                    _ => return None,
+                };
+                Some((op, 3))
+            }
+            Kind::Left('(') => {
+                let rest = self.tokens.get(self.pos + 3..self.pos + 5)?;
+                let (Kind::Op(op), Kind::Right(')')) = (&rest[0].kind, &rest[1].kind) else {
+                    return None;
+                };
+                Some((
+                    match op.as_str() {
+                        "<<" => "bits.<<",
+                        ">>" => "bits.>>",
+                        "?" => "bits.?",
+                        _ => return None,
+                    },
+                    5,
+                ))
             }
             _ => None,
         }
@@ -620,8 +643,8 @@ impl Parser {
     // Negated membership and type tests combine ! with the following name,
     // preserving in's existing role in for headers.
     fn infix(&self) -> Option<(String, usize)> {
-        if let Some(op) = self.bitwise_name().filter(|op| *op != "bits.not") {
-            return Some((op.into(), 3));
+        if let Some((op, width)) = self.bitwise_name().filter(|(op, _)| *op != "bits.not") {
+            return Some((op.into(), width));
         }
         if self.op("!") {
             if let Some(Token {
@@ -1416,8 +1439,10 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (1, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        "bits.or" | "bits.xor" => (22, false, false),
-        "bits.and" => (24, false, false),
+        "bits.?" => (5, false, false),
+        "bits.<<" | "bits.>>" => (8, false, false),
+        "bits.or" | "bits.xor" => (6, false, false),
+        "bits.and" => (7, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" | "matches"
         | "!matches" | ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>=" => (30, false, true),
         ".." | "..=" => (35, false, true),

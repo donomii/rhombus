@@ -78,6 +78,7 @@ fn native_output_matches_the_public_reference() {
         "function-utilities",
         "bit-inspection",
         "bitwise-operators",
+        "bitwise-shifts",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
