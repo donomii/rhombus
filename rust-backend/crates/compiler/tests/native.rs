@@ -4460,3 +4460,65 @@ fn native_square_root_errors_preserve_arity_sources_order_and_real_only_scope() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_trigonometry_supports_exactness_special_values_imports_callbacks_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/trigonometry.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native trigonometry checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_trigonometry_errors_preserve_arity_sources_and_effect_order() {
+    for (source, expected, output) in [
+        (
+            "math.sin()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        ("math.cos(0, 1)", "expected 1 arguments; got 2", ""),
+        ("math.tan(\"0\")", "expected a number", ""),
+        (
+            "math.sin(error(\"operand failure\"))",
+            "case.rhm:1:10: operand failure",
+            "",
+        ),
+        ("[].sort(math.cos)", "function accepting 2 arguments", ""),
+        (
+            "print(\"before\")\nmath.tan(print(\"argument\"))",
+            "expected a number",
+            "beforeargument",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

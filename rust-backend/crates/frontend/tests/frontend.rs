@@ -3378,3 +3378,22 @@ fn square_root_resolves_saved_native_functions_and_preserves_math_shadowing() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.sqrt"]);
 }
+
+#[test]
+fn trigonometric_functions_are_native_values_with_lexical_namespace_shadowing() {
+    check("def operations = [math.sin, math.cos, math.tan]\n[0].map(math.sin)\nmath.cos(& [0])")
+        .unwrap();
+    for name in ["sin", "cos", "tan"] {
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        assert!(check(&format!("(0).{name}()")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}

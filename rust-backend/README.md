@@ -69,7 +69,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, real square roots through `math.sqrt`, rational `math.gcd`/`math.lcm`
+  functions, real square roots through `math.sqrt`, real trigonometry through
+  `math.sin`/`math.cos`/`math.tan`, rational `math.gcd`/`math.lcm`
   and `math.numerator`/`math.denominator`,
   exact-integer `bits.length`/`bits.field`, and `Char.from_int` are available as
   qualified calls and function values.
@@ -2827,3 +2828,48 @@ boundary itself retains an exact root. Native failures check argument order,
 source errors, arity and the unsupported complex-result cases. Public references:
 [Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and the existing [public Rust numeric dependencies](THIRD_PARTY.md).
+
+
+## Real trigonometry
+
+```rhombus
+check math.sin(0) ~is 0
+check math.cos(0) ~is 1
+check math.tan(-0.0) ~is -0.0
+def sine = math.sin
+check [0, 0.0].map(sine) ~is [0, 0.0]
+```
+
+`math.sin`, `math.cos`, and `math.tan` are first-class unary native functions
+for real arguments measured in radians. Exact zero produces exact zero for sine
+and tangent, and exact one for cosine. All other inputs produce inexact results:
+exact rationals first convert through the runtime's binary64 conversion, then
+Rust's standard `f64::sin`, `f64::cos`, or `f64::tan` computes the result. No new
+dependency is required. Inexact signed zero is preserved by sine and tangent;
+cosine of either signed zero is inexact one. Infinite and NaN inputs produce NaN.
+
+The conversion is intentional: a huge exact argument can overflow to infinity
+and yield NaN, while a tiny nonzero exact argument can underflow to signed zero.
+This is not arbitrary-precision trigonometry or exact rational argument
+reduction. Rust documents platform-dependent precision for these functions;
+last bits and NaN payloads are not guaranteed across toolchains or platforms.
+Near tangent's poles, input rounding and host math behavior apply. Tests of
+nontrivial reference values use a tolerance rather than requiring identical
+last bits across implementations.
+
+These functions follow the existing call evaluation order and source-located
+numeric/arity errors. Aliases, imports, defaults, callbacks, composition,
+positional splices and native tail transfers work; lexical and imported `math`
+bindings take precedence. Their unary metadata is checked even on empty callback
+collections. This increment does not add inverse trigonometric functions,
+complex-number inputs, receiver-style numeric methods or numeric static
+specialization.
+
+`examples/trigonometry.rhm` is shared with the optional public-reference suite.
+It exercises exactness, rational inputs, signed zero, huge/tiny values,
+infinity/NaN, namespace shadowing, callbacks, effects and 10,000 tail transfers.
+Runtime tests also cover subnormal and maximal floats and unary contracts;
+native tests execute with no compilers or runtimes on PATH and check argument
+errors and effect order. Public references:
+[Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [Rust floating-point functions](https://doc.rust-lang.org/std/primitive.f64.html#method.sin).

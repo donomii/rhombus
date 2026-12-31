@@ -126,6 +126,21 @@ impl Number {
             }
         }
     }
+    /// Real trigonometric functions use radians. Preserve the exact zero
+    /// identities before converting any other rational to binary64.
+    pub fn trigonometric(&self, op: &str) -> Result<Self> {
+        let operation: fn(f64) -> f64 = match op {
+            "sin" => f64::sin,
+            "cos" => f64::cos,
+            "tan" => f64::tan,
+            _ => return Err(Error::new(format!("unknown trigonometric operation {op}"))),
+        };
+        if matches!(self, Self::Exact(value) if value.is_zero()) {
+            return Ok(Self::integer(usize::from(op == "cos")));
+        }
+        Ok(Self::Inexact(operation(self.as_f64())))
+    }
+
     /// Extract a reduced rational component without losing exact precision.
     /// Floats use their exact binary fraction, then convert the component back
     /// to a float. A subnormal's denominator can therefore overflow to infinity.
