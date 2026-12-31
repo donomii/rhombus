@@ -93,7 +93,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   `utf8_length`, `grapheme_count` and `grapheme_span` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
   indexing and
-  `length`, `get`, `set`, `add`, `reverse`, `map`, `find`, `find_index`, `for_each`,
+  `length`, `get`, `set`, `add`, `reverse`, `map`, `find`, `find_index`, `for_each`, `to_sequence`,
   `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions and sequential `let` bindings with identifier, discard,
@@ -3404,3 +3404,41 @@ while retaining non-tail-limit coverage. `examples/result-tailcalls.rhm` matches
 the public reference in the optional differential suite. Native executables run
 without compiler/runtime tools in PATH. No dependency is added. Public reference:
 [Rhombus functions and checked results](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).
+
+
+### Reusable list sequence wrappers
+
+```rhombus
+def seq = [1, 2, 3].to_sequence()
+def paired = for List (a in seq, b in seq): [a, b]
+check paired ~is [[1, 1], [2, 2], [3, 3]]
+```
+
+`list.to_sequence()` returns a reusable sequence of the immutable list's elements
+in order. Construction retains the shared list storage without copying its
+vector or walking/cloning its elements. Each iteration creates an independent
+cursor starting at the first element. Aliases of the same wrapper therefore
+work in repeated, parallel and nested loops, with existing shortest-sequence
+termination, guards and reducers. Exhausted cursors stay exhausted, and a later
+loop starts over. Empty lists yield empty sequences.
+
+The wrapper has identity: aliases compare equal, while separate conversions
+produce distinct wrappers. It is not a List or NonemptyList. Replacing the source
+binding or making a new list with `set` does not alter a saved wrapper's source.
+Existing string/range `to_sequence` dispatch is preserved. List conversion takes
+no arguments; wrong receivers and arities use source-located diagnostics, and
+receiver/argument effects retain their normal order.
+
+This increment supports the receiver method only. General List namespace
+functions, the Sequence/Sequenceable annotation protocol and generic sequence
+methods remain gaps. A sequence wrapper is not implicitly a list for indexing,
+list callbacks or list/call splices; use `for List (x in seq): x` to collect it.
+The existing opaque sequence printer remains an initial representation rather
+than the complete public pretty printer. No dependency is added.
+
+Regression coverage verifies shared source storage, wrapper identity, independent
+fused cursors, empty inputs, preserved string/range dispatch, source contracts,
+imports, effects and tail returns. `examples/list-sequences.rhm` runs natively
+without compiler/runtime tools in PATH and matches the public reference in the
+optional differential suite. Public specification:
+[Rhombus List.to_sequence](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).

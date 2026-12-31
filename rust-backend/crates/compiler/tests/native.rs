@@ -5299,3 +5299,69 @@ fn native_result_tailcalls_check_inner_contracts_first_and_keep_non_tail_limits(
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_sequences_share_sources_and_restart_nested_parallel_and_reduced_iteration() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-sequences.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list sequence checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_sequences_keep_arity_effects_and_nonlist_contract_diagnostics() {
+    for (source, expected, output) in [
+        (
+            "[1].to_sequence(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "(1).to_sequence()",
+            "to_sequence expects a list, string or range",
+            "",
+        ),
+        ("[1].to_sequence().map(fun (x): x)", "expected a list", ""),
+        ("[& [1].to_sequence()]", "expected a list", ""),
+        (
+            "fun f() :: List: [1].to_sequence()\nf()",
+            "function result annotation failed: expected List; given Sequence.make(...)",
+            "",
+        ),
+        (
+            "fun receiver():\n  error(\"inner failure\")\nreceiver().to_sequence()",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

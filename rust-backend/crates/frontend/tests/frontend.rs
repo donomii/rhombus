@@ -3612,3 +3612,11 @@ fn signed_numeric_annotations_resolve_in_all_supported_contract_positions() {
         assert!(check(&format!("1 is_a {name}.of(Int)")).is_err());
     }
 }
+
+#[test]
+fn list_sequence_receiver_forms_resolve_in_loops_exports_and_functions() {
+    check("def sequence = [1, 2].to_sequence()\nfor List (a in sequence, b in sequence): a + b\nfun wrap(xs): xs.to_sequence()\nexport sequence").unwrap();
+    check("import \"user.rhm\" as user\nfor List (x in user.sequence): x").unwrap();
+    assert!(check("missing.to_sequence()").is_err());
+    assert!(check("[].to_sequence(~extra: 1)").is_err());
+}
