@@ -22,6 +22,13 @@ pub enum Step {
         args: Vec<Value>,
         site: Site,
     },
+    CheckedTailCall {
+        function: Value,
+        args: Vec<Value>,
+        site: Site,
+        /// Result predicates for this transfer, innermost first.
+        checks: Vec<(&'static str, Site)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -708,6 +715,7 @@ impl<'a> Runtime<'a> {
         mut args: Vec<Value>,
         mut site: Site,
     ) -> Result<Value> {
+        let mut result_checks = Vec::new();
         loop {
             let step = match function {
                 Value::Function(f) => {
@@ -729,12 +737,30 @@ impl<'a> Runtime<'a> {
                     }
                 }
                 Value::Builtin(name) => {
-                    return self.builtin(name, args, site).map_err(|e| e.at(site))
+                    Step::Return(self.builtin(name, args, site).map_err(|e| e.at(site))?)
                 }
                 _ => return Err(Error::new("value is not callable").at(site)),
             };
             match step {
-                Step::Return(value) => return Ok(value),
+                Step::Return(mut value) => {
+                    while let Some((annotation, result_site)) = result_checks.pop() {
+                        value = check_result_annotation(value, annotation, result_site)?;
+                    }
+                    return Ok(value);
+                }
+                Step::CheckedTailCall {
+                    function: next,
+                    args: next_args,
+                    site: next_site,
+                    checks,
+                } => {
+                    // Existing callers are outer; this transfer's inner
+                    // predicates must be popped before those callers.
+                    result_checks.extend(checks.into_iter().rev());
+                    function = next;
+                    args = next_args;
+                    site = next_site;
+                }
                 Step::TailCall {
                     function: next,
                     args: next_args,
@@ -1489,6 +1515,40 @@ pub fn check_annotation(value: Value, annotation: &str, site: Site) -> Result<Va
 /// Function results use the same predicates and preserve the returned value.
 pub fn check_result_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
     check_annotation_context(value, annotation, site, "function result annotation failed")
+}
+
+/// Check an immediate return, or defer a tail transfer's result checks to the
+/// trampoline. Wrapping an already checked transfer appends an outer predicate.
+pub fn check_result_step(step: Step, annotation: &'static str, result_site: Site) -> Result<Step> {
+    Ok(match step {
+        Step::Return(value) => {
+            Step::Return(check_result_annotation(value, annotation, result_site)?)
+        }
+        Step::TailCall {
+            function,
+            args,
+            site,
+        } => Step::CheckedTailCall {
+            function,
+            args,
+            site,
+            checks: vec![(annotation, result_site)],
+        },
+        Step::CheckedTailCall {
+            function,
+            args,
+            site,
+            mut checks,
+        } => {
+            checks.push((annotation, result_site));
+            Step::CheckedTailCall {
+                function,
+                args,
+                site,
+                checks,
+            }
+        }
+    })
 }
 
 /// Parameter checks run before pattern binding and preserve the incoming value.

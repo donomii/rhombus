@@ -96,6 +96,7 @@ fn native_output_matches_the_public_reference() {
         "real-components",
         "type-checks",
         "signed-annotations",
+        "result-tailcalls",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
