@@ -5005,3 +5005,69 @@ fn native_character_controls_reference_agreement_cases() {
     );
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn native_real_components_support_imports_callbacks_splices_effects_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/real-components.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native real component checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_real_components_reject_zero_angle_contracts_and_bad_callback_arity() {
+    for (source, expected, output) in [
+        (
+            "math.angle(0)",
+            "case.rhm:1:1: math.angle is undefined for exact zero",
+            "",
+        ),
+        ("math.real_part()", "expected 1 arguments; got 0", ""),
+        (
+            "math.magnitude(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        ("math.imag_part(\"1\")", "expected a number", ""),
+        (
+            "Function.map(math.angle, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nmath.imag_part(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

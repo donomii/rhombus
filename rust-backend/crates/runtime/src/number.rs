@@ -48,6 +48,30 @@ impl Number {
             .map(|n| Self::Exact(BigRational::from_integer(if negative { -n } else { n })))
             .ok_or_else(|| Error::new("invalid exact number"))
     }
+    /// Principal angle of a real value, without narrowing exact rationals.
+    /// Positive reals (including +0.0 and +infinity) give exact zero;
+    /// negative reals (including -0.0 and -infinity) give inexact pi.
+    pub fn angle(&self) -> Result<Self> {
+        let negative = match self {
+            Self::Exact(value) => {
+                if value.is_zero() {
+                    return Err(Error::new("math.angle is undefined for exact zero"));
+                }
+                value.is_negative()
+            }
+            Self::Inexact(value) => {
+                if value.is_nan() {
+                    return Ok(Self::Inexact(f64::NAN));
+                }
+                value.is_sign_negative()
+            }
+        };
+        Ok(if negative {
+            Self::Inexact(std::f64::consts::PI)
+        } else {
+            Self::integer(0)
+        })
+    }
     pub fn integer(n: usize) -> Self {
         Self::Exact(BigRational::from_integer(n.into()))
     }

@@ -3518,3 +3518,21 @@ fn character_control_function_values_resolve_in_calls_and_import_shadowing() {
     .unwrap();
     assert!(seen.get());
 }
+
+#[test]
+fn real_component_math_values_resolve_with_import_shadowing_and_callbacks() {
+    for name in ["real_part", "imag_part", "magnitude", "angle"] {
+        check(&format!("def f = math.{name}\nf(& [1])\n[].map(f)\n(to_string compose f)(1)\nfun use(x, f = math.{name}): f(x)")).unwrap();
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(1, ~extra: 1)")).is_err());
+        assert!(check(&format!("(1).{name}()")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(1)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}

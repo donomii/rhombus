@@ -6923,3 +6923,127 @@ fn character_iso_control_rejects_wrong_types_and_arity_with_source_sites() {
         .method(Value::Char('a'), "is_iso_control", vec![n("0")], SITE)
         .is_err());
 }
+
+#[test]
+fn real_components_preserve_exact_numbers_and_classify_huge_and_tiny_angles() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for text in [
+        "0".to_owned(),
+        "1".to_owned(),
+        "-1".to_owned(),
+        "2/3".to_owned(),
+        "-2/3".to_owned(),
+        format!("1{}", "0".repeat(400)),
+        format!("-1{}", "0".repeat(400)),
+        format!("1/1{}", "0".repeat(400)),
+        format!("-1/1{}", "0".repeat(400)),
+    ] {
+        let input = n(&text);
+        let real = rt
+            .call(Value::Builtin("math.real_part"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(real.equals(&input), "{text}");
+        let imaginary = rt
+            .call(Value::Builtin("math.imag_part"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(imaginary.equals(&n("0")));
+        let magnitude = rt
+            .call(Value::Builtin("math.magnitude"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(magnitude.equals(&n(text.trim_start_matches('-'))));
+        let angle = rt.call(Value::Builtin("math.angle"), vec![input], SITE);
+        if text == "0" {
+            assert_eq!(
+                angle.err().unwrap().to_string(),
+                "unit.rhm:3:7: math.angle is undefined for exact zero"
+            );
+        } else {
+            assert!(angle.unwrap().equals(&if text.starts_with('-') {
+                Value::Number(number::Number::Inexact(std::f64::consts::PI))
+            } else {
+                n("0")
+            }));
+        }
+    }
+}
+
+#[test]
+fn real_components_preserve_float_bits_and_signed_zero_phase() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for x in [
+        0.0_f64,
+        -0.0,
+        1.0,
+        -1.0,
+        f64::from_bits(1),
+        -f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        -f64::MAX,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0x7ff8000000000123),
+        f64::from_bits(0xfff8000000000456),
+    ] {
+        let input = Value::Number(number::Number::Inexact(x));
+        let real = rt
+            .call(Value::Builtin("math.real_part"), vec![input.clone()], SITE)
+            .unwrap();
+        let Value::Number(number::Number::Inexact(real)) = real else {
+            panic!("real part must stay inexact")
+        };
+        assert_eq!(real.to_bits(), x.to_bits());
+        assert!(rt
+            .call(Value::Builtin("math.imag_part"), vec![input.clone()], SITE)
+            .unwrap()
+            .equals(&n("0")));
+        let magnitude = rt
+            .call(Value::Builtin("math.magnitude"), vec![input.clone()], SITE)
+            .unwrap();
+        let Value::Number(number::Number::Inexact(magnitude)) = magnitude else {
+            panic!("magnitude must stay inexact")
+        };
+        assert_eq!(magnitude.to_bits(), x.abs().to_bits());
+        let angle = rt
+            .call(Value::Builtin("math.angle"), vec![input], SITE)
+            .unwrap();
+        if x.is_nan() {
+            assert!(matches!(angle, Value::Number(number::Number::Inexact(a)) if a.is_nan()));
+        } else if x.is_sign_negative() {
+            assert!(angle.equals(&Value::Number(number::Number::Inexact(
+                std::f64::consts::PI
+            ))));
+        } else {
+            assert!(angle.equals(&n("0")));
+        }
+    }
+}
+
+#[test]
+fn real_components_validate_unary_arity_and_number_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for name in [
+        "math.real_part",
+        "math.imag_part",
+        "math.magnitude",
+        "math.angle",
+    ] {
+        for args in [
+            vec![],
+            vec![n("1"), n("2")],
+            vec![Value::Bool(false)],
+            vec![Value::string("1")],
+            vec![Value::list(vec![])],
+        ] {
+            let error = rt
+                .call(Value::Builtin(name), args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+    }
+}
