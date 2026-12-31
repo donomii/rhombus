@@ -44,6 +44,8 @@ pub const METHODS: &[&str] = &[
     "includes_start",
     "includes_end",
     "canonicalize",
+    "encloses",
+    "is_connected",
     "step_by",
     "to_int",
     "is_alphabetic",
@@ -402,7 +404,7 @@ impl Resolver<'_> {
                     | "to_list"
                     | "to_sequence"
             ),
-            "Range" => member == "from",
+            "Range" => matches!(member, "from" | "encloses" | "is_connected"),
             "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),
         };

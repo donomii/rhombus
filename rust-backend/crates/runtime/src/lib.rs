@@ -204,7 +204,7 @@ impl Value {
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" | "math.gcd"
-                | "math.lcm" | "String.append" => Some((0, None)),
+                | "math.lcm" | "String.append" | "Range.encloses" => Some((0, None)),
                 "to_string"
                 | "error"
                 | "Char.from_int"
@@ -236,7 +236,8 @@ impl Value {
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
                 "String.make" | "String.get" | "String.find" | "String.contains"
-                | "String.starts_with" | "String.ends_with" | "math.expt" => Some((2, Some(2))),
+                | "String.starts_with" | "String.ends_with" | "math.expt"
+                | "Range.is_connected" => Some((2, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
@@ -408,7 +409,11 @@ impl<'a> Runtime<'a> {
                 ("is_whitespace", "Char.is_whitespace"),
                 ("is_blank", "Char.is_blank"),
             ]),
-            native_range: Value::native_namespace(&[("from", "Range.from")]),
+            native_range: Value::native_namespace(&[
+                ("from", "Range.from"),
+                ("encloses", "Range.encloses"),
+                ("is_connected", "Range.is_connected"),
+            ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
@@ -736,6 +741,7 @@ impl<'a> Runtime<'a> {
                 };
                 Ok(Value::Keyword(name.clone()))
             }
+            "Range.encloses" | "Range.is_connected" => range::native_relation(name, &args),
             "Range.from" => {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
@@ -834,6 +840,9 @@ impl<'a> Runtime<'a> {
         }
         if receiver.positional_arity().is_some() && matches!(name, "map" | "for_each") {
             return self.function_iteration(receiver, args, name == "map", site);
+        }
+        if let Some(result) = range::relation_method(&receiver, name, &args) {
+            return result;
         }
         if let Value::Range(range) = &receiver {
             if let Some(result) = range::method(range, name, &args) {
