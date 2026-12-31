@@ -3758,7 +3758,7 @@ fn native_nonempty_list_annotations_support_imports_callbacks_properties_and_tai
 }
 
 #[test]
-fn native_nonempty_list_annotations_preserve_errors_effects_and_result_call_limits() {
+fn native_nonempty_list_annotations_preserve_errors_effects_and_deferred_result_checks() {
     for (source, expected, output) in [
         (
             "print(\"before\")\n[] :: NonemptyList\nprint(\"unreached\")",
@@ -3782,7 +3782,7 @@ fn native_nonempty_list_annotations_preserve_errors_effects_and_result_call_limi
         ),
         (
             "fun loop(n) :: NonemptyList: if n == 0 | [] | loop(n - 1)\nloop(10000)",
-            "native non-tail call depth limit",
+            "case.rhm:1:16: function result annotation failed: expected NonemptyList; given []",
             "",
         ),
     ] {
