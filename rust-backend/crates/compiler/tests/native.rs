@@ -4522,3 +4522,73 @@ fn native_trigonometry_errors_preserve_arity_sources_and_effect_order() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_intersection_supports_exact_bounds_imports_callbacks_slicing_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-intersection.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range intersection checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_intersection_validates_all_arguments_and_preserves_sites_and_effects() {
+    for (source, expected, output) in [
+        (
+            "Range.intersect()",
+            "case.rhm:1:1: expected at least 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Range.intersect(1..2, 3..4, 0)",
+            "case.rhm:1:1: expected a range",
+            "",
+        ),
+        (
+            "(1..).intersect(2..3, print(\"argument\"))",
+            "case.rhm:1:1: expected a range",
+            "argument",
+        ),
+        ("(1).intersect()", "case.rhm:1:1: expected a range", ""),
+        (
+            "Range.intersect((1..).step_by(1))",
+            "case.rhm:1:1: expected a range",
+            "",
+        ),
+        (
+            "Range.intersect(print(\"first\"), print(\"second\"))",
+            "case.rhm:1:1: expected a range",
+            "firstsecond",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

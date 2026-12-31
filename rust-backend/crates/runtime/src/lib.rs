@@ -266,7 +266,7 @@ impl Value {
                 "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
                 "String.replace" | "bits.field" => Some((3, Some(3))),
-                "math.min" | "math.max" | "Range.span" => Some((1, None)),
+                "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
             },
@@ -451,6 +451,7 @@ impl<'a> Runtime<'a> {
                 ("from", "Range.from"),
                 ("encloses", "Range.encloses"),
                 ("span", "Range.span"),
+                ("intersect", "Range.intersect"),
                 ("is_connected", "Range.is_connected"),
             ]),
             native_string: Value::native_namespace(&[
@@ -870,7 +871,9 @@ impl<'a> Runtime<'a> {
                 };
                 Ok(Value::Keyword(name.clone()))
             }
-            "Range.encloses" | "Range.is_connected" | "Range.span" => range::native(name, &args),
+            "Range.encloses" | "Range.is_connected" | "Range.span" | "Range.intersect" => {
+                range::native(name, &args)
+            }
             "Range.from" => {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))

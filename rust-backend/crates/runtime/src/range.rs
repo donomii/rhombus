@@ -127,6 +127,32 @@ impl Range {
             },
         }
     }
+    // Keep the represented cut positions: touching exclusive ranges have an
+    // empty intersection at that position rather than no intersection.
+    fn restrict_intersection(&mut self, other: &Self) -> bool {
+        if !self.is_connected(other) {
+            return false;
+        }
+        if other.start > self.start {
+            self.start = other.start.clone();
+        }
+        match (&self.end, &other.end) {
+            (_, None) => {}
+            (None, Some(end)) => {
+                self.end = Some(end.clone());
+                self.inclusive = other.inclusive;
+            }
+            (Some(end), Some(other_end)) => match end.cmp(other_end) {
+                std::cmp::Ordering::Greater => {
+                    self.end = Some(other_end.clone());
+                    self.inclusive = other.inclusive;
+                }
+                std::cmp::Ordering::Equal => self.inclusive &= other.inclusive,
+                std::cmp::Ordering::Less => {}
+            },
+        }
+        true
+    }
     fn is_connected(&self, other: &Self) -> bool {
         // Both supported starting bounds are inclusive. Touching endpoints
         // connect even when the ending bound excludes the touching point.
@@ -341,6 +367,7 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
     match name {
         "Range.encloses" => enclosure_chain(args.iter()),
         "Range.span" => span(args.iter()),
+        "Range.intersect" => intersect(args.iter()),
         "Range.is_connected" => {
             arity(args, 2)?;
             Ok(Value::Bool(
@@ -358,6 +385,7 @@ pub(crate) fn operation_method(
 ) -> Option<Result<Value>> {
     match name {
         "span" => Some(span(std::iter::once(receiver).chain(args.iter()))),
+        "intersect" => Some(intersect(std::iter::once(receiver).chain(args.iter()))),
         "encloses" => Some(enclosure_chain(
             std::iter::once(receiver).chain(args.iter()),
         )),
@@ -385,4 +413,24 @@ fn span<'a>(mut values: impl Iterator<Item = &'a Value>) -> Result<Value> {
         Rc::make_mut(&mut result).extend_span(range);
     }
     Ok(Value::Range(result))
+}
+
+fn intersect<'a>(mut values: impl Iterator<Item = &'a Value>) -> Result<Value> {
+    let first = values
+        .next()
+        .ok_or_else(|| Error::new("expected at least 1 arguments; got 0"))?;
+    let Value::Range(first) = first else {
+        return Err(Error::new("expected a range"));
+    };
+    let mut result = Some(first.clone());
+    for value in values {
+        // Check all arguments even after a disjoint pair makes the result false.
+        let range = as_range(value)?;
+        if let Some(current) = &mut result {
+            if !Rc::make_mut(current).restrict_intersection(range) {
+                result = None;
+            }
+        }
+    }
+    Ok(result.map_or(Value::Bool(false), Value::Range))
 }

@@ -52,6 +52,7 @@ pub const METHODS: &[&str] = &[
     "encloses",
     "is_connected",
     "span",
+    "intersect",
     "step_by",
     "to_int",
     "is_alphabetic",
@@ -455,7 +456,10 @@ impl Resolver<'_> {
                     | "to_list"
                     | "to_sequence"
             ),
-            "Range" => matches!(member, "from" | "encloses" | "is_connected" | "span"),
+            "Range" => matches!(
+                member,
+                "from" | "encloses" | "is_connected" | "span" | "intersect"
+            ),
             "Function" => matches!(member, "map" | "for_each" | "pass" | "count" | "black_box"),
             "bits" => matches!(member, "length" | "field"),
             _ => return Ok(false),
