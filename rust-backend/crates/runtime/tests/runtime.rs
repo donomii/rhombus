@@ -2255,3 +2255,108 @@ fn string_order_rejects_mixed_types_in_both_directions_with_source_location() {
         }
     }
 }
+
+#[test]
+fn numeric_extrema_preserve_exact_values_and_apply_inexact_contagion_during_the_fold() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (name, args, expected) in [
+        ("math.min", vec![n("7")], n("7")),
+        ("math.max", vec![n("7/3")], n("7/3")),
+        ("math.min", vec![n("5/3"), n("-7/3"), n("1/2")], n("-7/3")),
+        (
+            "math.max",
+            vec![n("9007199254740992"), n("9007199254740993")],
+            n("9007199254740993"),
+        ),
+        ("math.min", vec![n("1"), n("2.0")], n("1.0")),
+        ("math.max", vec![n("2"), n("1.0")], n("2.0")),
+        (
+            "math.max",
+            vec![n("9007199254740993"), n("9007199254740992.0")],
+            n("9007199254740992.0"),
+        ),
+    ] {
+        assert!(rt
+            .call(Value::Builtin(name), args, SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+    let denominator = format!("1{}", "0".repeat(400));
+    let tiny = n(&format!("-1/{denominator}"));
+    for (args, expected) in [
+        (vec![tiny.clone(), n("0"), n("1.0")], n("-0.0")),
+        (vec![tiny.clone(), n("1.0"), n("0")], n("0.0")),
+        (vec![n("1.0"), tiny, n("0")], n("0.0")),
+    ] {
+        assert!(rt
+            .call(Value::Builtin("math.min"), args, SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+    for name in ["math.min", "math.max"] {
+        for (a, b) in [
+            ("-0.0", "0.0"),
+            ("0.0", "-0.0"),
+            ("0", "-0.0"),
+            ("-0.0", "0"),
+        ] {
+            let expected = if b == "0" { n("0.0") } else { n(b) };
+            assert!(rt
+                .call(Value::Builtin(name), vec![n(a), n(b)], SITE)
+                .unwrap()
+                .equals(&expected));
+        }
+        let tiny = n(&format!("-1/{denominator}"));
+        assert!(rt
+            .call(Value::Builtin(name), vec![tiny, n("0.0")], SITE)
+            .unwrap()
+            .equals(&n("0.0")));
+        for position in 0..3 {
+            let mut args = vec![n("1"), n("2"), n("3")];
+            args[position] = Value::Number(number::Number::Inexact(f64::NAN));
+            assert_eq!(
+                rt.call(Value::Builtin(name), args, SITE)
+                    .unwrap()
+                    .to_string(),
+                "#nan"
+            );
+        }
+    }
+}
+
+#[test]
+fn numeric_extrema_validate_arity_types_and_callback_metadata_even_for_empty_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for name in ["math.min", "math.max"] {
+        let f = Value::Builtin(name);
+        assert!(rt
+            .call(f.clone(), vec![], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("unit.rhm:3:7: expected at least 1 arguments; got 0"));
+        for args in [
+            vec![Value::Bool(false)],
+            vec![
+                Value::Number(number::Number::Inexact(f64::NAN)),
+                Value::string("bad"),
+            ],
+            vec![n("1"), Value::Char('a')],
+        ] {
+            assert_eq!(
+                rt.call(f.clone(), args, SITE).err().unwrap().to_string(),
+                "unit.rhm:3:7: expected a number"
+            );
+        }
+        assert!(rt
+            .method(Value::list(vec![]), "map", vec![f.clone()], SITE)
+            .is_ok());
+        assert!(rt
+            .method(Value::list(vec![]), "sort", vec![f.clone()], SITE)
+            .is_ok());
+        assert!(rt.compose(Value::Builtin("List"), f.clone(), SITE).is_ok());
+        assert!(rt.compose(f.clone(), Value::Builtin("List"), SITE).is_ok());
+    }
+}

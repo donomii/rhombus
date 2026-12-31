@@ -195,6 +195,7 @@ impl Value {
                 "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
                 "to_string" | "error" | "Char.from_int" | "math.abs" | "math.floor"
                 | "math.ceiling" | "math.round" | "math.truncate" => Some((1, Some(1))),
+                "math.min" | "math.max" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
             },
@@ -307,6 +308,8 @@ impl<'a> Runtime<'a> {
             native_math: Value::native_namespace(&[
                 ("sum", "math.sum"),
                 ("product", "math.product"),
+                ("min", "math.min"),
+                ("max", "math.max"),
                 ("abs", "math.abs"),
                 ("floor", "math.floor"),
                 ("ceiling", "math.ceiling"),
@@ -525,6 +528,45 @@ impl<'a> Runtime<'a> {
                     result = result.binary(if sum { "+" } else { "*" }, arg.as_number()?)?;
                 }
                 Ok(Value::Number(result))
+            }
+            "math.min" | "math.max" => {
+                check_arity(&args, 1, None)?;
+                // Fold left to right, switching to floating comparison when
+                // the first inexact argument is encountered. Converting all
+                // arguments upfront changes underflow and signed-zero results.
+                // Do not use f64::min/max: they ignore NaN.
+                let compare = |a: &Number, b: &Number, inexact: bool| {
+                    if inexact {
+                        a.as_f64().partial_cmp(&b.as_f64())
+                    } else {
+                        a.compare(b)
+                    }
+                };
+                let mut selected = args[0].as_number()?;
+                let mut inexact = matches!(selected, Number::Inexact(_));
+                let mut unordered = compare(selected, selected, inexact).is_none();
+                let replace = if name == "math.min" {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Less
+                };
+                for arg in &args[1..] {
+                    // Validate every argument even after a NaN has been seen.
+                    let value = arg.as_number()?;
+                    inexact |= matches!(value, Number::Inexact(_));
+                    match compare(selected, value, inexact) {
+                        None => unordered = true,
+                        Some(order) if order.is_eq() || order == replace => selected = value,
+                        _ => {}
+                    }
+                }
+                Ok(Value::Number(if unordered {
+                    Number::Inexact(f64::NAN)
+                } else if inexact {
+                    Number::Inexact(selected.as_f64())
+                } else {
+                    selected.clone()
+                }))
             }
             "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
                 arity(&args, 1)?;

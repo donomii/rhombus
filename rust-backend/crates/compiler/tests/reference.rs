@@ -45,6 +45,7 @@ fn native_output_matches_the_public_reference() {
         "numeric-rounding",
         "compose",
         "string-ordering",
+        "numeric-extrema",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

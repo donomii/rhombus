@@ -1646,3 +1646,30 @@ fn composition_resolves_both_operands_and_checks_imports_in_source_order() {
         assert!(check(&source).unwrap_err().message.contains("nesting"));
     }
 }
+
+#[test]
+fn numeric_extrema_resolve_first_class_calls_and_preserve_namespace_shadowing() {
+    for name in ["min", "max"] {
+        check(&format!(
+            "def f = math.{name}\nf(1, 2)\n[1].map(f)\nmath.{name}(& [1, 2])"
+        ))
+        .unwrap();
+        assert!(check(&format!("math.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+        assert!(check(&format!("fun f(math): math.{name}(1)"))
+            .unwrap_err()
+            .message
+            .contains("is not implemented"));
+    }
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as math\nmath.min(1)\nmath.max(1)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.min", "math.max"]);
+}
