@@ -2117,7 +2117,6 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
         "1 is_a !Int",
         "1 is_a (Int, String)",
         "def x :: Int = 1",
-        "1 :: Int",
         "1 :~ Int",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -2185,4 +2184,100 @@ fn type_tests_reject_shadowed_annotations_and_visit_imported_value_members() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["m.value", "m.test"]);
+}
+
+#[test]
+fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        let expr = expression(&format!("1 :: ({annotation})"));
+        let ExprKind::Checked {
+            value,
+            annotation: parsed,
+            annotation_span,
+        } = expr.kind
+        else {
+            panic!()
+        };
+        assert_eq!(parsed, *annotation);
+        assert!(matches!(value.kind, ExprKind::Number(ref n) if n == "1"));
+        assert_eq!(annotation_span.start, 5);
+        assert_eq!(expr.span.end, 7 + annotation.len());
+    }
+    for source in [
+        "1 ::",
+        "1 :: Unknown",
+        "1 :: List.of(Int)",
+        "1 :: Int()",
+        "1 :: (Int || String)",
+        "1 :: Int || String",
+        "1 :: Int && #true",
+        "1 :: (Int).length()",
+        "1 :~ Int",
+        "def x :: Int = 1",
+        "fun f(x :: Int): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!("1 :: {}Int{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&nested).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn checked_expression_precedence_matches_weak_annotation_macro_and_chaining() {
+    for source in [
+        "1 + 2 :: Int",
+        "1 == 2 :: Boolean",
+        "1 :: Int + 2",
+        "1 :: Int :: Real",
+        "1 :: Int == 1",
+        "1 .. :: Range",
+        "1 :: Int is_a Int",
+        "1 is_a Int :: Boolean",
+        "!1 :: Boolean",
+        "to_string compose to_string :: Function",
+        "to_string :: Function compose to_string",
+        "(1 :: Int) && #true",
+        "(1 :: Int) in [1]",
+    ] {
+        check(source).unwrap();
+    }
+    let ExprKind::Checked { value, .. } = expression("1 == 2 :: Boolean").kind else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::Binary { ref op, .. } if op == "=="));
+    let ExprKind::Binary { left, op, .. } = expression("1 :: Int + 2").kind else {
+        panic!()
+    };
+    assert_eq!(op, "+");
+    assert!(matches!(left.kind, ExprKind::Checked { .. }));
+    let ExprKind::Checked { value, .. } =
+        expression("to_string compose to_string :: Function").kind
+    else {
+        panic!()
+    };
+    assert!(matches!(value.kind, ExprKind::Binary { ref op, .. } if op == "compose"));
+}
+
+#[test]
+fn checked_expressions_respect_annotation_shadowing_and_import_member_checks() {
+    for source in [
+        "def Int = 1\n2 :: Int",
+        "fun f(String): 1 :: String",
+        "import \"user.rhm\" as List\n[] :: List",
+        "1 :: Int\ndef Int = 2",
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains("shadowed"),
+            "{source}"
+        );
+    }
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as m\nm.value :: Int\nm.make() :: Function").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["m.value", "m.make"]);
 }

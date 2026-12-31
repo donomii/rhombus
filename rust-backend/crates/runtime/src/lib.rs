@@ -1131,6 +1131,20 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
     })
 }
 
+/// Check a primitive predicate annotation and return the same value without
+/// conversion or reconstruction, including its shared storage and float bits.
+pub fn check_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
+    if annotation_matches(&value, annotation).map_err(|e| e.at(site))? {
+        Ok(value)
+    } else {
+        Err(Error::new(format!(
+            "annotation check failed: expected {annotation}; given {}",
+            value.repr()
+        ))
+        .at(site))
+    }
+}
+
 pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {
     let result = match op {
         "!" => Ok(Value::Bool(!value.truthy())),
