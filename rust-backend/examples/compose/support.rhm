@@ -1,0 +1,4 @@
+#lang rhombus
+fun add(x, y = 1): x + y
+def saved = to_string compose math.abs
+export add saved

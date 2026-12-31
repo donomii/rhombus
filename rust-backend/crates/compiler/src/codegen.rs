@@ -650,7 +650,11 @@ impl Generator {
             ExprKind::Binary { op, left, right } => {
                 let left = self.expr(left, out);
                 let right = self.expr(right, out);
-                format!("binary({op:?}, {left}, {right}, {site})?")
+                if op == "compose" {
+                    format!("rt.compose({left}, {right}, {site})?")
+                } else {
+                    format!("binary({op:?}, {left}, {right}, {site})?")
+                }
             }
             ExprKind::Call { function, args } => {
                 let (function, args) = self.call_inputs(function, args, out);
