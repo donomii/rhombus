@@ -70,7 +70,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
-* Finite ascending exact-integer ranges (`start..end`, `start..=end`),
+* Ascending exact-integer ranges (`start..end`, `start..=end`, `start ..`),
   `contains`, `is_empty`, `to_list`, `to_sequence` and `step_by`, plus
   list/call range splices and range-based `substring`/`sublist`; lazy parenthesized `for` loops over lists, strings and ranges,
   parallel iteration, `for List` comprehensions, `any`/`all` short-circuit reducers, `math.sum`/`math.product` numeric reducers,
@@ -263,7 +263,7 @@ memory use. `examples/for.rhm` covers effects, parallel stopping, scope, capture
 modules, 32,768 iterations and 10,000 subsequent tail transfers.
 
 This initial subset requires one to 64 parenthesized parallel bindings, with an
-optional trailing comma. Immutable lists, strings, finite ascending integer ranges,
+optional trailing comma. Immutable lists, strings, bounded/unbounded ascending integer ranges,
 string/range `to_sequence()` values and range `step_by(step)` values are accepted
 as sequences. Arrays, maps, sets, generic sequence protocols, colon binding headers,
 body-level `each` clauses, guards interleaved with body statements, `keep_let`, `~into`,
@@ -690,9 +690,9 @@ The bounded reader binds arithmetic inside range bounds. It currently requires
 parentheses when combining range and comparison/equality operators, for example
 `(1..3) == (1..3)`, and rejects chained ranges. Use parentheses around a range
 receiver before calling methods, and spaces before a negative upper bound:
-`-3 .. -1`. Open-ended ranges, omitted lower bounds, exclusive lower bounds,
+`-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
 descending ranges, range binding patterns, `in` membership syntax,
-constructors and the remaining range methods are not implemented. The
+constructors other than `Range.from` and the remaining range methods are not implemented. The
 general public `Listable` protocol remains a gap. Finite range overloads for
 `substring` and `sublist` are supported as described below; ordinary string/list
 bracket indexing still requires a single nonnegative exact integer.
@@ -725,8 +725,8 @@ check (for List (n in odds): n) ~is [1, 3, 5, 7, 9]
 check (for List (n in (1..4).to_sequence()): n) ~is [1, 2, 3]
 ```
 
-`r.to_sequence()` returns a reusable lazy sequence over the supported finite
-ascending integer range. `r.step_by(step)` returns a sequence starting at the
+`r.to_sequence()` returns a reusable lazy sequence over the supported bounded
+or unbounded ascending integer range. `r.step_by(step)` returns a sequence starting at the
 same lower bound and advancing by a positive exact integer. Endpoint inclusion
 still comes from the original range. A step larger than the interval yields
 only its first integer, unless the range is empty. Zero, negative, inexact and
@@ -749,6 +749,37 @@ not general `Sequence` construction, protocols, methods or other sequence types.
 `examples/range-sequences.rhm` covers these rules, modules, shortest parallel
 stopping, enormous steps, scoped captures and 10,000 native tail transfers.
 
+
+## Ranges without an upper bound
+
+`start ..` and `Range.from(start)` construct an ascending range with an exact
+integer starting point and no ending point. The starting expression evaluates
+once; negative and arbitrary-size integers are supported. `Range.from` is also
+a saved/exportable unary function and works with callbacks, composition and
+positional splices. Lexical bindings/imports shadow the `Range` namespace prefix;
+the `..` operator itself does not depend on that prefix.
+
+Unbounded ranges support `.contains`, `.is_empty`, `.to_sequence`, and positive
+exact `.step_by` values. Every loop obtains a fresh lazy cursor. Stop an unbounded
+loop with a finite parallel sequence, a prefix break/final guard, or a
+short-circuit reducer. There is no implicit iteration limit: unguarded iteration
+can run forever, and collected results/environments retain the existing heap
+limits. Equality compares range bounds; printing produces `start ..`.
+
+An unbounded range is not listable: `.to_list()` and list/call splices fail
+promptly without enumeration. In `substring`/`sublist`, the missing upper bound
+means the collection's end; the starting point must still be nonnegative and
+within the collection. String bounds count Unicode scalars. Explicit bounded
+syntax such as `1 .. #inf` still requires an exact integer ending point and is
+an error; use `1 ..` instead.
+
+The bounded reader recognizes an omitted ending point at a delimiter, clause or
+statement boundary, or before `~is`. Parenthesize a range when combining it with
+other operators or calling methods. Omitted lower bounds, fully unbounded ranges,
+exclusive lower bounds, descending ranges and range binding patterns remain
+unsupported. `examples/unbounded-ranges.rhm` covers guards, reducers, independent
+cursors, huge steps, slices, captures, exports, effects and native tail calls.
+Semantics follow the public [range reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
 
 ## Characters
 
@@ -954,7 +985,7 @@ Method failures retain their source location and preceding output.
 These operations currently copy Rust vectors, with linear time/storage in the
 copied elements. They do not yet provide the public implementation's persistent
 tree-list performance guarantees. This increment supports receiver-style methods
-and both the two-index and finite range `sublist` overloads; `List.method(...)`
+and both the two-index and range `sublist` overloads; `List.method(...)`
 namespace forms, mutable collections and the remaining list API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
@@ -968,9 +999,10 @@ check [0, 1, 2, 3].sublist(1..=2) ~is [1, 2]
 check [0, 1, 2, 3].sublist(4..4) ~is []
 ```
 
-`substring(range)` and `sublist(range)` accept the supported finite ascending
+`substring(range)` and `sublist(range)` accept the supported ascending
 exact-integer ranges. They canonicalize an inclusive upper endpoint by adding
-one, then require `0 <= start <= end <= length`. String lengths and slice bounds
+one, or use the collection length for an omitted upper endpoint, then require
+`0 <= start <= end <= length`. String lengths and slice bounds
 count Unicode scalar values, including combining marks. The range is not
 converted to a list or iterated, so the eager range expansion budget does not
 apply. Huge or negative bounds fail with a source-located language error before
@@ -983,8 +1015,9 @@ the length is out of bounds. With one argument, these methods require an actual
 range, not a number or lazy range sequence. Existing two-index overloads and
 signed `slice` methods retain their behavior. Bracket indexing continues to
 select one element with a nonnegative integer, as in the public implementation.
-Open-ended and exclusive-lower-bound ranges remain outside the current reader
-subset. See `examples/range-slices.rhm` for native and public-reference checks.
+Omitted-lower-bound and exclusive-lower-bound ranges remain outside the current
+reader subset. See `examples/range-slices.rhm` and `examples/unbounded-ranges.rhm`
+for native and public-reference checks.
 
 ## List construction splices
 
@@ -1301,7 +1334,7 @@ above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
 list/range splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies and native `while` loops; ordered `match` clauses and scalar literal patterns;
-finite `..`/`..=` ranges; parenthesized list/string/range `for` loops and `for List`
+finite `..`/`..=` ranges and unbounded-from `start ..` ranges; parenthesized list/string/range `for` loops and `for List`
 comprehensions; prefix loop guard clauses; `any`/`all` and single-value
 `fold`/`values` and `math.sum`/`math.product` reducers; and single
 `check actual ~is expected` statements; file imports and plain-name exports.

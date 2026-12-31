@@ -333,6 +333,7 @@ impl Resolver<'_> {
                     | "truncate"
             ),
             "Char" => member == "from_int",
+            "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),
         };
@@ -384,6 +385,7 @@ impl Resolver<'_> {
                 }
             }
             ExprKind::Unary { value, .. } => self.expr(value)?,
+            ExprKind::RangeFrom { start } => self.expr(start)?,
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left)?;
                 self.expr(right)?;

@@ -1,4 +1,4 @@
-//! Finite ascending exact-integer ranges and fresh list/string/range cursors.
+//! Ascending exact-integer ranges and fresh list/string/range cursors.
 use crate::{arity, number::Number, Error, Result, Site, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -8,7 +8,7 @@ use std::{fmt, rc::Rc};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Range {
     start: BigInt,
-    end: BigInt,
+    end: Option<BigInt>,
     inclusive: bool,
 }
 
@@ -30,8 +30,15 @@ impl Range {
         }
         Ok(Self {
             start,
-            end,
+            end: Some(end),
             inclusive,
+        })
+    }
+    pub(crate) fn from_start(start: &Value) -> Result<Self> {
+        Ok(Self {
+            start: integer(start)?,
+            end: None,
+            inclusive: false,
         })
     }
     /// Eager conversion has a separate budget from lazy iteration. Check the
@@ -39,7 +46,11 @@ impl Range {
     /// endpoints whose difference is small.
     pub(crate) fn to_list(&self) -> Result<Vec<Value>> {
         const MAX_RANGE_LIST_LENGTH: usize = 1_000_000;
-        let length = &self.end - &self.start + BigInt::from(u8::from(self.inclusive));
+        let end = self
+            .end
+            .as_ref()
+            .ok_or_else(|| Error::new("unbounded range is not listable"))?;
+        let length = end - &self.start + BigInt::from(u8::from(self.inclusive));
         let length = length
             .to_usize()
             .filter(|&n| n <= MAX_RANGE_LIST_LENGTH)
@@ -59,19 +70,24 @@ impl Range {
         }
         Ok(values)
     }
-    /// Canonicalize finite range bounds for collection slicing, without
+    /// Canonicalize range bounds for collection slicing, without
     /// enumerating the range or narrowing an unchecked exact integer.
     pub(crate) fn slice_bounds(&self, length: usize) -> Result<std::ops::Range<usize>> {
         if self.start < BigInt::from(0) {
             return Err(Error::new("slice range starting point must be nonnegative"));
         }
-        let end = &self.end + BigInt::from(u8::from(self.inclusive));
+        let end = self
+            .end
+            .as_ref()
+            .map(|end| end + BigInt::from(u8::from(self.inclusive)))
+            .unwrap_or_else(|| BigInt::from(length));
         if end > BigInt::from(length) {
             return Err(Error::new("slice range exceeds collection length"));
         }
         let start = self
             .start
             .to_usize()
+            .filter(|&start| start <= length)
             .ok_or_else(|| Error::new("slice range starting point is out of range"))?;
         let end = end
             .to_usize()
@@ -79,27 +95,37 @@ impl Range {
         Ok(start..end)
     }
     fn includes(&self, value: &BigInt) -> bool {
-        value >= &self.start && (value < &self.end || self.inclusive && value == &self.end)
+        value >= &self.start
+            && self
+                .end
+                .as_ref()
+                .is_none_or(|end| value < end || self.inclusive && value == end)
     }
 }
 
 impl fmt::Display for Range {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} ..{} {}",
-            self.start,
-            if self.inclusive { "=" } else { "" },
-            self.end
-        )
+        if let Some(end) = &self.end {
+            write!(
+                f,
+                "{} ..{} {}",
+                self.start,
+                if self.inclusive { "=" } else { "" },
+                end
+            )
+        } else {
+            write!(f, "{} ..", self.start)
+        }
     }
 }
 
 pub(crate) fn method(range: &Rc<Range>, name: &str, args: &[Value]) -> Option<Result<Value>> {
     match name {
-        "is_empty" => {
-            Some(arity(args, 0).map(|()| Value::Bool(!range.inclusive && range.start == range.end)))
-        }
+        "is_empty" => Some(arity(args, 0).map(|()| {
+            Value::Bool(
+                !range.inclusive && range.end.as_ref().is_some_and(|end| &range.start == end),
+            )
+        })),
         "to_sequence" => Some((|| {
             arity(args, 0)?;
             Ok(range_sequence(range.clone(), BigInt::from(1)))

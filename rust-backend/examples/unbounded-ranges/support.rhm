@@ -1,0 +1,6 @@
+#lang rhombus
+def range = 3 ..
+def make = Range.from
+def start = 5
+fun from(x): x + 100
+export range make start from

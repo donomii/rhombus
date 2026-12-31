@@ -633,6 +633,10 @@ impl Generator {
                 let values = self.elements(xs, out);
                 format!("Value::list({values})")
             }
+            ExprKind::RangeFrom { start } => {
+                let start = self.expr(start, out);
+                format!("rt.call(Value::Builtin(\"Range.from\"), vec![{start}], {site})?")
+            }
             ExprKind::Unary { op, value } => {
                 let value = self.expr(value, out);
                 format!("unary({op:?}, {value}, {site})?")

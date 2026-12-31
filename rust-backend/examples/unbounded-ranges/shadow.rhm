@@ -1,0 +1,5 @@
+#lang rhombus
+import "support.rhm" as Range
+def observed = Range.from(1)
+def range = Range.start ..
+export observed range

@@ -1960,3 +1960,84 @@ fn native_special_real_literals_retain_integer_contract_and_pattern_failure_site
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_unbounded_ranges_support_lazy_guards_cursors_slices_exports_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/unbounded-ranges.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native unbounded range checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_unbounded_range_errors_keep_constructor_splice_slice_and_inner_sites() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n1.0 ..",
+            "case.rhm:2:1: range expected an exact integer",
+            "before",
+        ),
+        (
+            "Range.from()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "print(\"before\")\n1 .. #inf",
+            "case.rhm:2:1: range expected an exact integer",
+            "before",
+        ),
+        (
+            "print(\"before\")\n(1 ..).to_list()",
+            "case.rhm:2:1: unbounded range is not listable",
+            "before",
+        ),
+        (
+            "print(\"before\")\n[& 1 .., print(\"later\")]",
+            "case.rhm:2:2: unbounded range is not listable",
+            "before",
+        ),
+        (
+            "print(\"before\")\nList(& (1 ..), print(\"later\"))",
+            "unbounded range is not listable",
+            "before",
+        ),
+        (
+            "print(\"before\")\n\"abc\".substring(4 ..)",
+            "case.rhm:2:1: slice range starting point is out of range",
+            "before",
+        ),
+        (
+            "fun bad():\n  print(\"before\")\n  error(\"start failed\")\nbad() ..",
+            "case.rhm:3:3: start failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
