@@ -4910,3 +4910,98 @@ fn native_finite_range_constructor_errors_preserve_contracts_and_effect_order() 
         assert!(!error.contains("panicked"));
     }
 }
+
+#[test]
+fn native_character_controls_support_unicode_exports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-controls.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character control checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_controls_report_contracts_arity_and_preserve_effects() {
+    for (source, expected, output) in [
+        (
+            "Char.is_iso_control(0)",
+            "is_iso_control expected a character",
+            "",
+        ),
+        ("Char.is_iso_control()", "expected 1 arguments; got 0", ""),
+        (
+            "Char\"a\".is_iso_control(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "def f = Char.is_iso_control\n[[]].map(f)",
+            "is_iso_control expected a character",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.is_iso_control(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_controls_reference_agreement_cases() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-controls/reference.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native character control reference checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
