@@ -1,0 +1,4 @@
+#lang rhombus
+export make from_list
+fun make(n, c): "user make"
+fun from_list(xs): "user from_list"

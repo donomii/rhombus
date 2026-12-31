@@ -1828,3 +1828,34 @@ fn list_membership_methods_check_receivers_targets_and_comparator_expressions() 
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn string_constructors_resolve_qualified_values_arguments_and_import_shadowing() {
+    check("def make = String.make\ndef from_chars = String.from_list\nmake(2, Char\"a\")\nfrom_chars([Char\"a\"])\nFunction.map(String.make, [], [])\nfun forward(String): String([])").unwrap();
+    for source in [
+        "String.make(missing, Char\"a\")",
+        "String.make(2, missing)",
+        "String.from_list(missing)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unbound identifier missing"),
+            "{source}"
+        );
+    }
+    assert!(check("String.unknown()").is_err());
+    assert!(check("String").is_err());
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as String\nString.make(1, Char\"a\")\nString.from_list([])")
+            .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.make", "String.from_list"]);
+}

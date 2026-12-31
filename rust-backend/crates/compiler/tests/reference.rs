@@ -50,6 +50,7 @@ fn native_output_matches_the_public_reference() {
         "unbounded-ranges",
         "range-inspection",
         "list-membership",
+        "string-constructors",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

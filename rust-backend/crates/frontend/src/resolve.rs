@@ -343,6 +343,7 @@ impl Resolver<'_> {
                     | "truncate"
             ),
             "Char" => member == "from_int",
+            "String" => matches!(member, "make" | "from_list"),
             "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),
             _ => return Ok(false),

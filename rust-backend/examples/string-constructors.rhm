@@ -1,0 +1,49 @@
+#lang rhombus
+import "string-constructors/saved.rhm" as saved
+import "string-constructors/shadow.rhm" as user
+
+check String.make(0, Char"😀") ~is ""
+check String.make(3, Char"😀") ~is "😀😀😀"
+check String.make(2/1, Char"文") ~is "文文"
+check String.make(3, Char"\0") ~is "\0\0\0"
+check String.from_list([]) ~is ""
+check String.from_list(saved.letters) ~is "a😀文\0"
+check saved.letters ~is [Char"a", Char"😀", Char"文", Char"\0"]
+check String.from_list("é👩‍💻".to_list()) ~is "é👩‍💻"
+check String.from_list([Char.from_int(0xD7FF), Char.from_int(0xE000), Char.from_int(0x10FFFF)]).to_list() ~is [Char.from_int(0xD7FF), Char.from_int(0xE000), Char.from_int(0x10FFFF)]
+check String.make(2, Char"😀").length() ~is 2
+check String.make(2, Char"😀").utf8_length() ~is 8
+check String.from_list(saved.letters).substring(1 ..= 2) ~is "😀文"
+check String.make(3, Char"文")[1] ~is Char"文"
+check (for List (c in String.make(2, Char"文")): c) ~is [Char"文",Char"文"]
+check (for List (c in String.from_list(saved.letters).to_sequence()): c) ~is saved.letters
+check saved.repeat ~is String.make
+check saved.from_chars ~is String.from_list
+check saved.repeat(2, Char"x") ~is "xx"
+check user.observed ~is ["user make","user from_list"]
+check (String.from_list).map([[],[Char"a"],[Char"😀",Char"文"]]) ~is ["","a","😀文"]
+check Function.map(String.make, [0,1,2], [Char"a",Char"文",Char"😀"]) ~is ["","文","😀😀"]
+check [].map(String.from_list) ~is []
+check Function.map(String.make, [], []) ~is []
+check ((String.from_list compose List)(Char"a",Char"😀")) ~is "a😀"
+check ((String.from_list compose List)()) ~is ""
+check String.make(& [2,Char"😀"]) ~is "😀😀"
+check String.from_list(& [[Char"a",Char"😀"]]) ~is "a😀"
+
+def mutable log = ""
+fun mark(label, value):
+  log := log +& label
+  value
+check String.make(mark("n",2), mark("c",Char"文")) ~is "文文"
+check log ~is "nc"
+check String.from_list(mark("l",saved.letters)) ~is "a😀文\0"
+check log ~is "ncl"
+fun forward(String): String(saved.letters)
+check forward(String.from_list) ~is "a😀文\0"
+fun apply(f = String.make, n = 2, c = Char"x"): f(n,c)
+check apply() ~is "xx"
+fun capture(f): fun (chars): f(chars)
+check capture(String.from_list)(saved.letters) ~is "a😀文\0"
+fun relay(n): if n == 0 | String.from_list(saved.letters) | relay(n - 1)
+check relay(10000) ~is "a😀文\0"
+println("native string constructor checks passed")
