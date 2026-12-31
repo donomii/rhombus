@@ -215,6 +215,8 @@ impl Value {
                 | "math.truncate"
                 | "math.exact"
                 | "math.inexact"
+                | "math.numerator"
+                | "math.denominator"
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
@@ -366,6 +368,8 @@ impl<'a> Runtime<'a> {
                 ("truncate", "math.truncate"),
                 ("exact", "math.exact"),
                 ("inexact", "math.inexact"),
+                ("numerator", "math.numerator"),
+                ("denominator", "math.denominator"),
             ]),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
@@ -642,6 +646,13 @@ impl<'a> Runtime<'a> {
                 args[0]
                     .as_number()?
                     .unary_math(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.numerator" | "math.denominator" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .rational_component(name == "math.numerator")
                     .map(Value::Number)
             }
             "math.exact" | "math.inexact" => {

@@ -97,6 +97,43 @@ impl Number {
                 .ok_or_else(|| Error::new("math.exact expected a finite real number")),
         }
     }
+    /// Extract a reduced rational component without losing exact precision.
+    /// Floats use their exact binary fraction, then convert the component back
+    /// to a float. A subnormal's denominator can therefore overflow to infinity.
+    pub fn rational_component(&self, numerator: bool) -> Result<Self> {
+        let component = |fraction: &BigRational| {
+            Self::Exact(BigRational::from_integer(
+                if numerator {
+                    fraction.numer()
+                } else {
+                    fraction.denom()
+                }
+                .clone(),
+            ))
+        };
+        match self {
+            Self::Exact(fraction) => Ok(component(fraction)),
+            Self::Inexact(value) => {
+                let fraction = BigRational::from_float(*value).ok_or_else(|| {
+                    Error::new(format!(
+                        "math.{} expected a finite rational number",
+                        if numerator {
+                            "numerator"
+                        } else {
+                            "denominator"
+                        }
+                    ))
+                })?;
+                // Exact coercion loses a zero's sign, but the public numerator
+                // preserves it. Denominators are always positive, including 1.0.
+                Ok(Self::Inexact(if numerator && *value == 0.0 {
+                    *value
+                } else {
+                    component(&fraction).as_f64()
+                }))
+            }
+        }
+    }
     pub fn negate(&self) -> Self {
         match self {
             Self::Exact(n) => Self::Exact(-n),

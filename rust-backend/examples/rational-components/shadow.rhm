@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = [math.numerator(256/6), math.denominator(256/6)]
+export observed

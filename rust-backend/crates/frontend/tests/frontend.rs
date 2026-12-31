@@ -2304,3 +2304,20 @@ fn string_segmentation_resolves_native_values_methods_and_shadowed_module_member
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.split", "String.trim"]);
 }
+
+#[test]
+fn rational_components_resolve_first_class_native_values_and_shadowed_math_members() {
+    check("def numerator = math.numerator\ndef denominator = math.denominator\nnumerator(1/3)\ndenominator(& [0.1])\n[].map(numerator)\nfun shadow(math): math(1/3)").unwrap();
+    assert!(check("math.numerator(missing)").is_err());
+    assert!(check("math.denominator(1, ~option: #true)").is_err());
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as math\nmath.numerator(1/3)\nmath.denominator(1/3)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.numerator", "math.denominator"]);
+}

@@ -51,7 +51,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions and `Char.from_int` are available as qualified calls and function values.
+  functions, rational `math.numerator`/`math.denominator`, and `Char.from_int` are available as qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
   `value :: Annotation` checks return the original value or a source-located error.
@@ -1078,6 +1078,43 @@ a fourth positional argument is an arity error. `examples/string-composition.rhm
 covers the supported forms, module-prefix shadowing, callback arities, evaluation
 order and 10,000 tail transfers, and is registered in the optional comparison
 against the public string implementation.
+
+## Rational numerator and denominator
+
+```rhombus
+check math.numerator(256/6) ~is 128
+check math.denominator(256/6) ~is 3
+check math.numerator(-0.0) ~is -0.0
+check math.denominator(0.125) ~is 8.0
+check [1/2, -2/3].map(math.numerator) ~is [1, -2]
+```
+
+`math.numerator(value)` and `math.denominator(value)` accept one finite rational
+number. Exact inputs return arbitrary-precision exact integers from the reduced
+fraction, with a positive denominator; integers have denominator one, including
+zero. They never convert exact inputs through a machine float. Inexact inputs are
+interpreted as their exact binary fraction, then the selected component is
+converted back to an inexact number. Thus `0.1` uses its binary floating-point
+fraction, rather than decimal `1/10`. A numerator preserves the sign of an
+inexact zero, while its denominator is `1.0`.
+
+A valid finite float can have a denominator too large for an inexact result:
+`math.denominator(5e-324)` returns `#inf`, matching the public implementation.
+Non-finite **inputs** (`#inf`, `#neginf`, `#nan`) are rejected with source-located
+errors. These operations cover the native exact-real and floating-point subset;
+complex numbers and the full numeric protocol remain unsupported.
+
+Both functions are first-class unary native values, including callback arity
+checks on empty collections. They support exports, optional user-function
+defaults, composition, positional splices and tail calls. Imported/lexical `math`
+bindings retain precedence over the built-in namespace, and argument evaluation
+retains the existing call/splice order. No new dependencies are introduced.
+
+`examples/rational-components.rhm` covers huge fractions, exactness, signed zero,
+subnormals, imports, callbacks, composition, splices, effects and 10,000 tail
+transfers. It is registered for the optional public-reference comparison;
+regression tests also cover non-finite inputs, contracts and arities. Reference:
+the public [number documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
 
 ## String splitting and trimming
 
