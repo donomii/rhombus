@@ -482,7 +482,7 @@ impl Parser {
                 }
             }
             Kind::Left('[') => {
-                let values = self.arguments(']', false)?;
+                let values = self.arguments(']')?;
                 Expr {
                     kind: ExprKind::List(values),
                     span: start.through(self.previous_span()),
@@ -500,7 +500,7 @@ impl Parser {
                 let end = match self.token().kind {
                     Kind::Left('(') => {
                         self.bump();
-                        let args = self.arguments(')', true)?;
+                        let args = self.arguments(')')?;
                         Some(ExprKind::Call {
                             function: Box::new(left.clone()),
                             args,
@@ -520,7 +520,7 @@ impl Parser {
                         let (name, _) = self.ident()?;
                         if self.at(&Kind::Left('(')) {
                             self.bump();
-                            let args = self.arguments(')', true)?;
+                            let args = self.arguments(')')?;
                             Some(ExprKind::Method {
                                 receiver: Box::new(left.clone()),
                                 name,
@@ -580,11 +580,7 @@ impl Parser {
         }
         Ok(left)
     }
-    fn arguments(
-        &mut self,
-        closer: char,
-        final_splice_only: bool,
-    ) -> Result<Vec<Argument>, Diagnostic> {
+    fn arguments(&mut self, closer: char) -> Result<Vec<Argument>, Diagnostic> {
         let mut args = vec![];
         if !self.at(&Kind::Right(closer)) {
             loop {
@@ -606,16 +602,11 @@ impl Parser {
                 if self.at(&Kind::Right(closer)) {
                     break;
                 }
-                if splice && final_splice_only {
-                    return Err(
-                        self.error("only a single final & list argument is currently supported")
-                    );
-                }
             }
         }
         self.expect(
             Kind::Right(closer),
-            if final_splice_only {
+            if closer == ')' {
                 "expected comma or ) after call argument"
             } else {
                 "expected comma or ] after list element"

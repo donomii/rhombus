@@ -36,6 +36,8 @@ fn native_output_matches_the_public_reference() {
         "characters",
         "string-sequences",
         "numeric-reducers",
+        "list-callbacks",
+        "call-splices",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

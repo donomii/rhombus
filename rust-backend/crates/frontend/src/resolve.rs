@@ -10,6 +10,8 @@ pub const METHODS: &[&str] = &[
     "add",
     "reverse",
     "map",
+    "find_index",
+    "for_each",
     "to_string",
     "insert",
     "delete",

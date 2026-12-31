@@ -56,13 +56,14 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   `utf8_length` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
   indexing and
-  `length`, `get`, `set`, `add`, `reverse`, `map`, `insert`, `delete`, `append`,
+  `length`, `get`, `set`, `add`, `reverse`, `map`, `find`, `find_index`, `for_each`,
+  `insert`, `delete`, `append`,
   `take`, `take_last`, `drop`, `drop_last`, `sublist`, `slice` methods; `++` and `+&`.
 * Lexical definitions and sequential `let` bindings with identifier, discard,
   character literals, scalar literal and nested list patterns (including mutable leaves and a final rest pattern); closures,
   required and trailing optional positional parameter patterns (`= default`),
-  list-rest parameter patterns (`& pattern`), final
-  positional call splicing (`f(prefix, & xs)`), direct and mutual recursion;
+  list-rest parameter patterns (`& pattern`), ordered
+  positional call splicing (`f(& xs, middle, & ys)`), direct and mutual recursion;
   initialization checks and runtime arity checks. Tail calls
   in function bodies, blocks, `if` branches and short-circuit right operands run
   without growing the Rust call stack, including higher-order and module calls.
@@ -319,6 +320,39 @@ and custom clause expansion remain unsupported. Nested `for` parsing consumes
 additional units of the shared reader nesting budget so excessive nesting is
 rejected with a diagnostic instead of exhausting the native reader stack.
 
+## List callback operations
+
+```rhombus
+check [1, 2, 3].find(fun (x): x > 1) ~is 2
+check [1, 2, 3].find_index(fun (x): x > 1) ~is 1
+[1, 2, 3].for_each(println)
+```
+
+`find` returns the first original element whose predicate returns a true value,
+and `find_index` returns its exact zero-based index. Both return `#false` when
+no element matches, including for empty lists. A successful `find` can itself
+return `#false` when that was the selected element; `find_index` distinguishes
+this case. Only `#false` is false: `0`, `#void`, and empty lists are true predicate
+results. Searches stop without visiting later elements once a match is found.
+String `find` continues to take a string pattern and return a Unicode scalar index.
+
+`for_each` visits elements from left to right, discards callback results and
+returns `#void`. These methods and `map` validate that the callback accepts one
+positional argument even for empty lists. Required, optional and rest parameters,
+closures, imported functions and supported builtins can be callbacks. Receiver
+and argument expressions evaluate before method validation; callback failures
+stop iteration and retain their inner source location. The list is immutable,
+and selected elements retain their identity. Namespace forms such as `List.find`,
+keyword predicates, `filter`, and general sequence callback protocols remain gaps.
+Existing non-tail depth and environment arena limits still apply.
+
+The behavior follows the public
+[Rhombus list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+`examples/list-callbacks.rhm` exercises search truthiness and stopping, live module
+state, callback evaluation order, defaults/rest parameters, identity, string
+compatibility and 10,000 native tail transfers. The optional reference comparison
+runs the same example with the public implementation.
+
 ## Numeric loop reducers
 
 ```rhombus
@@ -446,7 +480,7 @@ bracket indexing still requires a single nonnegative exact integer.
 
 `r.to_list()` eagerly converts a finite range into a new immutable list, preserving
 exact integers and endpoint inclusion. Ranges also work in bracket list splices
-(`[0, & 1..4]`) and the single final positional call splice (`f(& 1..4)`).
+(`[0, & 1..4]`) and positional call splices (`f(& 1..4, 9, & 4..6)`).
 Each expansion starts afresh; it never consumes or modifies the range. Bounds
 and other operands evaluate once in textual order, and a failed splice stops
 later elements and entry into the callee. A range as an ordinary element remains
@@ -559,7 +593,7 @@ code point, wrapping or being silently clamped. Empty slices at the end are vali
 case-sensitive, without Unicode normalization. An empty search string is found
 at position zero; empty substring/prefix/suffix tests succeed. `append(string, ...)`
 concatenates strings in order and preserves every original string; non-string
-arguments are rejected. A final call splice can supply append arguments.
+arguments are rejected. Call splices can supply append arguments.
 
 `utf8_length(start = 0, end = length)` reports the encoded byte count for the
 selected scalar interval without creating a byte string. Unlike `slice`, its
@@ -624,7 +658,7 @@ Receiver-style list methods perform functional updates: `insert(index, value)`,
 `delete(index)` and variadic `append(list, ...)` return a list and leave the
 receiver and its aliases unchanged. Insertion allows the index equal to the list
 length; deletion requires an existing element. `append()` with no arguments
-preserves the receiver's contents, and a final call splice can supply a list of
+preserves the receiver's contents, and call splices can supply lists of
 lists to append.
 
 `take(count)` and `take_last(count)` select a prefix or suffix; `drop(count)` and
@@ -692,7 +726,7 @@ list; source lists and their aliases remain unchanged. Nested lists remain
 single elements unless explicitly spliced, and closures retain their captures.
 
 These constructions work in defaults, local bindings and function bodies, with
-imported values and with the existing final call-splice forwarding path. Native
+imported values and with the call-splice forwarding path. Native
 code shares the ordered value-assembly path with calls. See
 `examples/list-splices.rhm` for source-order effects, empty and nested splices,
 closures, exports and 10,000 native tail transfers.
@@ -700,8 +734,8 @@ closures, exports and 10,000 native tail transfers.
 Bracket constructions support immutable list and finite integer range operands.
 The eager range budget above applies to each range splice. Other public `Listable` types, repetition splices (`...`), named `List[...]`
 syntax, and multiple/non-final binding rest splices remain unsupported. Lists
-still use copied Rust vectors rather than persistent tree lists. Function calls continue to accept
-only one final splice; bracket constructions have no such position/count limit.
+still use copied Rust vectors rather than persistent tree lists. Calls and bracket
+constructions both accept multiple splices at any position.
 
 ## Conditional forms
 
@@ -814,8 +848,8 @@ these rules, exported functions, higher-order captures, rest forwarding and
 This remains the documented pattern subset: annotation patterns,
 keywords, block-form defaults, repetition bindings, multiple function cases and
 extensible binding operators are not implemented. Function rest parameters are
-still restricted to one final `& pattern`; call splicing keeps its separate
-single-final-splice restriction.
+still restricted to one final `& pattern`; call splices can appear at any argument
+position and are not subject to that binding restriction.
 
 ## Rest parameters and call splicing
 
@@ -837,24 +871,41 @@ an outer binding with the same name remains visible, including in default
 closures. Rest pattern names are immutable unless marked `mutable`, and cannot
 duplicate other parameter names or body definitions.
 
-A call can supply ordinary arguments followed by one final `& list_or_range_expression`.
-Its elements become separate positional arguments. An empty list or range supplies
-none, and optional defaults apply to omitted positions after splicing. Callee
-lookup/evaluation precedes argument evaluation; each argument and the final splice
-are evaluated once in textual order. An unsupported splice operand reports a source-located
-language error at `&` before entering the callee. Calls to functions, builtins,
-imported module functions and supported methods all use this path. Forwarded
-calls preserve tail position. `examples/rest.rhm` covers these interactions and
-20,000 tail transfers without a growing Rust stack.
+A call can mix ordinary arguments and multiple `& list_or_range_expression`
+splices at any position, with an optional trailing comma. For example:
 
-This initial subset accepts **only a single final call splice**, optionally
-followed by a trailing comma. Multiple splices and non-final splices are rejected
-explicitly, leaving their more general evaluation rules for a later increment.
+```rhombus
+check collect(& [1, 2], 3, & [4], 5) ~is [1, 2, 3, 4, 5]
+check collect(& [], & 1..3, 9) ~is [1, 2, 9]
+```
+
+Splice elements become separate positional arguments; empty operands supply
+none. Arguments evaluate once in textual order, and each splice is validated
+before later argument expressions. A bad splice fails at its `&` source location.
+Arity checks, parameter matching and defaults occur after flattening. The same
+path supports builtins, imported functions and supported methods. Input lists
+remain immutable, and selected functions retain their captures and identity.
+
+Evaluation order matches the current public implementation: ordinary calls and
+calls with a single final splice evaluate the callee/receiver before arguments.
+If any splice is non-final (including multiple splices), arguments evaluate and
+splices validate **before** the computed callee/receiver and module-member lookup.
+A splice failure therefore prevents that delayed callee from executing; a mutable
+callee changed by a general splice operand is read afterward. This distinction
+also applies to tail calls. The behavior follows the public
+[function-call grammar](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function-call.scrbl)
+and its general-splice expansion, and is covered by reference comparisons.
+
+Forwarded calls preserve native tail position. `examples/rest.rhm` covers final
+splices and rest forwarding; `examples/call-splices.rhm` adds general argument
+positions, evaluation and mutation order, empty/range splices, defaults/patterns,
+module/method calls and 20,000 tail transfers without a growing Rust stack.
+
 Splice operands currently support immutable lists and finite integer ranges
-(with the eager range budget above); other public `Listable` types
-are not yet implemented. Repetition rest parameters and keyword rest arguments
-remain unsupported. Bracket list-construction splices are supported separately,
-as described above.
+(with the eager range budget above); other public `Listable` types,
+repetition call splices and keyword rest arguments remain unsupported.
+Bracket list-construction splices are described above. Function rest parameters
+still require a single final `& pattern`.
 
 ## Tail calls
 
@@ -967,7 +1018,7 @@ lists with `&` construction splices; indexing and selected method calls;
 arithmetic and comparison operators; short-circuit operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
-`= expression` defaults, parameter patterns and a final `& pattern` rest; final
+`= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
 list/range splices in calls; inline and indented blocks; inline and vertically aligned `if`/`cond` alternatives;
 `when`/`unless` bodies; ordered `match` clauses and scalar literal patterns;
 finite `..`/`..=` ranges; parenthesized list/string/range `for` loops and `for List`
@@ -979,7 +1030,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, annotations, general binding patterns, repetitions, the full module system,
-classes/interfaces, keyword arguments, repetition rest patterns, general call
+classes/interfaces, keyword arguments, repetition rest patterns, keyword and repetition call
 splicing, repetition list splicing, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.

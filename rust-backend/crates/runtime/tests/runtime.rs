@@ -1308,3 +1308,126 @@ fn exact_zero_addition_and_multiplication_preserve_numeric_identities() {
     assert!(op("*", "0.0", "1.0").equals(&n("0.0")));
     assert!(op("+", "0.0", "-0.0").equals(&n("0.0")));
 }
+
+#[test]
+fn list_callbacks_validate_unary_contracts_even_for_empty_lists() {
+    fn unused(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        panic!("empty list must not invoke callbacks")
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for method in ["map", "find", "find_index", "for_each"] {
+        for callback in [
+            n("9"),
+            Value::function(0, env, unused),
+            Value::function(2, env, unused),
+            Value::function_with_rest(2, env, unused),
+        ] {
+            let error = rt
+                .method(Value::list(vec![]), method, vec![callback], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: expected a function accepting 1 argument"
+            );
+        }
+        for callback in [
+            Value::function(1, env, unused),
+            Value::function_with_defaults(0, 2, env, unused),
+            Value::function_with_rest(0, env, unused),
+            Value::Builtin("error"),
+            Value::Builtin("print"),
+            Value::Builtin("List"),
+        ] {
+            let result = rt
+                .method(Value::list(vec![]), method, vec![callback], SITE)
+                .unwrap();
+            match method {
+                "map" => assert!(result.equals(&Value::list(vec![]))),
+                "for_each" => assert!(matches!(result, Value::Void)),
+                _ => assert!(result.equals(&Value::Bool(false))),
+            }
+        }
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn list_search_returns_original_identity_or_exact_index_and_stops_early() {
+    fn predicate(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let count = rt.get(env, "count", SITE)?;
+        rt.assign(env, "count", binary("+", count, n("1"), SITE)?, SITE)?;
+        if matches!(args[0], Value::Bool(_)) {
+            Ok(Step::Return(Value::Bool(false)))
+        } else {
+            Ok(Step::Return(Value::Void))
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    rt.declare(env, "count", true);
+    rt.initialize(env, "count", n("0"));
+    let selected = Value::function(1, env, predicate);
+    let items = Value::list(vec![Value::Bool(false), selected.clone(), n("3")]);
+    let callback = Value::function(1, env, predicate);
+    let result = rt
+        .method(items.clone(), "find", vec![callback.clone()], SITE)
+        .unwrap();
+    assert!(result.equals(&selected));
+    assert!(rt.get(env, "count", SITE).unwrap().equals(&n("2")));
+    rt.assign(env, "count", n("0"), SITE).unwrap();
+    let index = rt
+        .method(items.clone(), "find_index", vec![callback.clone()], SITE)
+        .unwrap();
+    assert!(index.equals(&n("1")));
+    assert!(rt.get(env, "count", SITE).unwrap().equals(&n("2")));
+    rt.assign(env, "count", n("0"), SITE).unwrap();
+    assert!(matches!(
+        rt.method(items, "for_each", vec![callback], SITE).unwrap(),
+        Value::Void
+    ));
+    assert!(rt.get(env, "count", SITE).unwrap().equals(&n("3")));
+}
+
+#[test]
+fn list_callback_methods_check_receivers_arity_and_preserve_string_find() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for method in ["map", "find", "find_index", "for_each"] {
+        assert!(rt
+            .method(Value::list(vec![]), method, vec![], SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("expected 1 arguments"));
+        assert!(rt
+            .method(
+                Value::list(vec![]),
+                method,
+                vec![Value::Builtin("List"); 2],
+                SITE
+            )
+            .err()
+            .unwrap()
+            .message
+            .contains("expected 1 arguments"));
+    }
+    assert!(rt
+        .method(n("1"), "find_index", vec![Value::Builtin("List")], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("expected a list"));
+    assert!(rt
+        .method(
+            Value::string("aλ😀"),
+            "find",
+            vec![Value::string("😀")],
+            SITE
+        )
+        .unwrap()
+        .equals(&n("2")));
+}
