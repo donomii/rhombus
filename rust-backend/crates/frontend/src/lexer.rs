@@ -457,6 +457,33 @@ impl Lexer<'_> {
         }
         Ok(())
     }
+    // Escape digits are greedy only up to their syntax's bound. Peeking keeps
+    // a closing quote or following non-digit available to the string reader.
+    fn escape_number(
+        &mut self,
+        radix: u32,
+        limit: usize,
+        first: Option<u32>,
+        start: Span,
+    ) -> Result<u32, Diagnostic> {
+        let mut value = first.unwrap_or(0);
+        let mut digits = usize::from(first.is_some());
+        while digits < limit {
+            let Some(digit) = self.peek().and_then(|c| c.to_digit(radix)) else {
+                break;
+            };
+            self.advance();
+            value = value * radix + digit;
+            digits += 1;
+        }
+        if digits == 0 {
+            return Err(Diagnostic::new(
+                start,
+                "invalid numeric string escape: expected a digit",
+            ));
+        }
+        Ok(value)
+    }
     fn string(&mut self) -> Result<String, Diagnostic> {
         let start = self.span();
         self.advance();
@@ -468,20 +495,54 @@ impl Lexer<'_> {
                     return Err(Diagnostic::new(start, "unterminated string literal"))
                 }
                 Some('\\') => match self.advance() {
+                    Some('a') => value.push('\x07'),
+                    Some('b') => value.push('\x08'),
+                    Some('e') => value.push('\x1b'),
+                    Some('f') => value.push('\x0c'),
+                    Some('v') => value.push('\x0b'),
                     Some('n') => value.push('\n'),
                     Some('r') => value.push('\r'),
                     Some('t') => value.push('\t'),
+                    Some('\'') => value.push('\''),
                     Some('"') => value.push('"'),
                     Some('\\') => value.push('\\'),
-                    Some('0') => value.push('\0'),
+                    Some(c @ '0'..='7') => {
+                        let codepoint =
+                            self.escape_number(8, 3, Some(c as u32 - '0' as u32), start)?;
+                        if codepoint > 255 {
+                            return Err(Diagnostic::new(
+                                start,
+                                "octal string escape exceeds byte range (255)",
+                            ));
+                        }
+                        value.push(char::from_u32(codepoint).unwrap());
+                    }
+                    Some('x') => {
+                        let codepoint = self.escape_number(16, 2, None, start)?;
+                        value.push(char::from_u32(codepoint).unwrap());
+                    }
                     Some(c @ ('u' | 'U')) => {
-                        let mut codepoint = 0;
-                        for _ in 0..if c == 'u' { 4 } else { 8 } {
-                            let digit = self
-                                .advance()
-                                .and_then(|c| c.to_digit(16))
-                                .ok_or_else(|| Diagnostic::new(start, "invalid Unicode escape"))?;
-                            codepoint = codepoint * 16 + digit;
+                        let mut codepoint =
+                            self.escape_number(16, if c == 'u' { 4 } else { 8 }, None, start)?;
+                        // Only a lowercase-u high surrogate starts the public
+                        // UTF-16 pair form; uppercase-U must denote a scalar.
+                        if c == 'u' && (0xd800..=0xdbff).contains(&codepoint) {
+                            if !self.starts("\\u") {
+                                return Err(Diagnostic::new(
+                                    start,
+                                    "invalid Unicode scalar value: incomplete surrogate pair",
+                                ));
+                            }
+                            self.advance();
+                            self.advance();
+                            let low = self.escape_number(16, 4, None, start)?;
+                            if !(0xdc00..=0xdfff).contains(&low) {
+                                return Err(Diagnostic::new(
+                                    start,
+                                    "invalid Unicode scalar value: expected a low surrogate",
+                                ));
+                            }
+                            codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (low - 0xdc00);
                         }
                         value.push(char::from_u32(codepoint).ok_or_else(|| {
                             Diagnostic::new(start, "invalid Unicode scalar value")

@@ -2321,3 +2321,124 @@ fn rational_components_resolve_first_class_native_values_and_shadowed_math_membe
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.numerator", "math.denominator"]);
 }
+
+#[test]
+fn string_escapes_decode_named_controls_octal_hex_and_short_unicode_for_strings_and_chars() {
+    for (source, expected) in [
+        (r#""\a\b\e\f\v\'""#, "\x07\x08\x1b\x0c\x0b'"),
+        (r#""\0\01\012\123\377""#, "\0\x01\nSÿ"),
+        (r#""\08\1234\0000""#, "\u{0}8S4\u{0}0"),
+        (r#""\x1Z\x41f\x001\xff""#, "\x01ZAf\u{0}1ÿ"),
+        (r#""\u3bbZ\u41f\u0010a""#, "λZП\x10a"),
+        (r#""\U1f600Z\U000000411""#, "😀ZA1"),
+        (r#""\xCE\xBB""#, "Î»"),
+    ] {
+        let expr = expression(source);
+        assert!(
+            matches!(expr.kind, ExprKind::String(ref value) if value == expected),
+            "{source}: {expr:?}"
+        );
+        assert_eq!(expr.span.end, source.len());
+    }
+    for (source, expected) in [
+        (r#"Char"\a""#, '\x07'),
+        (r#"Char"\'""#, '\''),
+        (r#"Char"\12""#, '\n'),
+        (r#"Char"\377""#, 'ÿ'),
+        (r#"Char"\xff""#, 'ÿ'),
+        (r#"Char"\u3bb""#, 'λ'),
+        (r#"Char"\U1f600""#, '😀'),
+    ] {
+        let expr = expression(source);
+        assert!(
+            matches!(expr.kind, ExprKind::Char(value) if value == expected),
+            "{source}: {expr:?}"
+        );
+        assert_eq!(expr.span.end, source.len());
+    }
+}
+
+#[test]
+fn unicode_escapes_pair_utf16_surrogates_and_accept_scalar_boundaries() {
+    for (source, expected) in [
+        (r#"Char"\uD800\uDC00""#, '\u{10000}'),
+        (r#"Char"\uDBFF\uDFFF""#, '\u{10ffff}'),
+        (r#"Char"\uD83D\uDE00""#, '😀'),
+        (r#"Char"\U0010FFFF""#, '\u{10ffff}'),
+        (r#"Char"\uD7FF""#, '\u{d7ff}'),
+        (r#"Char"\uE000""#, '\u{e000}'),
+        (r#"Char"\uffff""#, '\u{ffff}'),
+    ] {
+        let expr = expression(source);
+        assert!(
+            matches!(expr.kind, ExprKind::Char(value) if value == expected),
+            "{source}: {expr:?}"
+        );
+    }
+    let expr = expression(r#""\uD83D\uDE000""#);
+    assert!(matches!(expr.kind, ExprKind::String(ref value) if value == "😀0"));
+}
+
+#[test]
+fn invalid_string_escapes_remain_source_located_diagnostics_without_consuming_following_code() {
+    for source in [
+        r#""\x""#,
+        r#""\u""#,
+        r#""\U""#,
+        r#""\8""#,
+        r#""\q""#,
+        r#""\400""#,
+        r#""\777""#,
+        r#""\uD800""#,
+        r#""\uDC00""#,
+        r#""\uD800\u41""#,
+        r#""\uD800\Udc00""#,
+        r#""\UD800\uDC00""#,
+        r#""\U110000""#,
+        r#""\UFFFFFFFF""#,
+        "\"trailing\\",
+        "\"raw\nnewline\"",
+    ] {
+        let source = format!("def value = {source}");
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.span.line, 1, "{source}");
+        assert_eq!(error.span.column, 13, "{source}: {error:?}");
+    }
+    for source in [r#"Char"\08""#, r#"Char"\xCE\xBB""#, r#"Char"\u41g""#] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("one Unicode scalar"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn string_escape_source_spans_count_spelling_and_keep_layout_on_physical_lines() {
+    let source = "\"λ\\n\\x41\\u3bb\"\r\nmissing";
+    let tokens = lex(source).unwrap();
+    assert_eq!(tokens[0].kind, Kind::String("λ\nAλ".into()));
+    let end = source.find('\r').unwrap();
+    assert_eq!(tokens[0].span.end, end);
+    let missing = tokens
+        .iter()
+        .find(|t| t.kind == Kind::Ident("missing".into()))
+        .unwrap();
+    assert_eq!(
+        (missing.span.line, missing.span.column, missing.span.start),
+        (2, 1, end + 2)
+    );
+    let source = "\"λ\\n\\x41\\u3bb\" missing";
+    let tokens = lex(source).unwrap();
+    let missing = tokens
+        .iter()
+        .find(|t| t.kind == Kind::Ident("missing".into()))
+        .unwrap();
+    assert_eq!(missing.span.line, 1);
+    assert_eq!(
+        missing.span.column,
+        source[..missing.span.start].chars().count() + 1
+    );
+}

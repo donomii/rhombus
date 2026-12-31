@@ -826,7 +826,7 @@ check (match Char"😀" | Char"a": 1 | Char"😀": 2 | ~else: 3) ~is 2
 
 `Char"…"` (or `Char "…"`) produces a character from a literal string containing
 exactly one Unicode scalar. Supported string escapes also work here, including
-newline, NUL, quote, backslash and four/eight-digit Unicode escapes. Empty
+newline, NUL, quote, backslash, numeric escapes and paired Unicode surrogates. Empty
 strings, multiple scalars (including a base plus combining mark), nonliteral
 arguments and invalid Unicode scalars are rejected before native compilation.
 The source span covers both `Char` and its string operand.
@@ -1078,6 +1078,43 @@ a fourth positional argument is an arity error. `examples/string-composition.rhm
 covers the supported forms, module-prefix shadowing, callback arities, evaluation
 order and 10,000 tail transfers, and is registered in the optional comparison
 against the public string implementation.
+
+## Quoted string and character escapes
+
+The native reader supports these escapes in ordinary quoted strings, including
+`Char"…"` operands, literal patterns, default expressions and quoted import paths:
+
+| Syntax | Meaning |
+| --- | --- |
+| `\a`, `\b`, `\e`, `\f`, `\v` | Bell, backspace, escape, form feed, vertical tab |
+| `\n`, `\r`, `\t` | Newline, carriage return, tab |
+| `\"`, `\'`, `\\` | Double quote, apostrophe, backslash |
+| `\0` through `\377` | One to three octal digits, value at most 255 |
+| `\xH` or `\xHH` | One or two hexadecimal digits |
+| `\uH` through four hex digits | A Unicode scalar or the first half of a UTF-16 pair |
+| `\UH` through eight hex digits | A Unicode scalar |
+
+Numeric escapes consume as many valid digits as their width permits, then leave
+following characters for the rest of the literal. For example, `"\1234"` is
+`"S4"`, `"\x41f"` is `"Af"`, and `"\u41f"` is the single scalar U+041F. Octal
+and two-digit hex escapes denote Unicode scalars in the Latin-1 range, not raw
+UTF-8 bytes: `"\xCE\xBB"` contains two scalars and does not encode lambda.
+
+A lowercase `\u` high surrogate (D800–DBFF) must be followed immediately by
+another lowercase `\u` escape giving a low surrogate (DC00–DFFF). The pair
+produces one scalar; `Char"\uD83D\uDE00"` is the same as `Char"😀"`. Unpaired
+surrogates, uppercase-U surrogate escapes, values above U+10FFFF, octal values
+above 255, empty numeric escapes and unknown escape names are rejected before
+native compilation. Source spans and error locations count the original
+spelling, so an escaped newline does not advance the source line number.
+
+These additions follow the public [Shrubbery lexer](https://github.com/donomii/rhombus/blob/master/shrubbery-lib/shrubbery/lex.rkt)
+and [Racket string reader specification](https://github.com/racket/racket/blob/master/pkgs/racket-doc/scribblings/reference/reader.scrbl).
+The decoder is Rust-only. Byte-string literals, raw multiline quoted strings,
+backslash line continuation, and `@` text notation remain outside this subset.
+`examples/string-escapes.rhm` covers controls, numeric widths, Unicode boundaries,
+surrogate pairs, escaped imports and patterns, defaults, callbacks and 10,000 tail
+transfers, and is registered for optional public-reference comparison.
 
 ## Rational numerator and denominator
 

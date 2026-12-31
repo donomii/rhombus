@@ -1,0 +1,4 @@
+#lang rhombus
+def text = "\a\b\e\f\v\'"
+def smile = Char"\uD83D\uDE00"
+export text smile
