@@ -341,6 +341,8 @@ impl Resolver<'_> {
                     | "ceiling"
                     | "round"
                     | "truncate"
+                    | "exact"
+                    | "inexact"
             ),
             "Char" => member == "from_int",
             "String" => matches!(member, "make" | "from_list"),

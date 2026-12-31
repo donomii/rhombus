@@ -194,9 +194,8 @@ impl Value {
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" => Some((0, None)),
                 "to_string" | "error" | "Char.from_int" | "Range.from" | "String.from_list"
-                | "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
-                    Some((1, Some(1)))
-                }
+                | "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate"
+                | "math.exact" | "math.inexact" => Some((1, Some(1))),
                 "String.make" => Some((2, Some(2))),
                 "math.min" | "math.max" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
@@ -320,6 +319,8 @@ impl<'a> Runtime<'a> {
                 ("ceiling", "math.ceiling"),
                 ("round", "math.round"),
                 ("truncate", "math.truncate"),
+                ("exact", "math.exact"),
+                ("inexact", "math.inexact"),
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
             native_range: Value::native_namespace(&[("from", "Range.from")]),
@@ -586,6 +587,15 @@ impl<'a> Runtime<'a> {
                     .as_number()?
                     .unary_math(&name[5..])
                     .map(Value::Number)
+            }
+            "math.exact" | "math.inexact" => {
+                arity(&args, 1)?;
+                let number = args[0].as_number()?;
+                Ok(Value::Number(if name == "math.exact" {
+                    number.to_exact()?
+                } else {
+                    Number::Inexact(number.as_f64())
+                }))
             }
             "Range.from" => {
                 arity(&args, 1)?;

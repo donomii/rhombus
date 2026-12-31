@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = [math.exact(1), math.inexact(1)]
+export observed

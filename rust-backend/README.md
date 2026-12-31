@@ -882,6 +882,25 @@ precision, signed zero, non-finite values, imported prefix shadowing, saved
 exports/defaults, callbacks and 10,000 native tail transfers. It also runs in the
 optional comparison against the public number implementation.
 
+`math.exact` and `math.inexact` accept one numeric argument and ensure the
+corresponding exactness. `exact` preserves existing exact integers/rationals and
+converts a finite float to its exact binary rational, so `math.exact(0.1)` is
+`3602879701896397/36028797018963968`, rather than `1/10`. Either floating zero
+becomes exact `0`; infinity and NaN cannot be converted to an exact real and
+raise a source-located language error.
+
+`inexact` rounds exact rationals to the nearest binary64 value (ties to even),
+including overflow to infinity and signed underflow to zero. Large numerator and
+denominator values are converted as a ratio without first rounding each integer
+to a float. Existing inexact values preserve their representation, including
+negative zero, infinity and NaN. Both functions support saved exports, unary
+callbacks, defaults, composition, splices and native tail calls, with the same
+arity and argument-evaluation rules as the other unary math functions.
+`examples/numeric-conversions.rhm` exercises these behaviors against the public
+reference; runtime tests also cover the normal/subnormal boundary and maximum
+finite float. Complex numbers and the full numeric annotation protocol remain
+outside the current subset.
+
 `Char.from_int` accepts one exact integer Unicode scalar: `0..=0x10FFFF`, excluding
 `0xD800..=0xDFFF`. Inexact integers, fractions, negatives, surrogates and values
 above the Unicode limit are errors. NUL and supplementary characters are
