@@ -7372,3 +7372,110 @@ fn list_sequence_empty_cursors_and_contracts_preserve_other_sequence_dispatch() 
         .method(Value::list(vec![]), "to_sequence", vec![n("1")], SITE)
         .is_err());
 }
+
+#[test]
+fn sequence_annotations_match_iterable_values_without_instantiating_or_copying_them() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for source in [
+        Value::list(vec![]),
+        Value::list(vec![Value::Bool(false), Value::Void]),
+        Value::string(""),
+        Value::string("λ😀"),
+        binary("..", n("2"), n("2"), SITE).unwrap(),
+        binary("..", n("1"), n("4"), SITE).unwrap(),
+        rt.call(Value::Builtin("Range.from"), vec![n("0")], SITE)
+            .unwrap(),
+    ] {
+        let wrapper = rt
+            .method(source.clone(), "to_sequence", vec![], SITE)
+            .unwrap();
+        for original in [source, wrapper] {
+            assert!(annotation_matches(&original, "Sequence").unwrap());
+            for checked in [
+                check_annotation(original.clone(), "Sequence", SITE).unwrap(),
+                check_parameter_annotation(original.clone(), "Sequence", SITE).unwrap(),
+                check_result_annotation(original.clone(), "Sequence", SITE).unwrap(),
+            ] {
+                assert!(checked.equals(&original));
+                let shared = match (&original, &checked) {
+                    (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
+                    (Value::String(a), Value::String(b)) => Rc::ptr_eq(a, b),
+                    (Value::Range(a), Value::Range(b)) => Rc::ptr_eq(a, b),
+                    (Value::ListSequence(a), Value::ListSequence(b)) => Rc::ptr_eq(a, b),
+                    (Value::StringSequence(a), Value::StringSequence(b)) => Rc::ptr_eq(a, b),
+                    (Value::RangeSequence(a), Value::RangeSequence(b)) => Rc::ptr_eq(a, b),
+                    _ => false,
+                };
+                assert!(shared);
+                assert!(iteration_sequence(checked, SITE).is_ok());
+            }
+            check_type(original.clone(), "Sequence", SITE).unwrap();
+            let mut cursor = iteration_sequence(original.clone(), SITE).unwrap();
+            let first = cursor.next();
+            check_annotation(original.clone(), "Sequence", SITE).unwrap();
+            let again = iteration_sequence(original, SITE).unwrap().next();
+            assert!(match (first, again) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.equals(&b),
+                _ => false,
+            });
+        }
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn sequence_annotations_reject_noniterables_with_the_original_contract_context() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let function = Value::function(1, env, |_, _, _| Ok(Step::Return(Value::Void)));
+    let composed = rt
+        .compose(function.clone(), function.clone(), SITE)
+        .unwrap();
+    for value in [
+        n("0"),
+        n("1.0"),
+        Value::Bool(false),
+        Value::Bool(true),
+        Value::Void,
+        Value::Char('λ'),
+        Value::Symbol("s".into()),
+        Value::Keyword("k".into()),
+        Value::Builtin("List"),
+        function,
+        composed,
+        rt.get(env, "math", SITE).unwrap(),
+    ] {
+        assert!(!annotation_matches(&value, "Sequence").unwrap());
+        assert!(iteration_sequence(value.clone(), SITE).is_err());
+        for (result, context) in [
+            (
+                check_annotation(value.clone(), "Sequence", SITE),
+                "annotation check failed",
+            ),
+            (
+                check_parameter_annotation(value.clone(), "Sequence", SITE),
+                "function parameter annotation failed",
+            ),
+            (
+                check_result_annotation(value.clone(), "Sequence", SITE),
+                "function result annotation failed",
+            ),
+        ] {
+            let error = result.err().unwrap().to_string();
+            assert!(error.starts_with("unit.rhm:3:7: "), "{error}");
+            assert!(
+                error.contains(&format!("{context}: expected Sequence; given")),
+                "{error}"
+            );
+        }
+        assert!(check_type(value, "Sequence", SITE)
+            .unwrap_err()
+            .to_string()
+            .contains("check failed: expected Sequence"));
+    }
+    assert!(annotation_matches(&Value::list(vec![]), "Sequenceable").is_err());
+}

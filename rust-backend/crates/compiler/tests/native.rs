@@ -5365,3 +5365,97 @@ fn native_list_sequences_keep_arity_effects_and_nonlist_contract_diagnostics() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_sequence_annotations_preserve_iterables_imports_effects_and_checked_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/sequence-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native sequence annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_sequence_annotations_keep_contract_sites_failure_order_and_prior_effects() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n1 :: Sequence",
+            "case.rhm:2:1: annotation check failed: expected Sequence; given 1",
+            "before",
+        ),
+        (
+            "def x :: Sequence = 1",
+            "annotation check failed: expected Sequence; given 1",
+            "",
+        ),
+        (
+            "let x :: Sequence = #void",
+            "annotation check failed: expected Sequence; given #void",
+            "",
+        ),
+        (
+            "fun f(x :: Sequence): print(\"body\")\nf(print(\"argument\"))",
+            "function parameter annotation failed: expected Sequence; given #void",
+            "argument",
+        ),
+        (
+            "fun f(x :: Sequence = 1): print(\"body\")\nf()",
+            "function parameter annotation failed: expected Sequence; given 1",
+            "",
+        ),
+        (
+            "fun f() :: Sequence: 1\nf()",
+            "function result annotation failed: expected Sequence; given 1",
+            "",
+        ),
+        (
+            "check 1 ~is_a Sequence",
+            "check failed: expected Sequence; given 1",
+            "",
+        ),
+        (
+            "fun f(n) :: Sequence: if n == 0 | #false | f(n - 1)\nf(10000)",
+            "case.rhm:1:13: function result annotation failed: expected Sequence; given #false",
+            "",
+        ),
+        (
+            "fun inner() :: List: 1\nfun outer() :: Sequence: inner()\nouter()",
+            "case.rhm:1:16: function result annotation failed: expected List; given 1",
+            "",
+        ),
+        (
+            "fun f() :: Sequence: error(\"body failure\")\nf()",
+            "body failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

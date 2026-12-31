@@ -98,6 +98,7 @@ fn native_output_matches_the_public_reference() {
         "signed-annotations",
         "result-tailcalls",
         "list-sequences",
+        "sequence-annotations",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

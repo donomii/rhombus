@@ -1266,7 +1266,7 @@ inside parentheses:
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
 `NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
-`Symbol`, `Keyword`, `List`, `NonemptyList`, `Function`, `Range`, and `Void`.
+`Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
 boolean values. `Int` requires an exact integer, while `Nat` additionally
@@ -2430,9 +2430,9 @@ check (singleton(7) :: NonemptyList).first ~is 7
 ```
 
 The existing annotation scope, evaluation order, source errors, and recursion
-limits also apply. Result checks run after the body returns; recursion through a
-checked `NonemptyList` result is an ordinary call subject to the native call-depth
-limit. No static method information is attached. `NonemptyList.of(...)`, nested
+limits also apply. Result checks run after the body returns; structural tail
+calls defer checked `NonemptyList` results through the runtime trampoline, while
+non-tail calls retain the native call-depth limit. No static method information is attached. `NonemptyList.of(...)`, nested
 or checked mutable binding patterns, unchecked `:~` annotations, and user-defined
 annotations remain unsupported. See the public
 [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
@@ -3430,8 +3430,9 @@ no arguments; wrong receivers and arities use source-located diagnostics, and
 receiver/argument effects retain their normal order.
 
 This increment supports the receiver method only. General List namespace
-functions, the Sequence/Sequenceable annotation protocol and generic sequence
-methods remain gaps. A sequence wrapper is not implicitly a list for indexing,
+functions, the Sequenceable interface protocol and generic sequence methods
+remain gaps. The predicate-only Sequence annotation is supported as described
+below. A sequence wrapper is not implicitly a list for indexing,
 list callbacks or list/call splices; use `for List (x in seq): x` to collect it.
 The existing opaque sequence printer remains an initial representation rather
 than the complete public pretty printer. No dependency is added.
@@ -3442,3 +3443,40 @@ imports, effects and tail returns. `examples/list-sequences.rhm` runs natively
 without compiler/runtime tools in PATH and matches the public reference in the
 optional differential suite. Public specification:
 [Rhombus List.to_sequence](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+
+
+### Sequence predicate annotation
+
+```rhombus
+fun collect(seq :: Sequence) :: List: for List (x in seq): x
+check collect("λ😀".to_sequence()) ~is [Char"λ", Char"😀"]
+def saved :: Sequence = [1, 2, 3].to_sequence()
+check saved ~is_a Sequence
+```
+
+`Sequence` is available in `is_a`/`!is_a`, checked expressions, outer `def`/`let`
+bindings, positional parameters (including defaults), function results, and
+inline `check ... ~is_a`. It accepts all iterable value kinds currently present
+in the native runtime: lists, strings, finite/unbounded ranges, and the reusable
+list/string/range sequence wrappers. Empty containers and empty range sequences
+also match. Other values, including numbers, functions, and namespaces, do not.
+
+This is a constant-time predicate, not a conversion. Checks neither instantiate
+nor consume an iterator, and preserve original shared storage and wrapper
+identity. Checked function results retain structural tail-call lowering and the
+existing innermost-first contract diagnostics. Annotation scope, evaluation
+order, and source locations follow the existing primitive subset.
+
+`Sequence` adds no static element information. `Sequence.assume_of(...)`, general
+sequence constructors/generation, multiple-valued elements, and the Sequenceable
+interface/class protocol remain unsupported. Sequenceable is an interface, not
+an annotation. Types not yet represented by the native runtime (such as maps,
+sets, byte strings, and user-defined sequence classes) remain gaps. The annotation
+name is not a first-class value. Existing list-only indexing/callback/splice
+restrictions still apply to wrappers. No dependency is added.
+
+`examples/sequence-annotations.rhm` covers imports, reusable cursors, defaults,
+contract positions, effects, Unicode strings, bounded/unbounded ranges and
+10,000 checked tail transfers. It runs natively without compiler/runtime tools
+in PATH and is included in the optional public-reference comparison. Public
+specification: [Rhombus sequences](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/sequence.scrbl).
