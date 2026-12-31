@@ -722,7 +722,12 @@ impl Generator {
                 let no = self.scoped(no);
                 format!("if {condition}.truthy() {yes} else {no}")
             }
-            ExprKind::Function { params, rest, body } => {
+            ExprKind::Function {
+                params,
+                rest,
+                result,
+                body,
+            } => {
                 let function = format!("function_{}", self.temp());
                 let required = params.iter().filter(|p| p.default.is_none()).count();
                 let optional = required != params.len();
@@ -752,7 +757,19 @@ impl Generator {
                 if optional {
                     code.push_str("let env = rt.scope(Some(env));\n");
                 }
-                let last = self.tail_block(body, &mut code);
+                let last = if let Some(annotation) = result.as_ref().filter(|a| a.name != "Any") {
+                    // A result check must run after the body returns, so calls
+                    // anywhere in this body use ordinary (non-tail) lowering.
+                    let value = self.block(body, &mut code, false);
+                    format!(
+                        "Step::Return(check_result_annotation({value}, {:?}, {})?)",
+                        annotation.name,
+                        self.site(annotation.span)
+                    )
+                } else {
+                    // Any is always satisfied and must preserve tail transfers.
+                    self.tail_block(body, &mut code)
+                };
                 writeln!(code, "Ok({last})\n}}").unwrap();
                 self.functions.push(code);
                 if rest.is_some() {

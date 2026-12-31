@@ -249,8 +249,13 @@ impl Resolver<'_> {
         &mut self,
         params: &[Parameter],
         rest: &Option<Pattern>,
+        result: &Option<Box<ResultAnnotation>>,
         body: &Block,
     ) -> Result<(), Diagnostic> {
+        // Result annotations are outside the function's parameter/body scope.
+        if let Some(annotation) = result {
+            self.annotation(&annotation.name, annotation.span)?;
+        }
         let mut seen = HashSet::new();
         let mut bindings = vec![];
         for pattern in params.iter().map(|p| &p.pattern).chain(rest.iter()) {
@@ -381,6 +386,20 @@ impl Resolver<'_> {
         }
         Ok(true)
     }
+    fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        if !PRIMITIVE_ANNOTATIONS.contains(&name) {
+            return Err(Diagnostic::new(span, "unsupported primitive annotation"));
+        }
+        if self
+            .scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.contains_key(name))
+        {
+            return Err(Diagnostic::new(span, format!("{name} is shadowed by an expression binding; user-defined annotations are not implemented")));
+        }
+        Ok(())
+    }
     fn expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         if self.depth >= 128 {
             return Err(Diagnostic::new(
@@ -423,20 +442,7 @@ impl Resolver<'_> {
                 ..
             } => {
                 self.expr(value)?;
-                if !PRIMITIVE_ANNOTATIONS.contains(&annotation.as_str()) {
-                    return Err(Diagnostic::new(
-                        *annotation_span,
-                        "unsupported primitive annotation",
-                    ));
-                }
-                if self
-                    .scopes
-                    .iter()
-                    .rev()
-                    .any(|scope| scope.contains_key(annotation))
-                {
-                    return Err(Diagnostic::new(*annotation_span, format!("{annotation} is shadowed by an expression binding; user-defined annotations are not implemented")));
-                }
+                self.annotation(annotation, *annotation_span)?;
             }
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left)?;
@@ -472,7 +478,12 @@ impl Resolver<'_> {
                 self.expr(receiver)?;
                 self.expr(index)?;
             }
-            ExprKind::Function { params, rest, body } => self.function(params, rest, body)?,
+            ExprKind::Function {
+                params,
+                rest,
+                result,
+                body,
+            } => self.function(params, rest, result, body)?,
             ExprKind::Block(body) => self.block(body, &[], false)?,
             ExprKind::For {
                 bindings,

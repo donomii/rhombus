@@ -54,7 +54,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   functions, rational `math.gcd`/`math.lcm` and `math.numerator`/`math.denominator`, and `Char.from_int` are available as qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
-  `value :: Annotation` checks return the original value or a source-located error.
+  `value :: Annotation` checks and single-value function result annotations
+  return the original value or a source-located error.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
   literal patterns, name equality and Unicode ordering within each value kind.
 * Function-style `map`/`for_each` over one or more equal-length lists, with
@@ -1931,3 +1932,54 @@ cover the documented native-only extreme-float behavior. The public reference
 is used only as an optional development oracle, never by the native build or
 runtime. Public API reference:
 [Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+
+## Checked function result annotations
+
+```rhombus
+fun size(xs) :: Int: xs.length()
+fun identity(value) :: Any: value
+fun make(offset = 2) :: Function:
+  fun(value) :: Int: offset + value
+check size([1, 2, 3]) ~is 3
+check make()(3) ~is 5
+```
+
+Named functions and anonymous `fun` expressions accept one checked primitive
+result annotation between their parameter list and body: `fun (...) :: Int: ...`.
+The supported names are the same closed primitive set as `is_a` and expression
+`::` checks. A parenthesized single annotation, such as `:: (Int)`, is also
+accepted. Defaults, required/rest parameter patterns, imports, saved function
+values, callbacks and composition retain their existing behavior.
+
+The body runs once, and its final value is checked without conversion or
+reconstruction. Exactness, signed zero, NaN bits and shared collection storage
+are preserved. A mismatch reports `function result annotation failed` at the
+result annotation's source position, after body effects and before the caller's
+later effects. Errors raised inside the body retain their original source sites.
+
+With a checked result other than `Any`, the body is not in tail position: its
+calls must return before the result can be checked. Recursive calls through
+such a body therefore count toward the existing native non-tail depth limit of
+256. `:: Any` is always satisfied and preserves the usual tail transfers,
+including mutually recursive functions. An annotated wrapper can still call an
+unannotated function that performs its own tail recursion.
+
+Result annotations resolve outside their own parameter and body bindings, so
+`fun f(Int) :: Int: Int` is accepted. Surrounding expression bindings that shadow
+an annotation name are rejected. Declaration-header scope remains conservative:
+this native resolver also rejects a name bound by the annotated definition itself
+or by a later definition in the same surrounding body. The public expander can
+resolve the primitive annotation in those cases. User-defined annotations,
+converters, parameter/binding annotations, `:~`, annotation combinations,
+multiple result values, multi-case declarations and the full static-information
+protocol remain unsupported.
+
+`examples/result-annotations.rhm` covers the successful primitive predicates,
+exact and floating values, exports, defaults, rest/destructuring patterns,
+annotation-name shadowing by parameters and body locals, callbacks, composition,
+body effects and 10,000 native tail transfers. Separate tests cover mismatches,
+inner errors and checked non-tail recursion. The optional public-reference suite
+includes this example; native compilation and execution do not invoke Racket.
+Public specification:
+[Rhombus function declarations and expressions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).

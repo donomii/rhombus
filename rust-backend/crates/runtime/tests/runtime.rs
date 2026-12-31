@@ -4052,3 +4052,69 @@ fn rational_divisors_validate_all_inputs_even_after_zero_and_accept_variadic_cal
         }
     }
 }
+
+#[test]
+fn result_annotation_checks_preserve_storage_float_bits_and_exactness() {
+    use std::rc::Rc;
+    for (original, annotation) in [
+        (Value::string("λ😀"), "String"),
+        (Value::symbol("hello"), "Symbol"),
+        (Value::keyword("hello"), "Keyword"),
+        (Value::list(vec![n("1")]), "List"),
+    ] {
+        let checked = check_result_annotation(original.clone(), annotation, SITE).unwrap();
+        match (&original, &checked) {
+            (Value::String(a), Value::String(b))
+            | (Value::Symbol(a), Value::Symbol(b))
+            | (Value::Keyword(a), Value::Keyword(b)) => assert!(Rc::ptr_eq(a, b)),
+            (Value::List(a), Value::List(b)) => assert!(Rc::ptr_eq(a, b)),
+            _ => panic!(),
+        }
+    }
+    for bits in [
+        0.0f64.to_bits(),
+        (-0.0f64).to_bits(),
+        0x7ff8_0000_0000_0042,
+        f64::INFINITY.to_bits(),
+    ] {
+        let value = Value::Number(rhombus_rust_runtime::number::Number::Inexact(
+            f64::from_bits(bits),
+        ));
+        let checked = check_result_annotation(value, "Flonum", SITE).unwrap();
+        let Value::Number(rhombus_rust_runtime::number::Number::Inexact(value)) = checked else {
+            panic!()
+        };
+        assert_eq!(value.to_bits(), bits);
+    }
+    assert!(check_result_annotation(n("1/3"), "Exact", SITE)
+        .unwrap()
+        .equals(&n("1/3")));
+    assert!(check_result_annotation(n("1.0"), "Integral", SITE)
+        .unwrap()
+        .equals(&n("1.0")));
+    assert!(check_result_annotation(Value::Void, "Any", SITE)
+        .unwrap()
+        .equals(&Value::Void));
+}
+
+#[test]
+fn result_annotation_failures_distinguish_result_context_and_preserve_the_annotation_site() {
+    for (value, annotation, shown) in [
+        (n("1.0"), "Int", "1.0"),
+        (Value::Bool(false), "True", "#false"),
+        (Value::Void, "Never", "#void"),
+        (Value::string("wrong"), "Number", "\"wrong\""),
+    ] {
+        let error = check_result_annotation(value, annotation, SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: function result annotation failed: expected {annotation}; given {shown}"));
+    }
+    let error = check_result_annotation(n("1"), "Missing", SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: unsupported primitive annotation Missing"
+    );
+}

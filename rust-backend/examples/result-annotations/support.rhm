@@ -1,0 +1,9 @@
+#lang rhombus
+fun integral(value = 3) :: Int: value
+fun join(&parts) :: String: String.join(parts, "")
+fun identity(value) :: Any: value
+fun maker(offset) :: Function:
+  fun(value) :: Int: offset + value
+fun tail(n) :: Any:
+  if n == 0 | #false | tail(n - 1)
+export integral join identity maker tail

@@ -2910,3 +2910,78 @@ fn native_rational_divisors_report_domains_and_preserve_argument_effects_after_z
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_result_annotations_support_imports_defaults_patterns_callbacks_and_any_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/result-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native result annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_result_annotations_check_after_body_effects_keep_inner_errors_and_prevent_false_tail_calls(
+) {
+    for (source, expected, output) in [
+        (
+            "fun bad() :: Int:\n  print(\"inside\")\n  1.0\nbad()\nprint(\"unreached\")",
+            "case.rhm:1:14: function result annotation failed: expected Int; given 1.0",
+            "inside",
+        ),
+        (
+            "fun bad() :: Int:\n  error(\"inner failure\")\nbad()",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "fun bad() :: Never: #void\nbad()",
+            "case.rhm:1:14: function result annotation failed: expected Never; given #void",
+            "",
+        ),
+        (
+            "fun bad() :: Int: 1.0\nfun use(a, b): a\nuse(bad(), print(\"unreached\"))",
+            "case.rhm:1:14: function result annotation failed",
+            "",
+        ),
+        (
+            "fun loop() :: Int: loop()\nloop()",
+            "native non-tail call depth limit",
+            "",
+        ),
+        (
+            "fun any_body_error() :: Any:\n  error(\"inner failure\")\nany_body_error()",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

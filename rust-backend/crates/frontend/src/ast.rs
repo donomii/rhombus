@@ -98,6 +98,13 @@ pub struct Parameter {
     pub default: Option<Expr>,
 }
 
+/// A checked, single-value primitive function result annotation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResultAnnotation {
+    pub name: String,
+    pub span: Span,
+}
+
 /// An ordered value or list splice in a call or list construction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
@@ -202,6 +209,7 @@ pub enum ExprKind {
     Function {
         params: Vec<Parameter>,
         rest: Option<Pattern>,
+        result: Option<Box<ResultAnnotation>>,
         body: Block,
     },
     For {

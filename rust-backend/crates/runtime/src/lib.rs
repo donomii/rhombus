@@ -1153,11 +1153,25 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
 /// Check a primitive predicate annotation and return the same value without
 /// conversion or reconstruction, including its shared storage and float bits.
 pub fn check_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
+    check_annotation_context(value, annotation, site, "annotation check failed")
+}
+
+/// Function results use the same predicates and preserve the returned value.
+pub fn check_result_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
+    check_annotation_context(value, annotation, site, "function result annotation failed")
+}
+
+fn check_annotation_context(
+    value: Value,
+    annotation: &str,
+    site: Site,
+    context: &str,
+) -> Result<Value> {
     if annotation_matches(&value, annotation).map_err(|e| e.at(site))? {
         Ok(value)
     } else {
         Err(Error::new(format!(
-            "annotation check failed: expected {annotation}; given {}",
+            "{context}: expected {annotation}; given {}",
             value.repr()
         ))
         .at(site))
