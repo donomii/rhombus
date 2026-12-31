@@ -1450,3 +1450,74 @@ fn native_call_splice_errors_stop_later_operands_and_preserve_callee_order() {
         assert!(!error.contains("later"), "{error}");
     }
 }
+
+#[test]
+fn native_namespace_functions_support_saved_exports_callbacks_unicode_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/native-functions.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native namespace function checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_namespace_function_errors_preserve_argument_effects_and_call_sites() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nChar.from_int(0xD800)",
+            "case.rhm:2:1: Char.from_int expected an exact Unicode scalar",
+            "before",
+        ),
+        (
+            "def convert = Char.from_int\nconvert(65.0)",
+            "case.rhm:2:1: Char.from_int expected an exact Unicode scalar",
+            "",
+        ),
+        (
+            "Char.from_int()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Char.from_int(65, print(\"argument\"))",
+            "expected 1 arguments; got 2",
+            "argument",
+        ),
+        (
+            "math.product(0, \"bad\", print(\"last\"))",
+            "case.rhm:1:1: expected a number",
+            "last",
+        ),
+        (
+            "def sum = math.sum\nsum(1, \"bad\")",
+            "case.rhm:2:1: expected a number",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

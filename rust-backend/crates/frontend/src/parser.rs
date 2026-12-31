@@ -441,7 +441,7 @@ impl Parser {
                     kind: ExprKind::Unary { op, value },
                 }
             }
-            Kind::Ident(ref name) if name == "Char" => {
+            Kind::Ident(ref name) if name == "Char" && !self.at(&Kind::Dot) => {
                 let (value, end) = self.character_literal()?;
                 Expr {
                     kind: ExprKind::Char(value),

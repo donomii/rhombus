@@ -1,0 +1,4 @@
+#lang rhombus
+fun sum(& xs): xs.reverse()
+fun from_int(x): x + 1
+export sum from_int

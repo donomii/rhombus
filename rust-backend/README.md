@@ -50,7 +50,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Arbitrary-precision exact integers and rational arithmetic through `rust-num`;
   floating-point numbers, arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
-  exact integer to a float before comparing.
+  exact integer to a float before comparing. Native `math.sum`/`math.product`
+  functions and `Char.from_int` are available as qualified calls and function values.
 * Strings with Unicode scalar indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, variadic `append`, and
   `utf8_length` methods.
@@ -372,8 +373,9 @@ absorber, including when the other operand is infinite or NaN.
 
 These are fixed reducer forms, following the public
 [Rhombus number reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
-The `math` namespace is not a first-class runtime value: standalone `math.sum(...)`
-and `math.product(...)` calls, namespace aliases, and custom reducer bindings
+Standalone `math.sum(...)`/`math.product(...)` calls and saving those function
+values are supported as described below. These fixed reducer forms require the
+unshadowed built-in `math` prefix; custom reducer bindings and namespace aliases
 remain unsupported. Existing environment arena limits still apply.
 `examples/numeric-reducers.rhm` covers empty, exact, inexact and ordered reductions,
 guards, Unicode string and stepped range sequences, nested loops, effects and
@@ -560,10 +562,48 @@ nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
 `to_string(ch)` continues to return the single-character string.
 
 This implements the fixed character literal form, patterns, ordering and
-receiver-style `to_int` operation. `Char.from_int`, `Char.method(...)` namespace
-forms, annotations, repetitions, case conversion, Unicode classifications and
+receiver-style `to_int` operation, plus `Char.from_int` as described below.
+Other `Char.method(...)` namespace forms, annotations, repetitions, case conversion, Unicode classifications and
 grapheme operations remain unsupported. See `examples/characters.rhm` for native
 and optional public-reference checks, including 10,000 tail transfers.
+
+## Qualified native functions
+
+```rhombus
+check math.sum(1/3, 1/6) ~is 1/2
+check math.product(& 1..=5) ~is 120
+def convert = Char.from_int
+check [65, 955, 128512].map(convert) ~is [Char"A", Char"λ", Char"😀"]
+```
+
+`math.sum` and `math.product` accept any number of positional numeric arguments,
+starting with exact `0` and `1`. Accumulation follows argument order and shares
+the numeric rules of the corresponding loop reducers. Argument expressions and
+call splices finish before native value validation. Every supplied value must be
+a number, including arguments following an exact zero product.
+
+`Char.from_int` accepts one exact integer Unicode scalar: `0..=0x10FFFF`, excluding
+`0xD800..=0xDFFF`. Inexact integers, fractions, negatives, surrogates and values
+above the Unicode limit are errors. NUL and supplementary characters are
+supported; conversion uses Rust's scalar validation without narrowing or wrapping
+arbitrary-precision inputs.
+
+The three qualified names can be saved, exported, passed as callbacks/defaults,
+and used in native tail calls. Only the function members are expression values;
+bare `math`/`Char` namespaces and namespace-value aliases are unsupported. Lexical
+bindings and imports shadow the built-in prefixes. Imported aliases named `math`
+or `Char` use their own exports, with the ordinary static checks and runtime
+export guards; they never silently fall back to native members. General fields
+on ordinary shadowing values and the full separate binding-space protocol remain
+gaps. Other native namespace members are rejected explicitly.
+
+The implementation uses immutable native export slots alongside the existing
+live user export bindings. It adds no dependencies or Racket runtime path. Public
+references are the [number reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [character reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl).
+`examples/native-functions.rhm` covers exact/inexact results, saved exports,
+import shadowing, callbacks, scalar boundaries, splices, defaults, closures and
+10,000 native tail transfers, including an optional public-reference comparison.
 
 ## Unicode string operations
 

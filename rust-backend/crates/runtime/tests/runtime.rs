@@ -1431,3 +1431,102 @@ fn list_callback_methods_check_receivers_arity_and_preserve_string_find() {
         .unwrap()
         .equals(&n("2")));
 }
+
+#[test]
+fn native_aggregate_functions_keep_order_exactness_and_validate_after_zero() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get(env, "math", SITE).unwrap();
+    let sum = rt.member(prefix.clone(), "sum", SITE).unwrap();
+    let product = rt.member(prefix, "product", SITE).unwrap();
+    for (function, args, expected) in [
+        (sum.clone(), vec![], "0"),
+        (product.clone(), vec![], "1"),
+        (sum.clone(), vec![n("1/3"), n("1/6")], "1/2"),
+        (sum.clone(), vec![n("-0.0")], "-0.0"),
+        (sum, vec![n("1e16"), n("-1e16"), n("1.0")], "1.0"),
+        (product.clone(), vec![n("0"), n("1.0")], "0"),
+    ] {
+        assert!(rt.call(function, args, SITE).unwrap().equals(&n(expected)));
+    }
+    let error = rt
+        .call(product, vec![n("0"), Value::string("bad")], SITE)
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+}
+
+#[test]
+fn native_character_constructor_checks_exact_unicode_scalar_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get(env, "Char", SITE).unwrap();
+    let convert = rt.member(prefix, "from_int", SITE).unwrap();
+    for (input, expected) in [
+        ("0", '\0'),
+        ("65/1", 'A'),
+        ("955", 'λ'),
+        ("128512", '😀'),
+        ("55295", '\u{d7ff}'),
+        ("57344", '\u{e000}'),
+        ("1114111", '\u{10ffff}'),
+    ] {
+        assert!(rt
+            .call(convert.clone(), vec![n(input)], SITE)
+            .unwrap()
+            .equals(&Value::Char(expected)));
+    }
+    for input in [
+        "-1",
+        "1/2",
+        "65.0",
+        "55296",
+        "57343",
+        "1114112",
+        "1000000000000000000000000000000000000000",
+    ] {
+        let error = rt
+            .call(convert.clone(), vec![n(input)], SITE)
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .to_string()
+                .starts_with("unit.rhm:3:7: Char.from_int expected an exact Unicode scalar"),
+            "{input}: {error}"
+        );
+    }
+    assert!(rt.call(convert.clone(), vec![], SITE).is_err());
+    assert!(rt.call(convert, vec![n("65"), n("66")], SITE).is_err());
+}
+
+#[test]
+fn native_function_exports_are_unary_callbacks_and_do_not_bypass_user_exports() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let math = rt.get(env, "math", SITE).unwrap();
+    let char_prefix = rt.get(env, "Char", SITE).unwrap();
+    let sum = rt.member(math.clone(), "sum", SITE).unwrap();
+    let convert = rt.member(char_prefix, "from_int", SITE).unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![convert.clone()], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![])));
+    assert!(rt
+        .method(Value::list(vec![n("65")]), "map", vec![convert], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![Value::Char('A')])));
+    assert!(rt
+        .method(Value::list(vec![n("2")]), "map", vec![sum], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("2")])));
+    assert!(rt.member(math, "unknown", SITE).is_err());
+    let user = Value::module_bindings(vec![]);
+    assert!(rt.member(user.clone(), "sum", SITE).is_err());
+    rt.declare(env, "math", false);
+    rt.initialize(env, "math", user.clone());
+    assert!(rt.get(env, "math", SITE).unwrap().equals(&user));
+}
