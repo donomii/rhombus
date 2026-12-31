@@ -189,9 +189,18 @@ impl Parser {
                 ));
             }
             let actual = self.expr(0)?;
-            self.expect(Kind::Op("~is".into()), "expected ~is in a check")?;
-            let expected = self.expr(0)?;
-            StmtKind::Check { actual, expected }
+            if self.at(&Kind::Keyword("is_a".into())) {
+                self.bump();
+                let (name, span) = self.primitive_annotation()?;
+                StmtKind::CheckType {
+                    actual,
+                    annotation: PrimitiveAnnotation { name, span },
+                }
+            } else {
+                self.expect(Kind::Op("~is".into()), "expected ~is or ~is_a in a check")?;
+                let expected = self.expr(0)?;
+                StmtKind::Check { actual, expected }
+            }
         } else if matches!(&self.token().kind, Kind::Ident(_))
             && self
                 .tokens

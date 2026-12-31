@@ -94,6 +94,7 @@ fn native_output_matches_the_public_reference() {
         "exponential-constant",
         "logarithms",
         "real-components",
+        "type-checks",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

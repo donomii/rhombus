@@ -5071,3 +5071,77 @@ fn native_real_components_reject_zero_angle_contracts_and_bad_callback_arity() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_type_checks_preserve_scopes_single_evaluation_void_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/type-checks.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native type check checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_type_checks_fail_with_expected_type_value_and_original_source_site() {
+    for (source, expected, output) in [
+        (
+            "check 1.0 ~is_a Int\nprintln(\"after\")",
+            "case.rhm:1:1: check failed: expected Int; given 1.0",
+            "",
+        ),
+        (
+            "check \"x\" ~is_a Number",
+            "check failed: expected Number; given \"x\"",
+            "",
+        ),
+        (
+            "check [] ~is_a NonemptyList",
+            "check failed: expected NonemptyList; given []",
+            "",
+        ),
+        (
+            "fun run():\n  check #void ~is_a Never\nrun()",
+            "case.rhm:2:3: check failed: expected Never; given #void",
+            "",
+        ),
+        (
+            "fun actual():\n  print(\"once\")\n  #false\ncheck actual() ~is_a True",
+            "case.rhm:4:1: check failed: expected True; given #false",
+            "once",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\ncheck bad() ~is_a Int",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

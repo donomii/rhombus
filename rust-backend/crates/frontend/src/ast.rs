@@ -58,6 +58,10 @@ pub enum StmtKind {
         name: String,
         value: Expr,
     },
+    CheckType {
+        actual: Expr,
+        annotation: PrimitiveAnnotation,
+    },
     Check {
         actual: Expr,
         expected: Expr,

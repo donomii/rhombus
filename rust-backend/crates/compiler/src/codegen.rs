@@ -299,6 +299,17 @@ impl Generator {
                     .unwrap();
                     "Value::Void".to_owned()
                 }
+                StmtKind::CheckType { actual, annotation } => {
+                    let actual = self.expr(actual, out);
+                    writeln!(
+                        out,
+                        "check_type({actual}, {:?}, {})?;",
+                        annotation.name,
+                        self.site(stmt.span)
+                    )
+                    .unwrap();
+                    "Value::Void".to_owned()
+                }
                 StmtKind::Check { actual, expected } => {
                     let a = self.expr(actual, out);
                     let b = self.expr(expected, out);
