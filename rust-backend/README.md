@@ -69,7 +69,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, real square roots through `math.sqrt`, real trigonometry through
+  functions, real `math.exp` and the numeric `math.pi` constant, real square roots through `math.sqrt`, real trigonometry through
   `math.sin`/`math.cos`/`math.tan` and real inverse trigonometry through
   `math.asin`/`math.acos`/`math.atan`, rational `math.gcd`/`math.lcm`
   and `math.numerator`/`math.denominator`,
@@ -3039,3 +3039,52 @@ quadrants. Native regressions test invalid domains, zero coordinates, arity and
 effect ordering without compilers or runtimes on PATH. Public references:
 [Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust inverse tangent](https://doc.rust-lang.org/std/primitive.f64.html#method.atan2).
+
+
+## Real exponential and pi
+
+```rhombus
+check math.exp(0) ~is 1
+check math.exp(-0.0) ~is 1.0
+check math.pi ~is 3.141592653589793
+check math.pi is_a Flonum ~is #true
+```
+
+`math.exp(value)` is a first-class unary native function over the supported real
+numbers. Exact zero produces exact one; every other input produces an inexact
+result after conversion through the existing binary64 path and Rust `f64::exp`.
+Both floating zeros produce inexact one, positive infinity produces infinity,
+negative infinity produces positive floating zero, and NaN produces NaN.
+
+Large positive exact inputs can overflow to infinity and large negative inputs
+can underflow to zero. A tiny nonzero exact input can round to floating zero
+before exponentiation and consequently produce inexact one. The function is not
+an arbitrary-precision exponential and does not promise correctly rounded
+results across hosts. Rust's documented host-dependent precision applies;
+nontrivial reference comparisons use a tolerance. No NaN-payload guarantee is made.
+
+`math.pi` is an inexact number supplied by Rust's standard binary64 pi constant.
+It can be saved, exported, captured, checked with numeric annotations, or passed
+to the existing real trigonometric functions. It is a value rather than a
+function: calling it or using it as a callback reports a source-located error,
+including on empty callback collections. Native namespaces now support immutable
+constant exports alongside function exports; module binding exports retain their
+existing environment lookup behavior. Imported and lexical `math` names retain
+precedence over the native namespace, and bare native namespace values remain
+unsupported by the frontend.
+
+Exponential aliases, defaults, imports, callbacks, composition, positional splices
+and native tail transfers follow existing evaluation order and contracts. The
+runtime adds no dependency. Complex inputs/results, logarithms, receiver-style
+numeric methods, static numeric specialization and additional math constants
+remain gaps.
+
+`examples/exponential-constant.rhm` matches public Rhombus with empty stderr and
+is registered in the optional reference suite. It covers numeric constant type,
+trigonometric use, exactness, rational and huge/tiny inputs, signed zero,
+infinities/NaN, imports/shadowing, defaults, callbacks, effects and 10,000 tail
+transfers. Runtime tests also cover subnormal/overflow/underflow float inputs and
+constant-versus-function contracts. Native failures check arity, types, callback
+validation and argument effects without compilers or runtimes on PATH.
+Public references: [Rhombus numeric functions and pi](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [Rust exponential](https://doc.rust-lang.org/std/primitive.f64.html#method.exp).

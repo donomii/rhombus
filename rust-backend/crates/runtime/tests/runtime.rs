@@ -6587,3 +6587,90 @@ fn inverse_trigonometry_checks_source_contracts_and_callback_arity() {
         )
         .is_err());
 }
+
+#[test]
+fn exponential_preserves_exact_zero_and_float_special_values() {
+    use number::Number;
+    assert!(Number::integer(0).exponential().equals(&Number::integer(1)));
+    for value in [
+        0.0,
+        -0.0,
+        0.5,
+        -0.5,
+        1.0,
+        -1.0,
+        709.0,
+        710.0,
+        -745.0,
+        -746.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        let Number::Inexact(actual) = Number::Inexact(value).exponential() else {
+            panic!()
+        };
+        let expected = value.exp();
+        if expected.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+    }
+    let huge = num_bigint::BigInt::from(10u8).pow(400);
+    for (value, expected) in [
+        (
+            num_rational::BigRational::from_integer(huge.clone()),
+            f64::INFINITY,
+        ),
+        (num_rational::BigRational::from_integer(-huge.clone()), 0.0),
+        (
+            num_rational::BigRational::new(num_bigint::BigInt::from(1), huge),
+            1.0,
+        ),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).exponential() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn native_math_exports_pi_as_a_number_and_exp_as_a_checked_unary_function() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let pi = rt.member(namespace.clone(), "pi", SITE).unwrap();
+    let Value::Number(number::Number::Inexact(value)) = &pi else {
+        panic!("pi must be an inexact number")
+    };
+    assert_eq!(value.to_bits(), std::f64::consts::PI.to_bits());
+    assert!(pi.equals(&rt.member(namespace.clone(), "pi", SITE).unwrap()));
+    assert!(rt.call(pi.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![pi], SITE)
+        .is_err());
+    let function = rt.member(namespace, "exp", SITE).unwrap();
+    assert!(rt
+        .call(function.clone(), vec![n("0")], SITE)
+        .unwrap()
+        .equals(&n("1")));
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+        .is_err());
+    for args in [
+        vec![],
+        vec![n("0"), n("1")],
+        vec![Value::string("0")],
+        vec![Value::Bool(false)],
+    ] {
+        let error = rt.call(function.clone(), args, SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+}

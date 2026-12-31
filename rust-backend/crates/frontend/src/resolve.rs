@@ -397,6 +397,8 @@ impl Resolver<'_> {
                     | "max"
                     | "abs"
                     | "sqrt"
+                    | "exp"
+                    | "pi"
                     | "asin"
                     | "acos"
                     | "atan"

@@ -3450,3 +3450,18 @@ fn inverse_trigonometry_resolves_aliases_optional_atan_and_shadowed_imports() {
         assert_eq!(paths.into_inner(), [format!("math.{name}")]);
     }
 }
+
+#[test]
+fn exponential_and_pi_resolve_native_values_and_preserve_import_shadowing() {
+    check("def pi = math.pi\ndef exp = math.exp\nmath.sin(pi)\nexp(& [0])\n[].map(exp)\ncheck pi is_a Flonum ~is #true").unwrap();
+    assert!(check("math.exp(missing)").is_err());
+    assert!(check("math.exp(0, ~extra: 1)").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.pi\nmath.exp(0)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.pi", "math.exp"]);
+}
