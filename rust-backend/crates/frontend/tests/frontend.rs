@@ -1462,3 +1462,91 @@ fn list_sort_resolves_callbacks_splices_and_imported_prefixes() {
         assert!(check(source).err().unwrap().message.contains(message));
     }
 }
+
+#[test]
+fn while_lowers_to_an_endless_void_loop_with_an_initial_source_located_break_guard() {
+    let expr = expression("while 0:\n  keep_when #true\n  skip_when #false\n  break_when #false\n  final_when #true\n  9");
+    let ExprKind::For {
+        bindings,
+        guards,
+        body,
+        reducer,
+    } = expr.kind
+    else {
+        panic!()
+    };
+    assert!(bindings.is_empty());
+    assert_eq!(reducer, ForReducer::Void);
+    assert_eq!(guards.len(), 5);
+    assert_eq!(guards[0].kind, ForGuardKind::Break);
+    assert_eq!((guards[0].span.line, guards[0].span.column), (1, 7));
+    assert!(
+        matches!(&guards[0].condition.kind, ExprKind::Unary { op, value } if op == "!" && matches!(&value.kind, ExprKind::Number(n) if n == "0"))
+    );
+    assert_eq!(guards[1].kind, ForGuardKind::Keep);
+    assert_eq!(guards[2].kind, ForGuardKind::Skip);
+    assert_eq!(guards[3].kind, ForGuardKind::Break);
+    assert_eq!(guards[4].kind, ForGuardKind::Final);
+    assert_eq!(body.len(), 1);
+    check("def mutable i = 0\nwhile (block: i < 3): i := i + 1").unwrap();
+}
+
+#[test]
+fn while_rejects_malformed_clauses_scope_leaks_and_excessive_nesting() {
+    for (source, expected) in [
+        ("while #true", "expected : before a while body"),
+        ("while #true:\n", "expected an indented while body"),
+        (
+            "while #true:\n  1\n  break_when #true",
+            "while guard clauses must precede body",
+        ),
+        (
+            "while #false:\n  each x in [1]\n  x",
+            "each and keep_let clauses are not implemented",
+        ),
+        ("while missing: 1", "unbound identifier missing"),
+        ("while hidden: def hidden = 1", "unbound identifier hidden"),
+        (
+            "while #false: def hidden = 1\nhidden",
+            "unbound identifier hidden",
+        ),
+        (
+            "while #false: let hidden = 1",
+            "a local body cannot end with let",
+        ),
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains(expected), "{source}: {error:?}");
+    }
+    for source in [
+        format!("{}0", "while #false: ".repeat(200)),
+        format!(
+            "{}{}0{}",
+            "(".repeat(50),
+            "while #false: for (x in []): ".repeat(200),
+            ")".repeat(50)
+        ),
+    ] {
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
+    let guards = "  keep_when #true\n".repeat(64);
+    check(&format!("while #false:\n{guards}  1")).unwrap();
+    let error = check(&format!("while #false:\n{guards}  final_when #false\n  1")).unwrap_err();
+    assert!(error.message.contains("64 guard clauses"));
+}
+
+#[test]
+fn while_imported_member_checks_visit_the_condition_guards_and_body_even_when_unreachable() {
+    use std::cell::RefCell;
+    let program = check("import \"other.rhm\" as m\nwhile m.test():\n  keep_when m.keep\n  skip_when m.skip\n  break_when m.stop\n  final_when m.last\n  m.body()").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["m.test", "m.keep", "m.skip", "m.stop", "m.last", "m.body"]
+    );
+}
