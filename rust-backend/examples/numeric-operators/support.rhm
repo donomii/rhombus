@@ -1,0 +1,4 @@
+#lang rhombus
+fun less(a, b): a .< b
+fun equal(a, b): a .= b
+export less equal
