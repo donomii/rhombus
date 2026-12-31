@@ -2245,3 +2245,48 @@ fn native_membership_errors_evaluate_left_then_right_and_preserve_inner_location
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_precedence_supports_ungrouped_membership_equality_bounds_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-precedence.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range precedence checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_precedence_errors_preserve_inner_bound_and_operand_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n1 in 0 .. print(\"end\")", "case.rhm:2:6: range expected an exact integer", "beforeend"),
+        ("print(\"before\")\n2.0 in 0 ..", "case.rhm:2:1: range expected an exact integer", "before"),
+        ("fun fail():\n  print(\"start\")\n  error(\"bound failed\")\n1 in fail() .. print(\"end\")", "case.rhm:3:3: bound failed", "start"),
+        ("print(\"before\")\n(1 .. 2) < 3", "case.rhm:2:1: expected a number", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

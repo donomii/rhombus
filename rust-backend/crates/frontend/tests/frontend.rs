@@ -981,7 +981,6 @@ fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
         "3 >..= 1",
         "1..2..3",
         "1..=2..3",
-        "1..2 == 1..2",
         "1 < 2..3",
         "1..2 < 3",
         "-3..-1",
@@ -1905,14 +1904,86 @@ fn membership_operators_resolve_operands_and_keep_bounded_reader_diagnostics() {
         "1 in [] !in []",
         "1 !in [] in []",
         "1 in [] == #true",
-        "1 in 0 .. 2",
-        "1 !in 0 .. 2",
-        "1 .. 2 in []",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
     check("(1 in [1]) in [#true]\n1 in (0 .. 2)\n(1 .. 2) in [1 .. 2]\n(1 !in []) == #true")
         .unwrap();
     let source = format!("{}1 in [1]{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_enumeration_binds_before_membership_and_equality_after_arithmetic() {
+    let expr = expression("1 + 1 in 0 .. 3 * 2");
+    let ExprKind::Binary { op, left, right } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "in");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "+"));
+    assert_eq!((right.span.start, right.span.end), (9, 19));
+    let ExprKind::Binary { op, right, .. } = right.kind else {
+        panic!()
+    };
+    assert_eq!(op, "..");
+    assert!(matches!(right.kind, ExprKind::Binary { ref op, .. } if op == "*"));
+    for source in [
+        "1..2 == 1..2",
+        "1..=2 != 1..3",
+        "1 .. 2 in [1 .. 2]",
+        "2 !in 0 .. 2",
+        "1 .. == 1 ..",
+        "2 in 1 ..",
+        "1 .. in [1 ..]",
+        "1 .. !in [1 ..]",
+        "1 .. == 1 .. && #true",
+        "0 in 0 .. || #false",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn postfix_unbounded_ranges_end_at_weaker_operators_and_preserve_their_own_span() {
+    let expr = expression("1 .. == 1 ..");
+    let ExprKind::Binary { op, left, right } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "==");
+    assert!(matches!(left.kind, ExprKind::RangeFrom { .. }));
+    assert!(matches!(right.kind, ExprKind::RangeFrom { .. }));
+    assert_eq!((left.span.start, left.span.end), (0, 4));
+    assert_eq!((right.span.start, right.span.end), (8, 12));
+    for source in [
+        "1 .. +& \"suffix\"",
+        "1 .. || #false",
+        "1 .. && 2",
+        "check 1 .. == 1 .. ~is #true",
+        "for List (x in 0 .. 3): x in 1 ..",
+        "[1 .. == 1 .., 1 in 0 ..]",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn range_precedence_preserves_unrelated_operator_and_chain_diagnostics() {
+    for source in [
+        "1 < 2 .. 3",
+        "1 .. 2 < 3",
+        "1 <= 2 ..= 3",
+        "1 ..= 2 >= 3",
+        "1 .. < 3",
+        "1 > 2 ..",
+        "1 .. 2 .. 3",
+        "1 .. 2 ..",
+        "1 .. == 1 .. == 1 ..",
+        "1 in 0 .. 3 !in []",
+        "1 .. compose List",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    check("(1 .. 2) < 3\n1 < (2 .. 3)\n(1 ..) compose List").unwrap();
+    let source = format!("{}1 in 0 ..{}", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }

@@ -686,10 +686,12 @@ with spaces, such as `1 .. 3` or `1 ..= 3`. String `contains` retains its existi
 behavior. `examples/ranges.rhm` covers these rules, mixed parallel sequences,
 large bounds, evaluation order, captures, modules and native tail transfers.
 
-The bounded reader binds arithmetic inside range bounds. It currently requires
-parentheses when combining range and comparison/equality operators, for example
-`(1..3) == (1..3)`, and rejects chained ranges. Use parentheses around a range
-receiver before calling methods, and spaces before a negative upper bound:
+The reader binds arithmetic inside range bounds, and ranges before equality
+and membership operators. Forms such as `1 .. 3 == 1 .. 3` and
+`2 in 1 .. 3` work without extra parentheses. Chained ranges are rejected;
+ranges mixed with order comparisons (`<`, `<=`, `>`, `>=`) still require explicit
+parentheses because those operator orders are unrelated. Use parentheses around
+a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
 descending ranges and range binding patterns,
 constructors other than `Range.from` and range set operations are not implemented. The
@@ -798,9 +800,11 @@ within the collection. String bounds count Unicode scalars. Explicit bounded
 syntax such as `1 .. #inf` still requires an exact integer ending point and is
 an error; use `1 ..` instead.
 
-The bounded reader recognizes an omitted ending point at a delimiter, clause or
-statement boundary, or before `~is`. Parenthesize a range when combining it with
-other operators or calling methods. Omitted lower bounds, fully unbounded ranges,
+The reader recognizes an omitted ending point at a delimiter, clause or
+statement boundary, before `~is`, or before a weaker operator. For example,
+`2 in 1 ..`, `1 .. == 1 ..`, and `1 .. +& "suffix"` are supported. Range method
+receivers and mixtures with unrelated operator orders still need parentheses.
+Omitted lower bounds, fully unbounded ranges,
 exclusive lower bounds, descending ranges and range binding patterns remain
 unsupported. `examples/unbounded-ranges.rhm` covers guards, reducers, independent
 cursors, huge steps, slices, captures, exports, effects and native tail calls.
@@ -1077,11 +1081,13 @@ unbounded ranges work without conversion to a list or sequence. `!in` negates a
 successful test and does not suppress type errors. Neither operator changes its
 operands.
 
-Arithmetic binds inside the left operand; membership binds before `&&` and `||`.
-The bounded reader requires parentheses around range operands and around mixed
-or chained comparison/membership expressions: write `n in (0 .. 3)` and
-`(n in xs) == #true`. Unparenthesized range membership such as `n in 0 .. 3` is
-not yet supported. `!in` is parsed as the `!` and `in` token combination, so
+Arithmetic binds inside range bounds; ranges bind before membership, and
+membership binds before `&&` and `||`. Both `n in 0 .. 3` and `n in 0 ..` are
+supported. The bounded reader still requires parentheses around mixed or chained
+comparison/membership expressions, such as `(n in xs) == #true`.
+`examples/range-precedence.rhm` exercises finite/unbounded range membership and
+equality, defaults, loop guards, operand order, and native tail transfers.
+`!in` is parsed as the `!` and `in` token combination, so
 spacing between them is accepted. The `in` separator in `for` headers retains
 its existing meaning, and membership expressions work in loop bodies/guards,
 conditions, closures, module functions, defaults, and tail-return expressions.
