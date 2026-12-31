@@ -692,16 +692,11 @@ fn iteration_retains_shared_storage_and_locates_unsupported_sequences() {
         .unwrap()
         .next()
         .is_none());
-    for value in [
-        n("1"),
-        Value::string("abc"),
-        Value::Void,
-        Value::Bool(false),
-    ] {
+    for value in [n("1"), Value::Void, Value::Bool(false)] {
         let error = iteration_sequence(value, SITE).err().unwrap();
         assert!(error
             .to_string()
-            .starts_with("unit.rhm:3:7: for expected a list or range sequence"));
+            .starts_with("unit.rhm:3:7: for expected a list, string or range sequence"));
     }
 }
 
@@ -1207,5 +1202,91 @@ fn character_to_int_preserves_unicode_scalar_values_and_validates_receivers_and_
             error.to_string(),
             "unit.rhm:3:7: to_int expected a character"
         );
+    }
+}
+
+#[test]
+fn string_cursors_share_storage_and_yield_complete_unicode_scalars_independently() {
+    use std::rc::Rc;
+    let storage: Rc<str> = Rc::from("a😀é\0");
+    let mut first = iteration_sequence(Value::String(storage.clone()), SITE).unwrap();
+    assert_eq!(Rc::strong_count(&storage), 2);
+    let mut second = iteration_sequence(Value::String(storage.clone()), SITE).unwrap();
+    assert_eq!(Rc::strong_count(&storage), 3);
+    assert!(first.next().unwrap().equals(&Value::Char('a')));
+    assert!(first.next().unwrap().equals(&Value::Char('😀')));
+    assert!(second.next().unwrap().equals(&Value::Char('a')));
+    drop(storage);
+    assert!(first.next().unwrap().equals(&Value::Char('e')));
+    assert!(first.next().unwrap().equals(&Value::Char('\u{301}')));
+    assert!(first.next().unwrap().equals(&Value::Char('\0')));
+    assert!(first.next().is_none());
+    assert!(first.next().is_none());
+    assert!(second.next().unwrap().equals(&Value::Char('😀')));
+    let mut empty = iteration_sequence(Value::string(""), SITE).unwrap();
+    assert!(empty.next().is_none());
+    assert!(empty.next().is_none());
+}
+
+#[test]
+fn string_sequence_values_are_reusable_identity_values_with_shared_storage() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let storage: Rc<str> = Rc::from("😀\u{200d}文");
+    let seq = rt
+        .method(Value::String(storage.clone()), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(Rc::strong_count(&storage), 2);
+    assert!(seq.equals(&seq.clone()));
+    let other = rt
+        .method(Value::String(storage.clone()), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(!seq.equals(&other));
+    assert_eq!(seq.to_string(), "Sequence.make(...)");
+    let expected = Value::list(vec![
+        Value::Char('😀'),
+        Value::Char('\u{200d}'),
+        Value::Char('文'),
+    ]);
+    for _ in 0..2 {
+        let values = iteration_sequence(seq.clone(), SITE).unwrap().collect();
+        assert!(Value::list(values).equals(&expected));
+    }
+    assert!(!seq.equals(&Value::String(storage)));
+}
+
+#[test]
+fn explicit_string_list_conversion_and_sequence_arity_preserve_nonlistable_strings() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, chars) in [
+        ("", vec![]),
+        ("a😀é\0", vec!['a', '😀', 'e', '\u{301}', '\0']),
+        ("\u{10ffff}", vec!['\u{10ffff}']),
+    ] {
+        let value = rt
+            .method(Value::string(text), "to_list", vec![], SITE)
+            .unwrap();
+        assert!(value.equals(&Value::list(chars.into_iter().map(Value::Char).collect())));
+    }
+    for method in ["to_list", "to_sequence"] {
+        let error = rt
+            .method(Value::string(""), method, vec![n("1")], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: expected 0 arguments; got 1"
+        );
+    }
+    let sequence = rt
+        .method(Value::string("abc"), "to_sequence", vec![], SITE)
+        .unwrap();
+    for value in [Value::string("abc"), Value::string(""), sequence] {
+        let mut args = vec![n("7")];
+        let error = splice_arguments(&mut args, value, SITE).unwrap_err();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a list");
+        assert_eq!(args.len(), 1);
     }
 }

@@ -7,15 +7,26 @@ use std::ops::Range;
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "find" | "contains" | "starts_with" | "ends_with" | "utf8_length" => true,
-        "append" | "slice" => matches!(receiver, Value::String(_)),
+        "append" | "slice" | "to_list" | "to_sequence" => matches!(receiver, Value::String(_)),
         _ => false,
     };
     supported.then(|| call(receiver, name, args))
 }
 
 fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
-    let text = receiver.as_string()?;
+    let Value::String(storage) = receiver else {
+        return Err(Error::new("expected a string"));
+    };
+    let text = storage.as_ref();
     match name {
+        "to_list" => {
+            arity(args, 0)?;
+            Ok(Value::list(text.chars().map(Value::Char).collect()))
+        }
+        "to_sequence" => {
+            arity(args, 0)?;
+            Ok(crate::range::string_sequence(storage.clone()))
+        }
         "append" => {
             let mut result = text.to_owned();
             for arg in args {

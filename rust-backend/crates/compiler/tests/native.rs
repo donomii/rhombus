@@ -722,12 +722,12 @@ fn native_for_errors_stop_later_effects_and_preserve_sequence_pattern_and_body_s
     for (source, expected, output) in [
         (
             "print(\"before\")\nfor (x in 1, y in error(\"later\")): print(\"body\")",
-            "case.rhm:2:11: for expected a list or range sequence",
+            "case.rhm:2:11: for expected a list, string or range sequence",
             "before",
         ),
         (
             "print(\"before\")\nfor (x in [], y in 1): print(\"body\")",
-            "case.rhm:2:20: for expected a list or range sequence",
+            "case.rhm:2:20: for expected a list, string or range sequence",
             "before",
         ),
         (
@@ -897,7 +897,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor fold([x] = []) (n in 9): x",
-            "for expected a list or range sequence",
+            "for expected a list, string or range sequence",
             "before",
         ),
         (
@@ -912,7 +912,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor any (n in [] , _ in 1): error(\"body\")",
-            "for expected a list or range sequence",
+            "for expected a list, string or range sequence",
             "before",
         ),
         (
@@ -973,7 +973,7 @@ fn native_for_guard_errors_preserve_pattern_condition_body_order_and_output() {
         ("print(\"before\")\nfor ([x] in [[]]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:6: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor fold([x] = []) (n in [1]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor (n in [0, 1, 2]):\n  keep_when n == 1\n  print(n)\n  error(\"body failed\")", "body failed", "before1"),
-        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list or range sequence", "before"),
+        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list, string or range sequence", "before"),
     ] {
         let (_temp, binary) = native(source);
         let result = Command::new(binary).output().unwrap();
@@ -1202,6 +1202,68 @@ fn native_character_errors_preserve_prior_output_and_source_locations() {
         let result = Command::new(binary).output().unwrap();
         assert!(!result.status.success());
         assert_eq!(result.stdout, b"before");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_sequences_support_unicode_reuse_modules_reducers_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-sequences.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string sequence checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_sequence_errors_keep_arity_pattern_sites_and_nonlistable_rules() {
+    for (source, expected) in [
+        (
+            "print(\"before\")\n\"😀\".to_sequence(1)",
+            "case.rhm:2:1: expected 0 arguments",
+        ),
+        (
+            "print(\"before\")\n\"\".to_list(1)",
+            "case.rhm:2:1: expected 0 arguments",
+        ),
+        (
+            "print(\"before\")\nfor (Char\"a\" in \"ab\"): print(\"body\")",
+            "case.rhm:2:6: literal binding pattern did not match",
+        ),
+        (
+            "print(\"before\")\n[& \"😀\".to_sequence(), print(\"later\")]",
+            "case.rhm:2:2: expected a list",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        let expected_output = if source.contains("Char\"a\"") {
+            b"beforebody".as_slice()
+        } else {
+            b"before".as_slice()
+        };
+        assert_eq!(result.stdout, expected_output);
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains(expected), "{error}");
         assert!(!error.contains("panicked"), "{error}");

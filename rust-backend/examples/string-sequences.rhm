@@ -1,0 +1,55 @@
+#lang rhombus
+import "string-sequences/source.rhm" as source
+
+def text = "a😀é\0"
+def expected = [Char"a", Char"😀", Char"e", Char"́", Char"\0"]
+check text.to_list() ~is expected
+check "".to_list() ~is []
+check "😀".to_list() ~is [Char"😀"]
+check (for List (c in text): c) ~is expected
+check (for List (c in ""): error("empty")) ~is []
+check (for List (c in text.to_sequence()): c) ~is expected
+check source.letters() ~is [Char"文", Char"😀"]
+check (for List (c in source.text): c) ~is source.letters()
+check (for List (c in source.sequence): c) ~is source.letters()
+
+def seq = text.to_sequence()
+def alias = seq
+check alias ~is seq
+check seq == text.to_sequence() ~is #false
+check seq == text ~is #false
+check to_string(seq) ~is "Sequence.make(...)"
+check (for List (c in seq): c) ~is expected
+check (for List (c in alias): c) ~is expected
+check (for List (a in seq, b in seq): [a, b]) ~is [[Char"a", Char"a"], [Char"😀", Char"😀"], [Char"e", Char"e"], [Char"́", Char"́"], [Char"\0", Char"\0"]]
+check (for List (c in "a😀", n in 10..20): [c, n]) ~is [[Char"a", 10], [Char"😀", 11]]
+check (for List (n in [1, 2], c in seq): [n, c]) ~is [[1, Char"a"], [2, Char"😀"]]
+check (for List (a in "ab"): for List (b in "😀"): [a, b]) ~is [[[Char"a", Char"😀"]], [[Char"b", Char"😀"]]]
+check (for fold (s = "") (c in seq): s +& c) ~is text
+check (for any (c in text): c == Char"😀") ~is #true
+check (for all (c in text): c.to_int() >= 0) ~is #true
+
+def filtered = for List (c in text):
+  skip_when c == Char"a"
+  final_when c == Char"e"
+  c
+check filtered ~is [Char"😀", Char"e"]
+def mutable log = ""
+fun make_text():
+  log := log +& "a"
+  "x😀"
+def ordered = for List (c in make_text().to_sequence()):
+  log := log +& "b"
+  c
+check ordered ~is [Char"x", Char"😀"]
+check log ~is "abb"
+def captures = for List (c in "a😀"): fun (): c
+check captures[0]() ~is Char"a"
+check captures[1]() ~is Char"😀"
+fun relay(n, sequence):
+  if n == 0
+  | for List (c in sequence): c
+  | relay(n-1, sequence)
+check relay(10000, seq) ~is expected
+check [& text.to_list()] ~is expected
+println("native string sequence checks passed")
