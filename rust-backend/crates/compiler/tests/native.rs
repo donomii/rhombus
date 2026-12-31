@@ -1521,3 +1521,51 @@ fn native_namespace_function_errors_preserve_argument_effects_and_call_sites() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_function_iteration_supports_parallel_lists_callbacks_exports_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/function-iteration.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native function iteration checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_function_iteration_errors_validate_before_callbacks_and_keep_inner_sites() {
+    for (source, expected, output) in [
+        ("fun f(a): print(\"body\")\nf.map([1], [2, 3])", "lists with the same length", ""),
+        ("fun f(a): a\nf.map([], [])", "function accepting 2 arguments", ""),
+        ("fun f(a): a\nf.map([], 9)", "expected a list", ""),
+        ("Function.map(9, [])", "case.rhm:1:1: expected a function", ""),
+        ("math.sum.map()", "expected at least 1 arguments; got 0", ""),
+        ("math.sum.map([1], print(\"argument\"))", "expected a list", "argument"),
+        ("fun bad(a, b):\n  print(a + b)\n  error(\"callback failure\")\nbad.for_each([1, 2], [3, 4])", "case.rhm:3:3: callback failure", "4"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

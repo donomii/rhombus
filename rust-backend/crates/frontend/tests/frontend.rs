@@ -1400,3 +1400,44 @@ fn numeric_reducers_reject_shadowed_native_prefixes_before_binding_iteration_nam
             .contains("unshadowed built-in math prefix"));
     }
 }
+
+#[test]
+fn function_iteration_namespace_members_and_receiver_calls_resolve_arguments() {
+    check("def mapper = Function.map\ndef visit = Function.for_each\nmapper(math.sum, [1], [2])\nmath.sum.map([1], [2])").unwrap();
+    for (source, expected) in [
+        (
+            "List.map([1], math.sum)",
+            "List namespace callback forms are not implemented",
+        ),
+        (
+            "List.for_each([1], println)",
+            "List namespace callback forms are not implemented",
+        ),
+        (
+            "Function.map(math.sum, missing)",
+            "unbound identifier missing",
+        ),
+        (
+            "Function.unknown()",
+            "native namespace function Function.unknown",
+        ),
+        ("def f = Function", "unbound identifier Function"),
+    ] {
+        assert!(check(source).unwrap_err().message.contains(expected));
+    }
+}
+
+#[test]
+fn imported_function_prefix_keeps_its_own_iteration_exports() {
+    use std::cell::RefCell;
+    let program =
+        check("import \"user.rhm\" as Function\nFunction.map(9, [])\nFunction.for_each(9, [])")
+            .unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["Function.map", "Function.for_each"]);
+}

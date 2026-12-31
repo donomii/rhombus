@@ -172,29 +172,27 @@ impl Value {
             _ => false,
         }
     }
-    // List callback contracts are checked even when no element is visited.
-    fn unary_callback(&self) -> Result<()> {
-        let accepts_one = match self {
-            Self::Function(f) => f.required <= 1 && f.arity.is_none_or(|maximum| maximum >= 1),
-            Self::Builtin(name) => {
-                matches!(
-                    *name,
-                    "print"
-                        | "println"
-                        | "to_string"
-                        | "List"
-                        | "error"
-                        | "math.sum"
-                        | "math.product"
-                        | "Char.from_int"
-                )
+    // Callback contracts are checked even when no element is visited.
+    fn callback_arity(&self, count: usize) -> Result<()> {
+        let accepts = match self {
+            Self::Function(f) => {
+                f.required <= count && f.arity.is_none_or(|maximum| maximum >= count)
             }
+            Self::Builtin(name) => match *name {
+                "print" | "println" | "List" | "math.sum" | "math.product" => true,
+                "to_string" | "error" | "Char.from_int" => count == 1,
+                "Function.map" | "Function.for_each" => count >= 2,
+                _ => false,
+            },
             _ => false,
         };
-        if accepts_one {
+        if accepts {
             Ok(())
         } else {
-            Err(Error::new("expected a function accepting 1 argument"))
+            Err(Error::new(format!(
+                "expected a function accepting {count} {}",
+                if count == 1 { "argument" } else { "arguments" }
+            )))
         }
     }
     fn as_number(&self) -> Result<&Number> {
@@ -274,6 +272,7 @@ pub struct Runtime<'a> {
     modules: Vec<Value>,
     native_math: Value,
     native_char: Value,
+    native_function: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -288,6 +287,10 @@ impl<'a> Runtime<'a> {
                 ("product", "math.product"),
             ]),
             native_char: Value::native_namespace(&[("from_int", "Char.from_int")]),
+            native_function: Value::native_namespace(&[
+                ("map", "Function.map"),
+                ("for_each", "Function.for_each"),
+            ]),
             output,
             call_depth: 0,
         }
@@ -301,8 +304,8 @@ impl<'a> Runtime<'a> {
             .cloned()
             .ok_or_else(|| Error::new("module dependency is not initialized"))
     }
-    /// Resolve exported functions before evaluating their call arguments.
-    /// A non-module receiver continues through the ordinary method path.
+    /// Resolve an exported call target; generated lowering chooses its order
+    /// relative to argument evaluation. Other receivers use the method path.
     pub fn module_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
         if matches!(receiver, Value::Module(_)) {
             self.member(receiver.clone(), name, site).map(Some)
@@ -376,6 +379,7 @@ impl<'a> Runtime<'a> {
         match name {
             "math" => Ok(self.native_math.clone()),
             "Char" => Ok(self.native_char.clone()),
+            "Function" => Ok(self.native_function.clone()),
             "print" => Ok(Value::Builtin("print")),
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
@@ -419,7 +423,9 @@ impl<'a> Runtime<'a> {
                     check_arity(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
                 }
-                Value::Builtin(name) => return self.builtin(name, args).map_err(|e| e.at(site)),
+                Value::Builtin(name) => {
+                    return self.builtin(name, args, site).map_err(|e| e.at(site))
+                }
                 _ => return Err(Error::new("value is not callable").at(site)),
             };
             match step {
@@ -436,7 +442,7 @@ impl<'a> Runtime<'a> {
             }
         }
     }
-    fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+    fn builtin(&mut self, name: &str, args: Vec<Value>, site: Site) -> Result<Value> {
         match name {
             "print" | "println" => {
                 for (i, arg) in args.iter().enumerate() {
@@ -470,12 +476,58 @@ impl<'a> Runtime<'a> {
                     .ok_or_else(|| Error::new("Char.from_int expected an exact Unicode scalar value (0..=0x10FFFF excluding 0xD800..=0xDFFF)"))?;
                 Ok(Value::Char(scalar))
             }
+            "Function.map" | "Function.for_each" => {
+                check_arity(&args, 2, None)?;
+                let mut args = args.into_iter();
+                let function = args.next().unwrap();
+                self.function_iteration(function, args.collect(), name == "Function.map", site)
+            }
             "error" => {
                 arity(&args, 1)?;
                 Err(Error::new(args[0].to_string()))
             }
             _ => unreachable!(),
         }
+    }
+    fn function_iteration(
+        &mut self,
+        function: Value,
+        args: Vec<Value>,
+        collect: bool,
+        site: Site,
+    ) -> Result<Value> {
+        if !matches!(&function, Value::Function(_) | Value::Builtin(_)) {
+            return Err(Error::new("expected a function"));
+        }
+        check_arity(&args, 1, None)?;
+        let lists = args
+            .iter()
+            .map(Value::as_list)
+            .collect::<Result<Vec<_>>>()?;
+        let length = lists[0].len();
+        if lists.iter().any(|list| list.len() != length) {
+            return Err(Error::new(
+                "function iteration requires lists with the same length",
+            ));
+        }
+        function.callback_arity(lists.len())?;
+        let mut results = if collect {
+            Vec::with_capacity(length)
+        } else {
+            Vec::new()
+        };
+        for index in 0..length {
+            let values = lists.iter().map(|list| list[index].clone()).collect();
+            let result = self.call(function.clone(), values, site)?;
+            if collect {
+                results.push(result);
+            }
+        }
+        Ok(if collect {
+            Value::list(results)
+        } else {
+            Value::Void
+        })
     }
     pub fn method(
         &mut self,
@@ -497,6 +549,11 @@ impl<'a> Runtime<'a> {
         if matches!(receiver, Value::Module(_)) {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
+        }
+        if matches!(&receiver, Value::Function(_) | Value::Builtin(_))
+            && matches!(name, "map" | "for_each")
+        {
+            return self.function_iteration(receiver, args, name == "map", site);
         }
         if let Value::Range(range) = &receiver {
             if let Some(result) = range::method(range, name, &args) {
@@ -626,7 +683,7 @@ impl<'a> Runtime<'a> {
                 arity(&args, 1)?;
                 let xs = receiver.as_list()?;
                 let callback = &args[0];
-                callback.unary_callback()?;
+                callback.callback_arity(1)?;
                 let mut result = if name == "map" {
                     Vec::with_capacity(xs.len())
                 } else {
