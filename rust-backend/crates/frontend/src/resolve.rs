@@ -468,7 +468,13 @@ impl Resolver<'_> {
             ),
             "Range" => matches!(
                 member,
-                "from" | "encloses" | "is_connected" | "span" | "intersect"
+                "from"
+                    | "from_to"
+                    | "from_to_inclusive"
+                    | "encloses"
+                    | "is_connected"
+                    | "span"
+                    | "intersect"
             ),
             "Function" => matches!(member, "map" | "for_each" | "pass" | "count" | "black_box"),
             "bits" => matches!(member, "length" | "field"),

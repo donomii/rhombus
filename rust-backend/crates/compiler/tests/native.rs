@@ -4837,3 +4837,76 @@ fn native_logarithm_errors_preserve_domains_optional_arity_sources_and_order() {
         assert!(!error.contains("panicked"));
     }
 }
+
+#[test]
+fn native_finite_range_constructors_support_bounds_imports_callbacks_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-constructors.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native finite range constructor checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_finite_range_constructor_errors_preserve_contracts_and_effect_order() {
+    for (source, expected, output) in [
+        (
+            "Range.from_to(1)",
+            "case.rhm:1:1: expected 2 arguments; got 1",
+            "",
+        ),
+        (
+            "Range.from_to_inclusive(1, 2, 3)",
+            "expected 2 arguments; got 3",
+            "",
+        ),
+        (
+            "Range.from_to(3, 1)",
+            "starting point must be less than or equal",
+            "",
+        ),
+        (
+            "Range.from_to_inclusive(1.0, 3)",
+            "expected an exact integer",
+            "",
+        ),
+        ("[].map(Range.from_to)", "function accepting 1 argument", ""),
+        (
+            "Range.from_to(print(\"start\"), print(\"end\"))",
+            "expected an exact integer",
+            "startend",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"));
+    }
+}
