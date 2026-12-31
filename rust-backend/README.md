@@ -2150,3 +2150,31 @@ arguments, imports, prefix shadowing, callbacks, composition, evaluation order a
 10,000 surrounding tail transfers. It is included in the optional differential
 suite and was checked against the public Rhombus implementation and
 [string reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
+
+### Exponentiation as a function
+
+```rhombus
+check math.expt(2, 100) ~is 1267650600228229401496703205376
+check math.expt(2/3, -3) ~is 27/8
+check Function.map(math.expt, [2, 3], [3, 2]) ~is [8, 9]
+check (to_string compose math.expt)(2, 10) ~is "1024"
+```
+
+`math.expt(base, power)` is a first-class function accepting exactly two
+positional numbers. It shares the native `**` arithmetic implementation,
+including exact rational results for exact integer powers, inexact powers,
+source-located errors, and the absolute exact exponent limit of 1,000,000.
+Aliases, exported function values, call splices, function iteration, and tail
+calls work without a Scheme runtime. See `examples/expt.rhm`.
+
+This exposes the existing exponentiation subset; it does not complete the
+public numeric API. Exact fractional powers (even perfect roots) and complex
+results remain unsupported. Mixed exact/inexact inputs use Rust `f64::powf`
+after float conversion, so large exact operands can overflow or underflow
+before exponentiation. Public Rhombus also preserves exactness for some mixed
+identity cases where the current native arithmetic returns an inexact result:
+`math.expt(0, 2.0)` returns native `0.0` instead of exact `0`, and
+`math.expt(1, #nan)` returns native `1.0` instead of exact `1`. Float results
+otherwise follow the host's floating-point exponentiation implementation.
+The API reference is the public
+[Rhombus number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).

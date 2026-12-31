@@ -361,6 +361,7 @@ impl Resolver<'_> {
                     | "denominator"
                     | "gcd"
                     | "lcm"
+                    | "expt"
             ),
             "Char" => matches!(
                 member,

@@ -3171,3 +3171,73 @@ fn native_string_functions_preserve_type_arity_bound_and_inner_error_sites() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_expt_supports_exactness_imports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/expt.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native exponent function checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_expt_errors_preserve_sites_effects_and_callback_arity() {
+    for (source, expected, output) in [
+        ("math.expt(0, -1)", "case.rhm:1:1: division by zero", ""),
+        (
+            "math.expt(4, 1/2)",
+            "case.rhm:1:1: exact fractional exponents are not implemented yet",
+            "",
+        ),
+        (
+            "math.expt(-1.0, 0.5)",
+            "case.rhm:1:1: complex exponent results are not implemented yet",
+            "",
+        ),
+        (
+            "math.expt(2, 1000001)",
+            "case.rhm:1:1: exact exponent exceeds the current native resource limit (1000000)",
+            "",
+        ),
+        (
+            "math.expt(print(\"base\"), print(\"power\"))",
+            "case.rhm:1:1: expected a number",
+            "basepower",
+        ),
+        (
+            "math.expt(print(\"argument\"))",
+            "case.rhm:1:1: expected 2 arguments; got 1",
+            "argument",
+        ),
+        ("[].map(math.expt)", "function accepting 1 argument", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -1,0 +1,35 @@
+#lang rhombus
+import "expt/support.rhm" as saved
+import "expt/shadow.rhm" as user
+check math.expt(2, 100) ~is 1267650600228229401496703205376
+check math.expt(2, -3) ~is 1/8
+check math.expt(2/3, -3) ~is 27/8
+check math.expt(-2, 3) ~is -8
+check math.expt(0, 0) ~is 1
+check math.expt(9.0, 0.5) ~is 3.0
+check math.expt(-0.0, 3) ~is -0.0
+check math.expt(0.0, -1) ~is #inf
+check math.expt(#inf, -1) ~is 0.0
+check math.expt(#nan, 2.0) ~is #nan
+check Function.map(saved.expt, [2, 3, 4], [3, 2, -1]) ~is [8, 9, 1/4]
+check Function.map(saved.expt, [], []) ~is []
+check user.observed ~is 1024
+check (to_string compose saved.expt)(2, 10) ~is "1024"
+check saved.expt(& [2], 10) ~is 1024
+fun shadow(math): math(2, 10)
+check shadow(saved.expt) ~is 1024
+fun use(base, exponent, operation = saved.expt): operation(base, exponent)
+check use(2, 10) ~is 1024
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("callee ", saved.expt)
+check select()(record("base ", 2), record("power ", 3)) ~is 8
+check trace ~is "callee base power "
+trace := ""
+check select()(& [], record("base ", 2), record("power ", 3)) ~is 8
+check trace ~is "base power callee "
+fun tail(n): if n == 0 | saved.expt(2, 10) | tail(n - 1)
+check tail(10000) ~is 1024
+println("native exponent function checks passed")

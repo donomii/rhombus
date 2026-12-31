@@ -234,7 +234,7 @@ impl Value {
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
                 "String.make" | "String.get" | "String.find" | "String.contains"
-                | "String.starts_with" | "String.ends_with" => Some((2, Some(2))),
+                | "String.starts_with" | "String.ends_with" | "math.expt" => Some((2, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
@@ -388,6 +388,7 @@ impl<'a> Runtime<'a> {
                 ("denominator", "math.denominator"),
                 ("gcd", "math.gcd"),
                 ("lcm", "math.lcm"),
+                ("expt", "math.expt"),
             ]),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
@@ -686,6 +687,13 @@ impl<'a> Runtime<'a> {
                 args[0]
                     .as_number()?
                     .unary_math(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.expt" => {
+                arity(&args, 2)?;
+                args[0]
+                    .as_number()?
+                    .binary("**", args[1].as_number()?)
                     .map(Value::Number)
             }
             "math.gcd" | "math.lcm" => {

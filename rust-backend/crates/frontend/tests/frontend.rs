@@ -2744,3 +2744,17 @@ fn string_namespace_operations_respect_import_shadowing_and_visit_arguments() {
     check("def String = [1, 2]\nString.length()\nString.get(0)").unwrap();
     check("fun f(String): String.length()\nf(\"abc\")").unwrap();
 }
+
+#[test]
+fn expt_resolves_function_values_splices_and_lexically_shadowed_namespaces() {
+    check("def power = math.expt\npower(2, 3)\npower(& [2], 3)\nFunction.map(power, [], [])\nfun shadow(math): math(2, 3)").unwrap();
+    assert!(check("math.expt(missing, 2)").is_err());
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program = check("import \"user.rhm\" as math\nmath.expt(2, 3)").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.expt"]);
+}

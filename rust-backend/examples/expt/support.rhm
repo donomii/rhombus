@@ -1,0 +1,3 @@
+#lang rhombus
+def expt = math.expt
+export expt

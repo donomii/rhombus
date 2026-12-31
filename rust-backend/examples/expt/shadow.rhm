@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = math.expt(2, 10)
+export observed
