@@ -5006,3 +5006,106 @@ fn range_span_validates_after_unbounded_inputs_and_has_variadic_callback_arity()
     )
     .unwrap();
 }
+
+#[test]
+fn numeric_comparison_functions_compare_chains_without_losing_exact_precision() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (name, values, expected) in [
+        ("math.equal", vec!["1", "1.0", "1"], true),
+        ("math.equal", vec!["0", "-0.0", "0.0"], true),
+        ("math.equal", vec!["1/10", "0.1"], false),
+        ("math.equal", vec!["#nan", "#nan"], false),
+        ("math.equal", vec!["#inf", "#inf"], true),
+        ("math.less", vec!["#neginf", "-1", "0", "#inf"], true),
+        ("math.less", vec!["1", "3", "2"], false),
+        ("math.less", vec!["1", "1.0"], false),
+        (
+            "math.less",
+            vec!["9007199254740992.0", "9007199254740993"],
+            true,
+        ),
+        ("math.less_or_equal", vec!["1", "1.0", "2"], true),
+        ("math.less_or_equal", vec!["#inf", "#inf"], true),
+        ("math.greater", vec!["3", "2", "1", "#neginf"], true),
+        ("math.greater", vec!["1", "2"], false),
+        ("math.greater_or_equal", vec!["3", "3.0", "2"], true),
+        ("math.greater_or_equal", vec!["#nan", "#nan"], false),
+    ] {
+        let actual = rt
+            .call(
+                Value::Builtin(name),
+                values.iter().map(|s| n(s)).collect(),
+                SITE,
+            )
+            .unwrap();
+        assert!(actual.equals(&Value::Bool(expected)), "{name}{values:?}");
+    }
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let actual = rt
+        .call(
+            Value::Builtin("math.less"),
+            vec![huge.clone(), n("#inf")],
+            SITE,
+        )
+        .unwrap();
+    assert!(actual.equals(&Value::Bool(true)));
+    let actual = rt
+        .call(Value::Builtin("math.equal"), vec![huge, n("#inf")], SITE)
+        .unwrap();
+    assert!(actual.equals(&Value::Bool(false)));
+    // Existing structural equality keeps its exactness, signed-zero, and NaN rules.
+    assert!(!n("1").equals(&n("1.0")));
+    assert!(!n("-0.0").equals(&n("0.0")));
+    assert!(n("#nan").equals(&n("#nan")));
+}
+
+#[test]
+fn numeric_comparison_functions_validate_all_inputs_and_accept_variadic_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let math = rt.get(env, "math", SITE).unwrap();
+    for member in [
+        "equal",
+        "less",
+        "less_or_equal",
+        "greater",
+        "greater_or_equal",
+    ] {
+        let function = rt.member(math.clone(), member, SITE).unwrap();
+        for args in [vec![], vec![n("#nan")]] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+        }
+        let actual = rt
+            .call(function.clone(), vec![n("#nan"), n("0")], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Bool(false)));
+        for args in [
+            vec![Value::string("1")],
+            vec![n("2"), n("1"), Value::Bool(false)],
+            vec![n("#nan"), n("0"), Value::Char('a')],
+        ] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+        }
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        rt.method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+            .unwrap();
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![
+                function,
+                Value::list(vec![]),
+                Value::list(vec![]),
+                Value::list(vec![]),
+            ],
+            SITE,
+        )
+        .unwrap();
+    }
+}

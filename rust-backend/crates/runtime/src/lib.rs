@@ -203,8 +203,20 @@ impl Value {
             Self::Function(f) => Some((f.required, f.arity)),
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
-                "print" | "println" | "List" | "math.sum" | "math.product" | "math.gcd"
-                | "math.lcm" | "String.append" | "Range.encloses" => Some((0, None)),
+                "print"
+                | "println"
+                | "List"
+                | "math.sum"
+                | "math.product"
+                | "math.gcd"
+                | "math.lcm"
+                | "String.append"
+                | "Range.encloses"
+                | "math.equal"
+                | "math.less"
+                | "math.less_or_equal"
+                | "math.greater"
+                | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "error"
                 | "Char.from_int"
@@ -392,6 +404,11 @@ impl<'a> Runtime<'a> {
                 ("gcd", "math.gcd"),
                 ("lcm", "math.lcm"),
                 ("expt", "math.expt"),
+                ("equal", "math.equal"),
+                ("less", "math.less"),
+                ("less_or_equal", "math.less_or_equal"),
+                ("greater", "math.greater"),
+                ("greater_or_equal", "math.greater_or_equal"),
             ]),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
@@ -698,6 +715,32 @@ impl<'a> Runtime<'a> {
                     .as_number()?
                     .unary_math(&name[5..])
                     .map(Value::Number)
+            }
+            "math.equal"
+            | "math.less"
+            | "math.less_or_equal"
+            | "math.greater"
+            | "math.greater_or_equal" => {
+                use std::cmp::Ordering::{Equal, Greater, Less};
+                let mut previous: Option<&Number> = None;
+                let mut matched = true;
+                for value in &args {
+                    // Type-check every argument, including singleton calls and
+                    // values following an earlier false or unordered pair.
+                    let number = value.as_number()?;
+                    if let Some(previous) = previous {
+                        let order = previous.compare(number);
+                        matched &= match name {
+                            "math.equal" => order == Some(Equal),
+                            "math.less" => order == Some(Less),
+                            "math.less_or_equal" => matches!(order, Some(Less | Equal)),
+                            "math.greater" => order == Some(Greater),
+                            _ => matches!(order, Some(Greater | Equal)),
+                        };
+                    }
+                    previous = Some(number);
+                }
+                Ok(Value::Bool(matched))
             }
             "math.expt" => {
                 arity(&args, 2)?;
