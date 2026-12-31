@@ -1422,10 +1422,32 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Number" | "Real" => matches!(value, Value::Number(_)),
         "Exact" => matches!(value, Value::Number(Number::Exact(_))),
         "Inexact" | "Flonum" => matches!(value, Value::Number(Number::Inexact(_))),
-        "Int" | "Nat" => match value {
+        "Int" | "Nat" | "PosInt" | "NegInt" | "NonnegInt" => match value {
             Value::Number(Number::Exact(n)) => {
-                n.is_integer() && (annotation == "Int" || !n.is_negative())
+                n.is_integer()
+                    && match annotation {
+                        "PosInt" => n.is_positive(),
+                        "NegInt" => n.is_negative(),
+                        "Nat" | "NonnegInt" => !n.is_negative(),
+                        _ => true,
+                    }
             }
+            _ => false,
+        },
+        "PosReal" | "NegReal" | "NonnegReal" => match value {
+            // Inspect exact signs directly, including huge/tiny rationals.
+            Value::Number(Number::Exact(n)) => match annotation {
+                "PosReal" => n.is_positive(),
+                "NegReal" => n.is_negative(),
+                _ => !n.is_negative(),
+            },
+            // Numeric comparisons intentionally exclude NaN and treat both
+            // floating zero signs as nonnegative, never strictly signed.
+            Value::Number(Number::Inexact(n)) => match annotation {
+                "PosReal" => *n > 0.0,
+                "NegReal" => *n < 0.0,
+                _ => *n >= 0.0,
+            },
             _ => false,
         },
         "Rational" => match value {
