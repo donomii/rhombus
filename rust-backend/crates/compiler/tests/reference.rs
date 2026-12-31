@@ -54,6 +54,7 @@ fn native_output_matches_the_public_reference() {
         "membership-operators",
         "range-precedence",
         "numeric-conversions",
+        "string-composition",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

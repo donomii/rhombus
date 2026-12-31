@@ -1024,19 +1024,55 @@ function values, module exports, imported prefix shadowing, positional splices,
 defaults, composed functions, callbacks, and native tail transfers are supported.
 `from_list` has unary callback arity and `make` has binary callback arity.
 
-The current native constructors have a **16 MiB UTF-8 byte limit**. Byte lengths
-are checked for overflow before allocation or repetition; all accepted list
+The current native constructors, `join`, and `replace` have a **16 MiB UTF-8
+result-byte limit**. Byte lengths are checked for overflow before allocation or repetition; all accepted list
 elements are validated before output allocation. Storage uses fallible
 reservation and allocation failures report a language error. The limit counts
 encoded bytes, so four-byte characters reach it at 4,194,304 characters. It is a
-constructor-specific resource limit, not a public Rhombus language restriction;
-other existing string operations retain their allocation behavior.
+native resource limit, not a public Rhombus language restriction; other existing string operations retain their allocation behavior.
 
-Only `String.make` and `String.from_list` are available under this native prefix.
-Bare namespace values, other `String.method(...)` forms, mutable strings, and
-the full String API remain unsupported. `examples/string-constructors.rhm`
-covers round trips, scalar boundaries, exports, callbacks, splices, evaluation
+`String.make`, `String.from_list`, `String.join`, and `String.replace` are
+available under this native prefix. Bare namespace values, other
+`String.method(...)` forms, mutable strings, and the full String API remain
+unsupported. `examples/string-constructors.rhm` covers round trips, scalar boundaries, exports, callbacks, splices, evaluation
 order, and 10,000 native tail transfers, with an optional public-reference check.
+
+### Joining and replacing strings
+
+```rhombus
+check String.join(["Hello", "World"]) ~is "Hello World"
+check String.join(["a", "b", "c"], "-") ~is "a-b-c"
+check "aaaa".replace("aa", "x") ~is "xaa"
+check String.replace("λ😀λ", "λ", "x") ~is "x😀λ"
+```
+
+`String.join(parts, separator = " ")` accepts an immutable list of strings and
+an optional string separator. It preserves empty fields and places a separator
+between adjacent elements. Empty input produces an empty string; singleton
+input produces the sole string's content. All elements must be strings, and an
+explicit separator must be a string even for empty or singleton input.
+
+`text.replace(from, to)` and `String.replace(text, from, to)` replace only the
+first literal, non-overlapping match. Both pattern and replacement must be
+strings, even if the pattern is absent. Replacement text is inserted verbatim;
+backslashes and `$` have no special meaning. An empty pattern inserts the
+replacement at the start, including in an empty string. No match preserves the
+content. Inputs remain immutable, and Unicode scalars, combining marks and NUL
+are preserved without normalization.
+
+Both operations share the 16 MiB result-byte limit described above, checked
+before output allocation. `join` is a first-class native function accepting one
+or two positional arguments; `replace` accepts three. Saved exports, callbacks,
+defaults, composition, positional splices and tail transfers use the normal
+native function paths. Receiver `.replace` follows the existing method evaluation
+order, including delayed receiver evaluation for non-final call splices.
+
+Keyword arguments (`~before_last` and `~all`) and regexp patterns are not yet
+implemented. Replacement therefore always uses the default first-match behavior;
+a fourth positional argument is an arity error. `examples/string-composition.rhm`
+covers the supported forms, module-prefix shadowing, callback arities, evaluation
+order and 10,000 tail transfers, and is registered in the optional comparison
+against the public string implementation.
 
 ## Immutable list operations
 

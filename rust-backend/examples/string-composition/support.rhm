@@ -1,0 +1,6 @@
+#lang rhombus
+def join_value = String.join
+def replace_value = String.replace
+fun join(parts): "shadow"
+fun replace(text, from, to): "user"
+export join_value replace_value join replace

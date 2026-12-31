@@ -2,9 +2,8 @@
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
 
-// A constructor-specific byte budget prevents a single exact count from
-// requesting arbitrarily large storage. Other string operations retain their
-// existing allocation behavior.
+// Constructors, join and replace share a checked result-byte budget. Other
+// string operations retain their existing allocation behavior.
 const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
 
 fn construction_length(length: Option<usize>) -> Result<usize> {
@@ -22,7 +21,7 @@ fn construction_storage(bytes: usize) -> Result<String> {
     Ok(text)
 }
 
-pub(crate) fn construct(name: &str, args: &[Value]) -> Result<Value> {
+pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
     let text = match name {
         "String.make" => {
             arity(args, 2)?;
@@ -60,6 +59,36 @@ pub(crate) fn construct(name: &str, args: &[Value]) -> Result<Value> {
             }
             text
         }
+        "String.join" => {
+            arity_range(args, 1, 2)?;
+            let Value::List(parts) = &args[0] else {
+                return Err(Error::new("String.join expected a list of strings"));
+            };
+            // Validate all elements even for an empty separator or a singleton.
+            for part in parts.iter() {
+                if !matches!(part, Value::String(_)) {
+                    return Err(Error::new("String.join expected a list of strings"));
+                }
+            }
+            let separator = args.get(1).map_or(Ok(" "), Value::as_string)?;
+            let mut bytes =
+                construction_length(separator.len().checked_mul(parts.len().saturating_sub(1)))?;
+            for part in parts.iter() {
+                bytes = construction_length(bytes.checked_add(part.as_string()?.len()))?;
+            }
+            let mut text = construction_storage(bytes)?;
+            for (index, part) in parts.iter().enumerate() {
+                if index != 0 {
+                    text.push_str(separator);
+                }
+                text.push_str(part.as_string()?);
+            }
+            text
+        }
+        "String.replace" => {
+            arity(args, 3)?;
+            return replace_first(args[0].as_string()?, &args[1..]);
+        }
         _ => unreachable!(),
     };
     Ok(Value::String(text.into()))
@@ -69,7 +98,7 @@ pub(crate) fn construct(name: &str, args: &[Value]) -> Result<Value> {
 /// list implementation when the receiver is not a string.
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
-        "substring" | "starts_with" | "ends_with" | "utf8_length" => true,
+        "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "append" | "slice" | "to_list" | "to_sequence" => matches!(receiver, Value::String(_)),
         _ => false,
@@ -83,6 +112,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     };
     let text = storage.as_ref();
     match name {
+        "replace" => replace_first(text, args),
         "to_list" => {
             arity(args, 0)?;
             Ok(Value::list(text.chars().map(Value::Char).collect()))
@@ -164,4 +194,27 @@ fn byte_bounds(text: &str, start: usize, end: usize) -> Result<Range<usize>> {
     let start = offset(start).ok_or_else(|| Error::new("string index out of range"))?;
     let end = offset(end).ok_or_else(|| Error::new("string index out of range"))?;
     Ok(start..end)
+}
+
+/// Literal replacement inserts the replacement verbatim. `find` returns UTF-8
+/// boundaries, including byte zero for an empty pattern, so slicing never splits
+/// a Unicode scalar and the non-overlapping first match is replaced only once.
+fn replace_first(text: &str, args: &[Value]) -> Result<Value> {
+    arity(args, 2)?;
+    let from = args[0].as_string()?;
+    let to = args[1].as_string()?;
+    let found = text.find(from);
+    let bytes = construction_length(match found {
+        Some(_) => (text.len() - from.len()).checked_add(to.len()),
+        None => Some(text.len()),
+    })?;
+    let mut result = construction_storage(bytes)?;
+    if let Some(start) = found {
+        result.push_str(&text[..start]);
+        result.push_str(to);
+        result.push_str(&text[start + from.len()..]);
+    } else {
+        result.push_str(text);
+    }
+    Ok(Value::String(result.into()))
 }

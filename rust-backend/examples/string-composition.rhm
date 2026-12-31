@@ -1,0 +1,47 @@
+#lang rhombus
+import "string-composition/support.rhm" as saved
+import "string-composition/shadow.rhm" as user
+check String.join([]) ~is ""
+check String.join(["Hello", "World"]) ~is "Hello World"
+check String.join(["", "", "a", ""], "-") ~is "--a-"
+check String.join(["λ", "😀", "\u0000"], "a\u0301") ~is "λa\u0301😀a\u0301\u0000"
+check String.join(["a", "b"], "") ~is "ab"
+check String.join(["one"], "ignored") ~is "one"
+check "aaaa".replace("aa", "x") ~is "xaa"
+check "aaa".replace("aa", "λ") ~is "λa"
+check "λ😀λ".replace("λ", "\u0000") ~is "\u0000😀λ"
+check "a\u0301a".replace("a", "$1\\1") ~is "$1\\1\u0301a"
+check "abc".replace("b", "") ~is "ac"
+check "λ😀".replace("", "x") ~is "xλ😀"
+check "".replace("", "😀") ~is "😀"
+check "abc".replace("missing", "x") ~is "abc"
+check String.replace("aaa", "a", "b") ~is "baa"
+check saved.join_value ~is String.join
+check saved.replace_value ~is String.replace
+check user.observed ~is ["shadow", "user"]
+check [["a", "b"], [], ["λ"]].map(saved.join_value) ~is ["a b", "", "λ"]
+check Function.map(saved.join_value, [["a", "b"], ["c", "d"]], ["-", "λ"]) ~is ["a-b", "cλd"]
+check Function.map(saved.replace_value, ["aaa", "aba"], ["aa", "b"], ["x", "λ"]) ~is ["xa", "aλa"]
+check [].map(String.join) ~is []
+check [].sort(String.join) ~is []
+fun use(parts, join = saved.join_value): join(parts)
+check use(["a", "b"]) ~is "a b"
+def join_then_replace = (fun (s): s.replace(" ", "-")) compose saved.join_value
+check join_then_replace(["a", "b", "c"]) ~is "a-b c"
+check String.join(& [["a", "b"]], "_") ~is "a_b"
+check String.replace(& ["aaa", "a"], "b") ~is "baa"
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun receiver(): record("receiver ", "aaa")
+check receiver().replace(record("from ", "a"), record("to ", "b")) ~is "baa"
+check trace ~is "receiver from to "
+trace := ""
+check receiver().replace(& [record("from ", "a")], record("to ", "b")) ~is "baa"
+check trace ~is "from to receiver "
+fun tail_join(n, parts): if n == 0 | saved.join_value(parts, "-") | tail_join(n - 1, parts)
+fun tail_replace(n, text): if n == 0 | saved.replace_value(text, "aa", "x") | tail_replace(n - 1, text)
+check tail_join(10000, ["a", "b"]) ~is "a-b"
+check tail_replace(10000, "aaaa") ~is "xaa"
+println("native string composition checks passed")

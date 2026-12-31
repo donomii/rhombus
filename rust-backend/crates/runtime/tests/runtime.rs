@@ -3175,3 +3175,172 @@ fn numeric_conversions_round_exact_ratios_and_preserve_existing_inexact_values()
         assert_eq!(result.to_bits(), bits);
     }
 }
+
+#[test]
+fn string_join_handles_empty_fields_unicode_optional_separator_and_native_callback_arities() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get(env, "String", SITE).unwrap();
+    let join = rt.member(prefix, "join", SITE).unwrap();
+    for (parts, separator, expected) in [
+        (vec![], None, ""),
+        (vec!["λ😀"], None, "λ😀"),
+        (vec!["Hello", "World"], None, "Hello World"),
+        (vec!["", "", "a", ""], Some("-"), "--a-"),
+        (vec!["a\u{301}", "😀", "\0"], Some("λ"), "a\u{301}λ😀λ\0"),
+        (vec!["ab", "cd"], Some(""), "abcd"),
+    ] {
+        let mut args = vec![Value::list(parts.into_iter().map(Value::string).collect())];
+        if let Some(separator) = separator {
+            args.push(Value::string(separator));
+        }
+        let result = rt.call(join.clone(), args, SITE).unwrap();
+        assert!(result.equals(&Value::string(expected)));
+    }
+    for args in [
+        vec![n("1")],
+        vec![Value::list(vec![Value::string("a"), n("2")])],
+        vec![Value::list(vec![]), n("3")],
+        vec![],
+        vec![Value::list(vec![]), Value::string(""), Value::string("")],
+    ] {
+        assert!(rt
+            .call(join.clone(), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .starts_with("unit.rhm:3:7:"));
+    }
+    let mapped = rt
+        .method(
+            Value::list(vec![Value::list(vec![
+                Value::string("a"),
+                Value::string("b"),
+            ])]),
+            "map",
+            vec![join.clone()],
+            SITE,
+        )
+        .unwrap();
+    assert!(mapped.equals(&Value::list(vec![Value::string("a b")])));
+    // Its optional separator makes join a valid two-argument callback as well.
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![join], SITE)
+        .is_ok());
+}
+
+#[test]
+fn literal_string_replace_changes_only_first_match_and_keeps_replacement_metacharacters_literal() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, from, to, expected) in [
+        ("aaaa", "aa", "x", "xaa"),
+        ("aaa", "aa", "λ", "λa"),
+        ("λ😀λ", "λ", "\0", "\0😀λ"),
+        ("a\u{301}a", "a", "$1\\1", "$1\\1\u{301}a"),
+        ("abc", "b", "", "ac"),
+        ("", "", "😀", "😀"),
+        ("λ😀", "", "x", "xλ😀"),
+        ("abc", "missing", "x", "abc"),
+    ] {
+        let receiver = Value::string(text);
+        let result = rt
+            .method(
+                receiver.clone(),
+                "replace",
+                vec![Value::string(from), Value::string(to)],
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&Value::string(expected)));
+        assert!(receiver.equals(&Value::string(text)));
+        let function_result = rt
+            .call(
+                Value::Builtin("String.replace"),
+                vec![receiver, Value::string(from), Value::string(to)],
+                SITE,
+            )
+            .unwrap();
+        assert!(function_result.equals(&result));
+    }
+    for args in [
+        vec![],
+        vec![Value::string("x")],
+        vec![n("0"), Value::string("x")],
+        vec![Value::string("missing"), n("1")],
+    ] {
+        let error = rt
+            .method(Value::string("abc"), "replace", args, SITE)
+            .err()
+            .unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("String.replace"),
+            vec![n("1"), n("2"), n("3")],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .method(
+            Value::list(vec![]),
+            "map",
+            vec![Value::Builtin("String.replace")],
+            SITE
+        )
+        .err()
+        .unwrap()
+        .message
+        .contains("function accepting 1 argument"));
+}
+
+#[test]
+fn string_join_and_replace_check_the_utf8_result_budget_before_copying() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let boundary = Value::string(&"😀".repeat(4_194_304));
+    let parts = Value::list(vec![boundary.clone()]);
+    assert!(rt
+        .call(Value::Builtin("String.join"), vec![parts.clone()], SITE)
+        .unwrap()
+        .equals(&boundary));
+    for args in [
+        vec![
+            Value::list(vec![boundary.clone(), Value::string("x")]),
+            Value::string(""),
+        ],
+        vec![
+            Value::list(vec![Value::string(""), Value::string("")]),
+            Value::string(&"x".repeat(16 * 1024 * 1024 + 1)),
+        ],
+    ] {
+        assert!(rt
+            .call(Value::Builtin("String.join"), args, SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("16777216 UTF-8 bytes"));
+    }
+    assert!(rt
+        .method(
+            boundary.clone(),
+            "replace",
+            vec![Value::string("😀"), Value::string("aaaa")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::string(&format!("aaaa{}", "😀".repeat(4_194_303)))));
+    assert!(rt
+        .method(
+            boundary,
+            "replace",
+            vec![Value::string(""), Value::string("x")],
+            SITE
+        )
+        .err()
+        .unwrap()
+        .message
+        .contains("16777216 UTF-8 bytes"));
+}
