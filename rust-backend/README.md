@@ -2353,3 +2353,37 @@ Both operands are evaluated in source order before runtime numeric validation.
 See `examples/numeric-operators.rhm` and the public
 [Rhombus equality documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/equal.scrbl)
 and [number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+### Immutable list properties
+
+```rhombus
+check [1, 2, 3].first ~is 1
+check [1, 2, 3].last ~is 3
+check [1, 2, 3].rest ~is [2, 3]
+```
+
+Nonempty immutable lists expose `.first`, `.last`, and `.rest` as values,
+without parentheses. The first two return the selected element with its original
+value kind, including false, void, and functions. `.rest` returns a new immutable
+list containing all but the first element; a singleton's rest is empty. Empty
+lists and non-list receivers report source-located errors.
+
+Properties compose with exported values and other property selections, such as
+`saved.items.rest.first`. Module export checks remain in place, including in
+unreachable branches, and properties re-read live exported bindings. An export
+itself named `first`, `last`, or `rest` remains an ordinary module export.
+
+A function-valued property can be called directly, as in
+`[math.abs].first(-3)`. The receiver/property is selected before ordinary
+arguments; a non-final positional splice retains the existing argument-first
+call order. Lookup failures and non-callable elements retain those evaluation
+rules. Function-valued property calls also support native tail transfers.
+
+The native vector-backed representation makes first/last access constant-time
+and rest construction linear in list length. Inputs are unchanged; rest clones
+element handles and retains ordinary list-allocation behavior. No new list-length
+budget or fallible-allocation guarantee is introduced.
+This does not add mutable lists, the general property protocol, bound method
+values, or the qualified `List.first`/`List.last`/`List.rest` function forms.
+Use the receiver properties above. See `examples/list-properties.rhm` and the
+public [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).

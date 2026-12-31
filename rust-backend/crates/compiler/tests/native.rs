@@ -3650,3 +3650,82 @@ fn native_numeric_operators_validate_numeric_types_and_evaluate_both_operands() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_properties_support_exports_function_values_effect_order_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list property checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_properties_preserve_lookup_errors_call_order_and_non_callable_element_errors() {
+    for (source, expected, output) in [
+        (
+            "[].first",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "",
+        ),
+        (
+            "[].last",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "",
+        ),
+        (
+            "[].rest",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "",
+        ),
+        (
+            "[].first(print(\"argument\"))",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "",
+        ),
+        (
+            "[].first(& [], print(\"argument\"))",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "argument",
+        ),
+        (
+            "[1].first(print(\"argument\"))",
+            "case.rhm:1:1: value is not callable",
+            "argument",
+        ),
+        (
+            "#false.first(print(\"argument\"))",
+            "case.rhm:1:1: list property expected a nonempty list",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

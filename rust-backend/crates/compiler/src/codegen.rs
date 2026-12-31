@@ -843,7 +843,7 @@ impl Generator {
         let member = self.temp();
         writeln!(
             out,
-            "let {member} = rt.module_member(&{receiver}, {name:?}, {site})?;"
+            "let {member} = rt.call_member(&{receiver}, {name:?}, {site})?;"
         )
         .unwrap();
         let values = values.unwrap_or_else(|| self.elements(args, out));

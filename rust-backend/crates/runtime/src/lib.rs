@@ -480,7 +480,33 @@ impl<'a> Runtime<'a> {
             Ok(None)
         }
     }
+    /// Resolve module exports or list-property call targets before ordinary
+    /// arguments, or after arguments for general-splice calls. A property can
+    /// contain any value; call dispatch diagnoses non-functions afterwards.
+    pub fn call_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
+        if matches!(name, "first" | "last" | "rest") {
+            self.member(receiver.clone(), name, site).map(Some)
+        } else {
+            self.module_member(receiver, name, site)
+        }
+    }
     pub fn member(&self, receiver: Value, name: &str, site: Site) -> Result<Value> {
+        if matches!(name, "first" | "last" | "rest") && !matches!(receiver, Value::Module(_)) {
+            return (|| {
+                let Value::List(values) = receiver else {
+                    return Err(Error::new("list property expected a nonempty list"));
+                };
+                if values.is_empty() {
+                    return Err(Error::new("list property expected a nonempty list"));
+                }
+                Ok(match name {
+                    "first" => values[0].clone(),
+                    "last" => values[values.len() - 1].clone(),
+                    _ => Value::list(values[1..].to_vec()),
+                })
+            })()
+            .map_err(|error| error.at(site));
+        }
         let Value::Module(module) = receiver else {
             return Err(Error::new("expected an imported module prefix").at(site));
         };
@@ -878,7 +904,7 @@ impl<'a> Runtime<'a> {
         args: Vec<Value>,
         site: Site,
     ) -> Result<Value> {
-        if matches!(receiver, Value::Module(_)) {
+        if matches!(receiver, Value::Module(_)) || matches!(name, "first" | "last" | "rest") {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }

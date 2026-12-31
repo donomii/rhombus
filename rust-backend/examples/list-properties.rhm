@@ -1,0 +1,37 @@
+#lang rhombus
+import "list-properties/support.rhm" as saved
+check [1, 2, 3].first ~is 1
+check [1, 2, 3].last ~is 3
+check [1, 2, 3].rest ~is [2, 3]
+check [1].rest ~is []
+check [#false, #void].first ~is #false
+check [#false, #void].last ~is #void
+check [[1, 2], [3, 4]].first.last ~is 2
+check saved.items.first ~is 1
+check saved.items.rest.first ~is 2
+check saved.items.last ~is 3
+check saved.functions.first(4) ~is 5
+check saved.functions.last(-4) ~is 4
+check saved.first ~is 42
+check saved.items ~is [1, 2, 3]
+fun head(xs): xs.first
+check [[1, 2], [3, 4]].map(head) ~is [1, 3]
+check [saved.functions.first].first(9) ~is 10
+check saved.functions.first(& [4]) ~is 5
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("receiver ", saved.functions)
+check select().first(record("argument ", 4)) ~is 5
+check trace ~is "receiver argument "
+trace := ""
+check select().first(& [], record("argument ", 4)) ~is 5
+check trace ~is "argument receiver "
+fun tail(n): if n == 0 | saved.functions.first(4) | tail(n - 1)
+check tail(10000) ~is 5
+fun jump(n): if n == 0 | 5 | [jump].first(n - 1)
+check jump(10000) ~is 5
+saved.change()
+check saved.items.first ~is 4
+println("native list property checks passed")

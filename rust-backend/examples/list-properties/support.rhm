@@ -1,0 +1,7 @@
+#lang rhombus
+def mutable items = [1, 2, 3]
+fun increment(x): x + 1
+def functions = [increment, math.abs]
+def first = 42
+fun change(): items := [4, 5]
+export items functions first change

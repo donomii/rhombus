@@ -352,3 +352,31 @@ fn guard_tests_link_before_body_definitions_and_skipped_tests_still_check_export
         assert!(error.contains("does not export private"), "{error}");
     }
 }
+
+#[test]
+fn list_property_selection_checks_export_visibility_including_dead_branches() {
+    let temp = build::Temp::new().unwrap();
+    fs::write(
+        temp.0.join("library.rhm"),
+        "def items = [1, 2]\ndef hidden = [3]\nexport items",
+    )
+    .unwrap();
+    let entry = temp.0.join("main.rhm");
+    for source in ["saved.items.first", "saved.items.rest.first"] {
+        fs::write(&entry, format!("import \"library.rhm\" as saved\n{source}")).unwrap();
+        compile_file(&entry).unwrap();
+    }
+    for source in [
+        "saved.first",
+        "saved.hidden.first",
+        "saved.missing.first(1)",
+        "if #false | saved.missing.rest.first | 0",
+    ] {
+        fs::write(&entry, format!("import \"library.rhm\" as saved\n{source}")).unwrap();
+        let error = compile_file(&entry).unwrap_err();
+        assert!(
+            error.contains("module does not export"),
+            "{source}: {error}"
+        );
+    }
+}
