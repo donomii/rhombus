@@ -2527,3 +2527,128 @@ fn unbounded_range_constructor_validates_contracts_and_has_unary_callback_metada
         .to_string()
         .contains("expected 0 arguments"));
 }
+
+#[test]
+fn range_inspection_preserves_exact_endpoints_and_reports_infinity_only_when_unbounded() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let huge = "100000000000000000000000000000000000000000000000000";
+    for (range, start, end, included) in [
+        (op("..", "-3", "-3"), n("-3"), n("-3"), false),
+        (op("..=", "-3", "-3"), n("-3"), n("-3"), true),
+        (op("..=", "0", huge), n("0"), n(huge), true),
+        (
+            rt.call(Value::Builtin("Range.from"), vec![n(huge)], SITE)
+                .unwrap(),
+            n(huge),
+            n("#inf"),
+            false,
+        ),
+    ] {
+        for (method, expected) in [
+            ("start", start),
+            ("end", end),
+            ("includes_start", Value::Bool(true)),
+            ("includes_end", Value::Bool(included)),
+        ] {
+            assert!(
+                rt.method(range.clone(), method, vec![], SITE)
+                    .unwrap()
+                    .equals(&expected),
+                "{method}"
+            );
+        }
+        for method in [
+            "start",
+            "end",
+            "includes_start",
+            "includes_end",
+            "canonicalize",
+        ] {
+            let error = rt
+                .method(range.clone(), method, vec![n("0")], SITE)
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: expected 0 arguments; got 1"
+            );
+        }
+    }
+}
+
+#[test]
+fn range_canonicalization_preserves_integer_membership_slices_and_shared_canonical_values() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (source, expected) in [
+        (op("..", "-2", "-2"), op("..", "-2", "-2")),
+        (op("..=", "-2", "-2"), op("..", "-2", "-1")),
+        (op("..=", "-2", "1"), op("..", "-2", "2")),
+        (
+            op(
+                "..=",
+                "9999999999999999999999999999999999999999",
+                "9999999999999999999999999999999999999999",
+            ),
+            op(
+                "..",
+                "9999999999999999999999999999999999999999",
+                "10000000000000000000000000000000000000000",
+            ),
+        ),
+    ] {
+        let before = source.to_string();
+        let canonical = rt
+            .method(source.clone(), "canonicalize", vec![], SITE)
+            .unwrap();
+        assert!(canonical.equals(&expected));
+        assert_eq!(source.to_string(), before);
+        assert!(rt
+            .method(source.clone(), "to_list", vec![], SITE)
+            .unwrap()
+            .equals(
+                &rt.method(canonical.clone(), "to_list", vec![], SITE)
+                    .unwrap()
+            ));
+        for value in ["-3", "-2", "-1", "0", "1", "2"] {
+            assert!(rt
+                .method(source.clone(), "contains", vec![n(value)], SITE)
+                .unwrap()
+                .equals(
+                    &rt.method(canonical.clone(), "contains", vec![n(value)], SITE)
+                        .unwrap()
+                ));
+        }
+        let again = rt
+            .method(canonical.clone(), "canonicalize", vec![], SITE)
+            .unwrap();
+        let (Value::Range(a), Value::Range(b)) = (&canonical, &again) else {
+            panic!()
+        };
+        assert!(std::rc::Rc::ptr_eq(a, b));
+    }
+    let unbounded = rt
+        .call(Value::Builtin("Range.from"), vec![n("-1")], SITE)
+        .unwrap();
+    let canonical = rt
+        .method(unbounded.clone(), "canonicalize", vec![], SITE)
+        .unwrap();
+    let (Value::Range(a), Value::Range(b)) = (&unbounded, &canonical) else {
+        panic!()
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    let values: Vec<_> = iteration_sequence(canonical.clone(), SITE)
+        .unwrap()
+        .take(3)
+        .collect();
+    assert!(Value::list(values).equals(&Value::list(vec![n("-1"), n("0"), n("1")])));
+    assert!(rt.method(canonical, "to_list", vec![], SITE).is_err());
+    let canonical = rt
+        .method(op("..=", "1", "2"), "canonicalize", vec![], SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::string("a😀文z"), "substring", vec![canonical], SITE)
+        .unwrap()
+        .equals(&Value::string("😀文")));
+}

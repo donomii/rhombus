@@ -1,0 +1,6 @@
+#lang rhombus
+export inclusive canonical inspect
+
+def inclusive = 2 ..= 4
+def canonical = inclusive.canonicalize()
+fun inspect(r): [r.start(), r.end(), r.includes_start(), r.includes_end()]

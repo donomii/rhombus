@@ -32,6 +32,11 @@ pub const METHODS: &[&str] = &[
     "is_empty",
     "to_list",
     "to_sequence",
+    "start",
+    "end",
+    "includes_start",
+    "includes_end",
+    "canonicalize",
     "step_by",
     "to_int",
 ];

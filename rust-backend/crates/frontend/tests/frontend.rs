@@ -1780,3 +1780,25 @@ fn unbounded_ranges_keep_unsupported_forms_and_nesting_as_diagnostics() {
     let source = format!("{}0 ..{}", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn range_inspection_resolves_chains_and_checks_receivers_and_arguments() {
+    check("fun inspect(r): [r.start(), r.end(), r.includes_start(), r.includes_end()]\n(1 ..= 3).canonicalize().end()\n(1 ..).canonicalize().start()").unwrap();
+    for source in [
+        "missing.start()",
+        "missing.end()",
+        "missing.includes_start()",
+        "missing.includes_end()",
+        "missing.canonicalize()",
+        "(1 ..).canonicalize(missing)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unbound identifier missing"),
+            "{source}"
+        );
+    }
+    assert!(check("Range.start() ").is_err());
+}

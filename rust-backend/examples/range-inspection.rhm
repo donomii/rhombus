@@ -1,0 +1,50 @@
+#lang rhombus
+import "range-inspection/support.rhm" as saved
+
+check saved.inspect(saved.inclusive) ~is [2, 4, #true, #true]
+check saved.inspect(saved.canonical) ~is [2, 5, #true, #false]
+check saved.canonical ~is (2 .. 5)
+check saved.inclusive ~is (2 ..= 4)
+check saved.canonical == saved.inclusive ~is #false
+check saved.inclusive.to_list() ~is saved.canonical.to_list()
+check saved.canonical.canonicalize() ~is saved.canonical
+check to_string(saved.canonical) ~is "2 .. 5"
+check (-3 .. -3).start() ~is -3
+check (-3 .. -3).end() ~is -3
+check (-3 .. -3).includes_start() ~is #true
+check (-3 .. -3).includes_end() ~is #false
+check (-3 .. -3).canonicalize().is_empty() ~is #true
+check (-3 ..= -3).canonicalize() ~is (-3 .. -2)
+check (-3 ..= -3).canonicalize().is_empty() ~is #false
+check (-3 ..= -3).end() ~is -3
+check (-3 ..= -3).canonicalize().end() ~is -2
+
+def huge = 10 ** 100
+check (huge ..= huge).canonicalize() ~is (huge .. (huge + 1))
+check (huge ..= huge).canonicalize().to_list() ~is [huge]
+check (huge ..= huge).canonicalize().start() ~is huge
+check (huge ..= huge).canonicalize().end() ~is huge + 1
+check (huge ..).end() ~is #inf
+check (huge ..).includes_end() ~is #false
+check (huge ..).includes_start() ~is #true
+check (huge ..).canonicalize() ~is (huge ..)
+check saved.inspect(-2 ..) ~is [-2, #inf, #true, #false]
+check (for List (x in (huge ..).canonicalize(), _ in [0,1,2]): x) ~is [huge,huge+1,huge+2]
+check (for List (x in saved.canonical, y in saved.canonical): [x,y]) ~is [[2,2],[3,3],[4,4]]
+check (for List (x in saved.canonical.step_by(2)): x) ~is [2,4]
+check [0,1,2,3].sublist((1 ..= 2).canonicalize()) ~is [1,2]
+check "a😀文z".substring((1 ..= 2).canonicalize()) ~is "😀文"
+check [0, & saved.canonical, 6] ~is [0,2,3,4,6]
+check List(& saved.canonical) ~is [2,3,4]
+check [saved.canonical.contains(1), saved.canonical.contains(2), saved.canonical.contains(4), saved.canonical.contains(5)] ~is [#false,#true,#true,#false]
+
+def mutable calls = 0
+fun choose():
+  calls := calls + 1
+  saved.inclusive
+check choose().canonicalize().end() ~is 5
+check calls ~is 1
+fun normalize(r = saved.inclusive): r.canonicalize()
+fun relay(n): if n == 0 | normalize() | relay(n - 1)
+check relay(10000) ~is saved.canonical
+println("native range inspection checks passed")

@@ -121,6 +121,33 @@ impl fmt::Display for Range {
 
 pub(crate) fn method(range: &Rc<Range>, name: &str, args: &[Value]) -> Option<Result<Value>> {
     match name {
+        "start" => Some(arity(args, 0).map(|()| {
+            Value::Number(Number::Exact(BigRational::from_integer(
+                range.start.clone(),
+            )))
+        })),
+        "end" => Some(arity(args, 0).map(|()| {
+            Value::Number(match &range.end {
+                Some(end) => Number::Exact(BigRational::from_integer(end.clone())),
+                None => Number::Inexact(f64::INFINITY),
+            })
+        })),
+        "includes_start" => Some(arity(args, 0).map(|()| Value::Bool(true))),
+        "includes_end" => Some(arity(args, 0).map(|()| Value::Bool(range.inclusive))),
+        "canonicalize" => Some(arity(args, 0).map(|()| {
+            // Already-canonical ranges retain their shared immutable storage.
+            // Increment an inclusive exact endpoint without narrowing, floating
+            // conversion, enumeration, or changing the original range.
+            Value::Range(if range.inclusive {
+                Rc::new(Range {
+                    start: range.start.clone(),
+                    end: range.end.as_ref().map(|end| end + 1),
+                    inclusive: false,
+                })
+            } else {
+                range.clone()
+            })
+        })),
         "is_empty" => Some(arity(args, 0).map(|()| {
             Value::Bool(
                 !range.inclusive && range.end.as_ref().is_some_and(|end| &range.start == end),
