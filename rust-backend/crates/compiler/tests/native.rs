@@ -2845,3 +2845,68 @@ fn native_string_escapes_preserve_error_locations_after_decoding_and_in_patterns
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_rational_divisors_support_exactness_imports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/rational-divisors.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native rational divisor checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_rational_divisors_report_domains_and_preserve_argument_effects_after_zero() {
+    for (source, expected, output) in [
+        (
+            "math.gcd(#inf)",
+            "case.rhm:1:1: math.gcd expected a finite rational number",
+            "",
+        ),
+        (
+            "math.lcm(0, #nan)",
+            "case.rhm:1:1: math.lcm expected a finite rational number",
+            "",
+        ),
+        ("math.gcd(\"1/3\")", "case.rhm:1:1: expected a number", ""),
+        (
+            "math.lcm(0, print(\"later\"))",
+            "case.rhm:1:1: expected a number",
+            "later",
+        ),
+        (
+            "fun bad():\n  error(\"operand failed\")\nmath.lcm(0, bad(), print(\"unreached\"))",
+            "case.rhm:2:3: operand failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

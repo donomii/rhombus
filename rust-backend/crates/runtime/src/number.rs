@@ -140,6 +140,78 @@ impl Number {
             Self::Inexact(n) => Self::Inexact(-n),
         }
     }
+    /// Reduce rational divisors using exact fractions throughout. Float inputs
+    /// contribute their binary fractions; only the final result is rounded.
+    pub fn rational_divisor<'a>(
+        values: impl Iterator<Item = Result<&'a Self>>,
+        multiple: bool,
+    ) -> Result<Self> {
+        fn gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
+            a = a.abs();
+            b = b.abs();
+            while !b.is_zero() {
+                let remainder = a % &b;
+                a = b;
+                b = remainder;
+            }
+            a
+        }
+        fn lcm(a: &BigInt, b: &BigInt) -> BigInt {
+            if a.is_zero() || b.is_zero() {
+                BigInt::from(0)
+            } else {
+                ((a / gcd(a.clone(), b.clone())) * b).abs()
+            }
+        }
+        let mut result = BigRational::from_integer(BigInt::from(u8::from(multiple)));
+        let mut first = true;
+        let mut inexact = false;
+        let mut exact_zero = false;
+        let mut inexact_zero = false;
+        for value in values {
+            let value = value?;
+            let fraction = match value {
+                Self::Exact(fraction) => {
+                    exact_zero |= fraction.is_zero();
+                    fraction.clone()
+                }
+                Self::Inexact(n) => {
+                    inexact = true;
+                    inexact_zero |= *n == 0.0;
+                    BigRational::from_float(*n).ok_or_else(|| {
+                        Error::new(format!(
+                            "math.{} expected a finite rational number",
+                            if multiple { "lcm" } else { "gcd" }
+                        ))
+                    })?
+                }
+            };
+            if first {
+                result = fraction.abs();
+                first = false;
+                continue;
+            }
+            result = if multiple {
+                BigRational::new(
+                    lcm(result.numer(), fraction.numer()),
+                    gcd(result.denom().clone(), fraction.denom().clone()),
+                )
+            } else {
+                BigRational::new(
+                    gcd(result.numer().clone(), fraction.numer().clone()),
+                    lcm(result.denom(), fraction.denom()),
+                )
+            };
+        }
+        let result = Self::Exact(result);
+        // The public implementation keeps an exact zero absorbing for lcm,
+        // except when an inexact zero occurs among the inputs.
+        Ok(if !inexact || (multiple && exact_zero && !inexact_zero) {
+            result
+        } else {
+            Self::Inexact(result.as_f64())
+        })
+    }
     /// Exact rational rounding never converts through a machine float. Halfway
     /// cases round to the even integer, including negative quotients.
     pub fn unary_math(&self, op: &str) -> Result<Self> {

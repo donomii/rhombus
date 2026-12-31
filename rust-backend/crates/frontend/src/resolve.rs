@@ -348,6 +348,8 @@ impl Resolver<'_> {
                     | "inexact"
                     | "numerator"
                     | "denominator"
+                    | "gcd"
+                    | "lcm"
             ),
             "Char" => member == "from_int",
             "Symbol" => member == "from_string",

@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = [math.gcd(6, 9), math.lcm(6, 9)]
+export observed
