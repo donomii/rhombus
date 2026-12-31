@@ -5436,3 +5436,177 @@ fn function_utility_arities_drive_callbacks_composition_and_located_failures() {
         assert!(error.contains("expected 1 arguments"), "{error}");
     }
 }
+
+#[test]
+fn bit_inspection_matches_signed_machine_integer_semantics_without_float_coercion() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for value in [
+        -65537_i64, -256, -129, -128, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 127, 128, 255, 256, 65536,
+    ] {
+        let length = 64
+            - if value < 0 {
+                value.leading_ones()
+            } else {
+                value.leading_zeros()
+            };
+        let actual = rt
+            .call(
+                Value::Builtin("bits.length"),
+                vec![n(&value.to_string())],
+                SITE,
+            )
+            .unwrap();
+        assert!(
+            actual.equals(&n(&length.to_string())),
+            "length({value}): {actual}"
+        );
+        for start in [0, 1, 7, 8, 16, 63, 64, 100] {
+            for width in [0, 1, 4, 9, 16] {
+                let shifted = if start >= 64 {
+                    if value < 0 {
+                        -1_i128
+                    } else {
+                        0
+                    }
+                } else {
+                    i128::from(value) >> start
+                };
+                let expected = shifted & ((1_i128 << width) - 1);
+                let actual = rt
+                    .call(
+                        Value::Builtin("bits.field"),
+                        vec![
+                            n(&value.to_string()),
+                            n(&start.to_string()),
+                            n(&(start + width).to_string()),
+                        ],
+                        SITE,
+                    )
+                    .unwrap();
+                assert!(
+                    actual.equals(&n(&expected.to_string())),
+                    "field({value}, {start}, {}): {actual}",
+                    start + width
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bit_fields_keep_exact_huge_positions_sign_extension_and_mask_budget_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let huge = op("**", "10", "400");
+    let huge_end = binary("+", huge.clone(), n("9"), SITE).unwrap();
+    for (input, expected) in [
+        (n("-1"), n("511")),
+        (n("-256"), n("511")),
+        (huge.clone(), n("0")),
+        (n("0"), n("0")),
+    ] {
+        let result = rt
+            .call(
+                Value::Builtin("bits.field"),
+                vec![input, huge.clone(), huge_end.clone()],
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&expected));
+    }
+    for input in [n("-1"), n("0"), huge.clone()] {
+        let result = rt
+            .call(
+                Value::Builtin("bits.field"),
+                vec![input, huge.clone(), huge.clone()],
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&n("0")));
+    }
+    let result = rt
+        .call(
+            Value::Builtin("bits.field"),
+            vec![n("255"), n("0"), huge.clone()],
+            SITE,
+        )
+        .unwrap();
+    assert!(result.equals(&n("255")));
+    let maximum = rt
+        .call(
+            Value::Builtin("bits.field"),
+            vec![n("-1"), n("0"), n("1000000")],
+            SITE,
+        )
+        .unwrap();
+    assert!(rt
+        .call(Value::Builtin("bits.length"), vec![maximum], SITE)
+        .unwrap()
+        .equals(&n("1000000")));
+    for end in [n("1000001"), huge] {
+        let error = rt
+            .call(
+                Value::Builtin("bits.field"),
+                vec![n("-1"), n("0"), end],
+                SITE,
+            )
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert!(error.contains("mask exceeds the current limit"), "{error}");
+    }
+}
+
+#[test]
+fn bit_namespace_arity_and_contract_checks_apply_even_to_empty_callbacks_and_fields() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "bits", SITE).unwrap();
+    for (member, arity) in [("length", 1), ("field", 3)] {
+        let function = rt.member(namespace.clone(), member, SITE).unwrap();
+        for count in 1..=4 {
+            let args = std::iter::once(function.clone())
+                .chain(std::iter::repeat_n(Value::list(vec![]), count))
+                .collect();
+            assert_eq!(
+                rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+                count == arity
+            );
+        }
+        for count in [0, arity + 1] {
+            assert!(rt
+                .call(function.clone(), vec![n("0"); count], SITE)
+                .is_err());
+        }
+    }
+    for invalid in [
+        n("1.0"),
+        n("-0.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::string("1"),
+    ] {
+        assert!(rt
+            .call(Value::Builtin("bits.length"), vec![invalid.clone()], SITE)
+            .is_err());
+        for args in [
+            vec![invalid.clone(), n("0"), n("0")],
+            vec![n("0"), invalid.clone(), n("0")],
+            vec![n("0"), n("0"), invalid],
+        ] {
+            assert!(rt.call(Value::Builtin("bits.field"), args, SITE).is_err());
+        }
+    }
+    for args in [
+        vec![n("0"), n("-1"), n("0")],
+        vec![n("0"), n("0"), n("-1")],
+        vec![n("0"), n("2"), n("1")],
+    ] {
+        assert!(rt.call(Value::Builtin("bits.field"), args, SITE).is_err());
+    }
+}

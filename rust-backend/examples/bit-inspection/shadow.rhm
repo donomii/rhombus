@@ -1,0 +1,4 @@
+#lang rhombus
+import "custom.rhm" as bits
+fun run(): [bits.length(1), bits.field(1, 2, 3)]
+export run

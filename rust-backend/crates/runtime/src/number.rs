@@ -134,6 +134,67 @@ impl Number {
             }
         }
     }
+    fn bit_integer(&self, context: &str) -> Result<&BigInt> {
+        match self {
+            Self::Exact(value) if value.is_integer() => Ok(value.numer()),
+            _ => Err(Error::new(format!("{context} expected an exact integer"))),
+        }
+    }
+    /// Remove identical leading sign bits in the semi-infinite two's-complement
+    /// representation. A negative integer's length is the length of its inverse.
+    pub fn bit_length(&self) -> Result<Self> {
+        let value = self.bit_integer("bits.length")?;
+        let length = if value.is_negative() {
+            (!value).bits()
+        } else {
+            value.bits()
+        };
+        Ok(Self::Exact(BigRational::from_integer(length.into())))
+    }
+    /// Select [start, end) without narrowing arbitrary-precision positions.
+    /// Shifts beyond the stored magnitude saturate to the sign extension; only
+    /// an actually constructed mask is subject to the mask-allocation budget.
+    pub fn bit_field(&self, start: &Self, end: &Self) -> Result<Self> {
+        const MAX_FIELD_MASK_BITS: usize = 1_000_000;
+        let value = self.bit_integer("bits.field")?;
+        let start = start.bit_integer("bits.field start")?;
+        if start.is_negative() {
+            return Err(Error::new("bits.field start must be nonnegative"));
+        }
+        let end = end.bit_integer("bits.field end")?;
+        if end.is_negative() {
+            return Err(Error::new("bits.field end must be nonnegative"));
+        }
+        if end < start {
+            return Err(Error::new(
+                "bits.field end must be greater than or equal to start",
+            ));
+        }
+        let width = end - start;
+        if width.is_zero() {
+            return Ok(Self::integer(0));
+        }
+        let shifted = if start >= &BigInt::from(value.bits()) {
+            BigInt::from(if value.is_negative() { -1 } else { 0 })
+        } else {
+            // The exact comparison above proves that start fits in u64.
+            value
+                >> start
+                    .to_u64()
+                    .ok_or_else(|| Error::new("bits.field start is out of range"))?
+        };
+        if !shifted.is_negative() && width >= BigInt::from(shifted.bits()) {
+            return Ok(Self::Exact(BigRational::from_integer(shifted)));
+        }
+        let width = width
+            .to_usize()
+            .filter(|&n| n <= MAX_FIELD_MASK_BITS)
+            .ok_or_else(|| {
+                Error::new("bits.field mask exceeds the current limit (1000000 bits)")
+            })?;
+        let mask = (BigInt::one() << width) - 1;
+        Ok(Self::Exact(BigRational::from_integer(shifted & mask)))
+    }
     pub fn negate(&self) -> Self {
         match self {
             Self::Exact(n) => Self::Exact(-n),

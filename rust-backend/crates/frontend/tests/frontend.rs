@@ -2999,3 +2999,28 @@ fn function_utilities_resolve_as_first_class_values_and_respect_namespace_shadow
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn bit_inspection_functions_resolve_values_calls_splices_and_shadowed_prefixes() {
+    check("def size = bits.length\ndef field = bits.field\nsize(2 ** 400)\nfield(& [255], 1, 4)\nFunction.map(size, [])").unwrap();
+    check("fun shadow(bits): bits(1)\ndef bits = fun(x): x").unwrap();
+    use std::cell::RefCell;
+    let paths = RefCell::new(vec![]);
+    let program = check("import \"user.rhm\" as bits\nbits.length(1)\nbits.field").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["bits.length", "bits.field"]);
+    for source in [
+        "bits",
+        "bits.unknown(1)",
+        "bits.length(missing)",
+        "5 bits.and 3",
+        "bits.not 3",
+        "5 bits.(<<) 2",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
