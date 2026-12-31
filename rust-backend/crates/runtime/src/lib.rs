@@ -1268,6 +1268,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Symbol" => matches!(value, Value::Symbol(_)),
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
+        "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
         "Function" => matches!(
             value,
             Value::Function(_) | Value::Composed(_) | Value::Builtin(_)

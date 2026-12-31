@@ -3495,9 +3495,29 @@ fn symbol_and_keyword_conversions_are_saved_unary_callbacks_with_located_contrac
 #[test]
 fn primitive_annotation_matrix_preserves_exactness_numeric_boundaries_and_truthiness() {
     let annotations = [
-        "Any", "Never", "Boolean", "True", "False", "Number", "Real", "Rational", "Exact",
-        "Inexact", "Int", "Nat", "Integral", "Flonum", "Char", "String", "Symbol", "Keyword",
-        "List", "Function", "Range", "Void",
+        "Any",
+        "Never",
+        "Boolean",
+        "True",
+        "False",
+        "Number",
+        "Real",
+        "Rational",
+        "Exact",
+        "Inexact",
+        "Int",
+        "Nat",
+        "Integral",
+        "Flonum",
+        "Char",
+        "String",
+        "Symbol",
+        "Keyword",
+        "List",
+        "NonemptyList",
+        "Function",
+        "Range",
+        "Void",
     ];
     for (value, expected) in [
         (
@@ -3530,6 +3550,14 @@ fn primitive_annotation_matrix_preserves_exactness_numeric_boundaries_and_truthi
         (Value::symbol(""), "Any True Symbol"),
         (Value::keyword(""), "Any True Keyword"),
         (Value::list(vec![]), "Any True List"),
+        (
+            Value::list(vec![Value::Bool(false)]),
+            "Any True List NonemptyList",
+        ),
+        (
+            Value::list(vec![Value::list(vec![])]),
+            "Any True List NonemptyList",
+        ),
         (Value::Builtin("List"), "Any True Function"),
         (
             binary("..", n("1"), n("3"), SITE).unwrap(),
@@ -5236,4 +5264,43 @@ fn list_property_call_targets_keep_module_resolution_and_callable_value_checks()
         .unwrap()
         .message
         .contains("does not export"));
+}
+
+#[test]
+fn nonempty_list_annotations_preserve_storage_and_reject_empty_values() {
+    use std::rc::Rc;
+    let original = Value::list(vec![Value::Bool(false), Value::Void, Value::list(vec![])]);
+    for checked in [
+        check_annotation(original.clone(), "NonemptyList", SITE).unwrap(),
+        check_result_annotation(original.clone(), "NonemptyList", SITE).unwrap(),
+    ] {
+        let (Value::List(before), Value::List(after)) = (&original, &checked) else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(before, after));
+        assert!(original.equals(&checked));
+    }
+    for value in [
+        Value::list(vec![]),
+        Value::string("a"),
+        Value::Bool(false),
+        Value::Void,
+        Value::Builtin("List"),
+    ] {
+        assert!(!annotation_matches(&value, "NonemptyList").unwrap());
+        let error = check_annotation(value.clone(), "NonemptyList", SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert!(
+            error.contains("annotation check failed: expected NonemptyList"),
+            "{error}"
+        );
+        assert!(check_result_annotation(value, "NonemptyList", SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("function result annotation failed: expected NonemptyList"));
+    }
 }

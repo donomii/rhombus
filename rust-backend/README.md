@@ -1249,7 +1249,7 @@ inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `Rational`,
 `Exact`, `Inexact`, `Int`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
-`Symbol`, `Keyword`, `List`, `Function`, `Range`, and `Void`.
+`Symbol`, `Keyword`, `List`, `NonemptyList`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
 boolean values. `Int` requires an exact integer, while `Nat` additionally
@@ -2387,3 +2387,32 @@ This does not add mutable lists, the general property protocol, bound method
 values, or the qualified `List.first`/`List.last`/`List.rest` function forms.
 Use the receiver properties above. See `examples/list-properties.rhm` and the
 public [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+
+
+## Nonempty immutable list annotation
+
+`NonemptyList` is supported wherever the native predicate annotation subset is
+accepted: `is_a`/`!is_a`, checked expressions (`::`), and single function result
+annotations. It accepts an immutable list with at least one element, including
+`[#false]`, `[#void]`, and `[[]]`; it rejects the empty list and all other value
+kinds. This is a constant-time length check and does not traverse, copy, convert,
+or constrain the elements. Successful checks preserve the original shared list
+storage, including callable elements.
+
+```rhombus
+check [#false] is_a NonemptyList ~is #true
+check [] !is_a NonemptyList ~is #true
+fun singleton(value) :: NonemptyList: [value]
+check (singleton(7) :: NonemptyList).first ~is 7
+```
+
+The existing annotation scope, evaluation order, source errors, and recursion
+limits also apply. Result checks run after the body returns; recursion through a
+checked `NonemptyList` result is an ordinary call subject to the native call-depth
+limit. No static method information is attached. `NonemptyList.of(...)`, checked
+binding patterns, unchecked `:~` annotations, and user-defined annotations remain
+unsupported. See the public
+[Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+`examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
+filters, effects, and tail transfers, and is included in the optional reference
+comparison.
