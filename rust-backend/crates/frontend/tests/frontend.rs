@@ -1802,3 +1802,29 @@ fn range_inspection_resolves_chains_and_checks_receivers_and_arguments() {
     }
     assert!(check("Range.start() ").is_err());
 }
+
+#[test]
+fn list_membership_methods_check_receivers_targets_and_comparator_expressions() {
+    check(
+        "[1,2].contains(2)\n[1,2].index(2, fun (a,b): a == b)\n[1,2].remove(2)\n[1,2].index(& [2])",
+    )
+    .unwrap();
+    for source in [
+        "missing.index(1)",
+        "missing.remove(1)",
+        "[].index(missing)",
+        "[].contains(1, missing)",
+        "[].remove(missing)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unbound identifier missing"),
+            "{source}"
+        );
+    }
+    for source in ["List.index([], 1)", "List.remove([], 1)"] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

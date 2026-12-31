@@ -2090,3 +2090,52 @@ fn native_range_inspection_errors_preserve_argument_order_and_inner_source_sites
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_membership_supports_custom_equality_aliases_modules_splices_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-membership.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list membership checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_membership_errors_check_empty_callbacks_effect_order_and_inner_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n[].contains(1, to_string)",
+         "case.rhm:2:1: expected a function accepting 2 arguments", "before"),
+        ("print(\"before\")\n[].index(1, 2)",
+         "case.rhm:2:1: expected a function accepting 2 arguments", "before"),
+        ("fun compare(a,b):\n  print(\"before\")\n  error(\"equality failed\")\n[1,2].index(2, compare)",
+         "case.rhm:3:3: equality failed", "before"),
+        ("fun source():\n  print(\"receiver\")\n  [1,2]\nsource().remove(print(\"target\"), print(\"extra\"))",
+         "case.rhm:4:1: expected 1 arguments; got 2", "receivertargetextra"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

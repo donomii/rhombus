@@ -49,6 +49,7 @@ fn native_output_matches_the_public_reference() {
         "special-reals",
         "unbounded-ranges",
         "range-inspection",
+        "list-membership",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
