@@ -1,0 +1,38 @@
+#lang rhombus
+import "string-case/support.rhm" as saved
+import "string-case/shadow.rhm" as user
+check String.upcase("") ~is ""
+check "Hello, 世界!".upcase() ~is "HELLO, 世界!"
+check "Hello, 世界!".downcase() ~is "hello, 世界!"
+check "Straße ﬃ".upcase() ~is "STRASSE FFI"
+check "İIıi".downcase() ~is "i\u0307iıi"
+check "İIıi".upcase() ~is "İIII"
+check "ΟΣ".downcase() ~is "ος"
+check "ΟΣΑ".downcase() ~is "οσα"
+check "Σ".downcase() ~is "σ"
+check "AΣ\u0301".downcase() ~is "aς\u0301"
+check "AΣ\u0301B".downcase() ~is "aσ\u0301b"
+check "a\u0301 😀".upcase() ~is "A\u0301 😀"
+check ["Straße", "ﬃ", "世界"].map(saved.upcase) ~is ["STRASSE", "FFI", "世界"]
+check ["ΟΣ", "ΟΣΑ"].map(saved.downcase) ~is ["ος", "οσα"]
+check [].map(saved.upcase) ~is []
+check user.observed ~is ["STRASSE", "ος"]
+check (saved.upcase compose saved.downcase)("Straße") ~is "STRASSE"
+check saved.upcase(& ["Straße"]) ~is "STRASSE"
+fun shadow(String): String("Straße")
+check shadow(saved.upcase) ~is "STRASSE"
+fun use(text, convert = saved.downcase): convert(text)
+check use("ΟΣ") ~is "ος"
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("callee ", saved.upcase)
+check select()(record("argument ", "Straße")) ~is "STRASSE"
+check trace ~is "callee argument "
+trace := ""
+check select()(& [], record("argument ", "Straße")) ~is "STRASSE"
+check trace ~is "argument callee "
+fun tail(n): if n == 0 | saved.downcase("ΟΣ") | tail(n - 1)
+check tail(10000) ~is "ος"
+println("native string case checks passed")

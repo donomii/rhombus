@@ -3241,3 +3241,69 @@ fn native_expt_errors_preserve_sites_effects_and_callback_arity() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_case_supports_unicode_context_imports_callbacks_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/string-case.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string case checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_case_errors_preserve_sites_effects_and_callback_arity() {
+    for (source, expected, output) in [
+        ("String.upcase(1)", "case.rhm:1:1: expected a string", ""),
+        ("(1).downcase()", "case.rhm:1:1: expected a string", ""),
+        (
+            "String.downcase()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "String.upcase(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "\"a\".downcase(print(\"argument\"))",
+            "case.rhm:1:1: expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "[].sort(String.upcase)",
+            "function accepting 2 arguments",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

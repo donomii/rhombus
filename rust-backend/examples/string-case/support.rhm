@@ -1,0 +1,4 @@
+#lang rhombus
+def upcase = String.upcase
+def downcase = String.downcase
+export upcase downcase

@@ -29,6 +29,8 @@ pub const METHODS: &[&str] = &[
     "replace",
     "split",
     "trim",
+    "upcase",
+    "downcase",
     "find",
     "contains",
     "starts_with",
@@ -385,6 +387,8 @@ impl Resolver<'_> {
                     | "replace"
                     | "split"
                     | "trim"
+                    | "upcase"
+                    | "downcase"
                     | "length"
                     | "get"
                     | "append"

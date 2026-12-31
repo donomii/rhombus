@@ -67,6 +67,7 @@ fn native_output_matches_the_public_reference() {
         "matches",
         "string-functions",
         "expt",
+        "string-case",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

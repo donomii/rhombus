@@ -2,8 +2,8 @@
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
 
-// Constructors, join, replace and segmentation share a checked result-byte budget. Other
-// string operations retain their existing allocation behavior.
+// Constructors, join, replace, segmentation and case conversion share a checked
+// result-byte budget. Other operations retain their existing allocation behavior.
 const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SPLIT_FIELDS: usize = 1_000_000;
 
@@ -30,7 +30,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
                 None => Ok(Value::string("")),
             };
         }
-        "String.length" | "String.to_list" | "String.to_sequence" => {
+        "String.length" | "String.to_list" | "String.to_sequence" | "String.upcase"
+        | "String.downcase" => {
             arity(args, 1)?;
             return call(&args[0], &name[7..], &args[1..]);
         }
@@ -127,7 +128,7 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
-        | "trim" => true,
+        | "trim" | "upcase" | "downcase" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
             matches!(receiver, Value::String(_))
@@ -150,6 +151,10 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "get" => {
             arity(args, 1)?;
             scalar_get(text, args[0].index()?)
+        }
+        "upcase" | "downcase" => {
+            arity(args, 0)?;
+            convert_case(text, name == "upcase").map(|text| Value::String(text.into()))
         }
         "replace" => replace_first(text, args),
         "split" | "trim" => segment(text, name == "split", args),
@@ -342,4 +347,29 @@ fn collect_fields<'a>(fields: impl Iterator<Item = &'a str> + Clone) -> Result<V
         output.push(Value::String(text.into()));
     }
     Ok(Value::list(output))
+}
+
+// Rust's string lowercasing handles contextual final sigma, unlike mapping
+// char::to_lowercase over independent scalars. Its contextual sigma variants
+// have equal UTF-8 lengths, so scalar mappings can preflight the output budget.
+// Recheck the actual result to keep the returned-size limit explicit as Rust's
+// Unicode data evolves. Standard-library conversion itself uses infallible
+// allocation, as does the final Rc conversion elsewhere in this module.
+fn convert_case(text: &str, uppercase: bool) -> Result<String> {
+    let mut bytes = 0usize;
+    for scalar in text.chars() {
+        let mapped_bytes: usize = if uppercase {
+            scalar.to_uppercase().map(char::len_utf8).sum()
+        } else {
+            scalar.to_lowercase().map(char::len_utf8).sum()
+        };
+        bytes = construction_length(bytes.checked_add(mapped_bytes))?;
+    }
+    let result = if uppercase {
+        text.to_uppercase()
+    } else {
+        text.to_lowercase()
+    };
+    construction_length(Some(result.len()))?;
+    Ok(result)
 }

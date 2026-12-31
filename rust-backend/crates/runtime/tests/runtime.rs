@@ -4582,3 +4582,87 @@ fn expt_callback_contract_checks_two_arguments_even_for_empty_inputs() {
         .unwrap();
     assert!(error.message.contains("function accepting 1 argument"));
 }
+
+#[test]
+fn string_case_conversions_preserve_unicode_expansions_and_context() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    for (method, name) in [("upcase", "String.upcase"), ("downcase", "String.downcase")] {
+        let function = rt.member(namespace.clone(), method, SITE).unwrap();
+        for (source, upper, lower) in [
+            ("", "", ""),
+            ("Straße ﬃ", "STRASSE FFI", "straße ﬃ"),
+            ("İIıi", "İIII", "i\u{307}iıi"),
+            ("ΟΣ", "ΟΣ", "ος"),
+            ("ΟΣΑ", "ΟΣΑ", "οσα"),
+            ("Σ", "Σ", "σ"),
+            ("AΣ\u{301}", "AΣ\u{301}", "aς\u{301}"),
+            ("AΣ\u{301}B", "AΣ\u{301}B", "aσ\u{301}b"),
+            (
+                "a\u{301} 世界 😀\0",
+                "A\u{301} 世界 😀\0",
+                "a\u{301} 世界 😀\0",
+            ),
+        ] {
+            let expected = Value::string(if method == "upcase" { upper } else { lower });
+            let actual = rt
+                .call(function.clone(), vec![Value::string(source)], SITE)
+                .unwrap();
+            assert!(actual.equals(&expected), "{name}({source:?})");
+            let actual = rt
+                .method(Value::string(source), method, vec![], SITE)
+                .unwrap();
+            assert!(actual.equals(&expected), "receiver {method}({source:?})");
+        }
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let error = rt
+            .method(Value::list(vec![]), "sort", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 2 arguments"));
+    }
+}
+
+#[test]
+fn string_case_conversions_validate_arities_receivers_and_result_budgets() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (method, name) in [("upcase", "String.upcase"), ("downcase", "String.downcase")] {
+        for args in [
+            vec![],
+            vec![Value::string("a"), Value::string("b")],
+            vec![n("1")],
+            vec![Value::Char('a')],
+        ] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt.method(n("1"), method, vec![], SITE).is_err());
+        assert!(rt
+            .method(Value::string("a"), method, vec![n("1")], SITE)
+            .is_err());
+        // ASCII results at the byte limit remain valid, including unchanged text.
+        let text = "a".repeat(16 * 1024 * 1024);
+        let value = rt
+            .call(Value::Builtin(name), vec![Value::string(&text)], SITE)
+            .unwrap();
+        let Value::String(converted) = value else {
+            panic!("expected converted string")
+        };
+        assert_eq!(converted.len(), text.len());
+    }
+    for (name, scalar, bytes) in [("String.upcase", "ΐ", 6), ("String.downcase", "İ", 3)] {
+        let text = scalar.repeat((16 * 1024 * 1024) / bytes + 1);
+        let error = rt
+            .call(Value::Builtin(name), vec![Value::string(&text)], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: string construction exceeds the current limit (16777216 UTF-8 bytes)"
+        );
+    }
+}
