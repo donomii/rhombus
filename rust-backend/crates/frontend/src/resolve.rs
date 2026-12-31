@@ -393,6 +393,7 @@ impl Resolver<'_> {
                     | "min"
                     | "max"
                     | "abs"
+                    | "sqrt"
                     | "floor"
                     | "ceiling"
                     | "round"

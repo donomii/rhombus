@@ -1466,8 +1466,8 @@ fn native_namespace_functions_resolve_calls_values_and_arguments_without_namespa
     for (source, expected) in [
         ("def m = math", "unbound identifier math"),
         (
-            "math.sqrt(1)",
-            "native namespace function math.sqrt is not implemented",
+            "math.log(1)",
+            "native namespace function math.log is not implemented",
         ),
         (
             "Char.unknown(65)",
@@ -3358,4 +3358,23 @@ fn normalization_resolves_saved_values_receiver_calls_and_shadowed_imports() {
     }
     assert!(check("String.normalize_unknown(\"text\")").is_err());
     assert!(check("\"text\".normalize_nfc(~extra: 1)").is_err());
+}
+
+#[test]
+fn square_root_resolves_saved_native_functions_and_preserves_math_shadowing() {
+    check(
+        "def operation = math.sqrt\noperation(& [4])\n[].map(operation)\nfun shadow(math): math(4)",
+    )
+    .unwrap();
+    assert!(check("math.sqrt(missing)").is_err());
+    assert!(check("math.sqrt(4, ~extra: 1)").is_err());
+    assert!(check("(4).sqrt()").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.sqrt(4)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.sqrt"]);
 }
