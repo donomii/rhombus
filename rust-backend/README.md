@@ -356,6 +356,41 @@ state, callback evaluation order, defaults/rest parameters, identity, string
 compatibility and 10,000 native tail transfers. The optional reference comparison
 runs the same example with the public implementation.
 
+## Immutable list sorting
+
+```rhombus
+check [3, 1, 2].sort() ~is [1, 2, 3]
+check [1, 3, 2].sort(fun (a, b): a > b) ~is [3, 2, 1]
+```
+
+`list.sort()` returns a sorted immutable list, preserving the original input and
+its element identities. Default ordering supports numbers with exact/inexact
+comparison, Unicode characters, and Unicode strings. Mixed incomparable types
+are errors when compared. Empty and singleton lists need no comparisons.
+
+`list.sort(comparator)` accepts a function with two positional arguments,
+including required/default/rest parameters, closures, imported functions and
+supported native builtins. It validates comparator arity even for empty and
+singleton inputs. Only `#false` is false in comparison results. A comparator
+should implement a strict ordering; elements equivalent under that ordering
+retain their original order. Comparator invocation count and order are not
+specified and can differ from the public implementation.
+
+The native bottom-up stable merge sort uses O(N log N) comparisons and O(N)
+scratch space. Inconsistent comparators still terminate without a Rust sorting
+panic, but their result order is unspecified. A comparator error stops sorting
+immediately, preserves prior effects and retains its inner source location.
+Comparator calls use the existing native trampoline and obey its non-tail depth
+and environment arena limits. Receiver and argument expressions follow the
+existing method-call evaluation rules.
+
+The `List.sort(...)` namespace form, saved sort method values, mutable lists,
+custom Comparable implementations and other value orderings remain unsupported.
+This increment does not extend the standalone `<` operator to strings. The
+behavior follows the public [list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
+`examples/list-sort.rhm` checks stability, exactness, Unicode, callbacks and
+native tail transfers, and is included in optional public-reference comparison.
+
 ## Function iteration over parallel lists
 
 ```rhombus

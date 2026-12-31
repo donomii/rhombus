@@ -1,0 +1,44 @@
+#lang rhombus
+import "list-sort/support.rhm" as support
+check [].sort() ~is []
+check [#false].sort() ~is [#false]
+check [3, 1, 2, 1].sort() ~is [1, 1, 2, 3]
+check [9007199254740993, 9007199254740992.0, 1/3, -2].sort() ~is [-2, 1/3, 9007199254740992.0, 9007199254740993]
+check ["😀", "λ", "", "A"].sort() ~is ["", "A", "λ", "😀"]
+check [Char"😀", Char"A", Char"λ"].sort() ~is [Char"A", Char"λ", Char"😀"]
+def original = [[2, "a"], [1, "b"], [2, "c"], [1, "d"], [2, "e"]]
+check original.sort(support.key_less) ~is [[1, "b"], [1, "d"], [2, "a"], [2, "c"], [2, "e"]]
+check support.calls > 0 ~is #true
+check original ~is [[2, "a"], [1, "b"], [2, "c"], [1, "d"], [2, "e"]]
+fun reverse(x, y = x): x > y
+check [1, 3, 2].sort(reverse) ~is [3, 2, 1]
+fun rest(x, y, & unused): x < y
+check [3, 1, 2].sort(rest) ~is [1, 2, 3]
+// Only #false is false, including comparator results.
+fun truthy_less(x, y): if x < y | 0 | #false
+check [3, 1, 2].sort(truthy_less) ~is [1, 2, 3]
+fun equal(x, y): #false
+def f = fun (): 1
+def g = fun (): 2
+check [f, g].sort(equal) ~is [f, g]
+// Receiver/argument evaluation precedes comparisons, following call splice rules.
+def mutable log = ""
+fun items():
+  log := log +& "r"
+  [2, 1]
+fun comparator():
+  log := log +& "c"
+  rest
+check items().sort(comparator()) ~is [1, 2]
+check log ~is "rc"
+log := ""
+check items().sort(& [comparator()]) ~is [1, 2]
+check log ~is "rc"
+// Comparator callbacks and an outer tail transfer use the native trampoline.
+fun relay(n, x, y):
+  if n == 0 | x < y | relay(n - 1, x, y)
+fun less(x, y): relay(10000, x, y)
+check [2, 1].sort(less) ~is [1, 2]
+fun tail(n): if n == 0 | [2, 1].sort() | tail(n - 1)
+check tail(10000) ~is [1, 2]
+println("native list sort checks passed")

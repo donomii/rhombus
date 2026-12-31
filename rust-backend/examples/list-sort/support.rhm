@@ -1,0 +1,6 @@
+#lang rhombus
+def mutable calls = 0
+fun key_less([key_a, tag_a], [key_b, tag_b]):
+  calls := calls + 1
+  key_a < key_b
+export calls key_less
