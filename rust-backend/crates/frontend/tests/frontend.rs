@@ -1036,6 +1036,8 @@ fn reducer_ast_records_boolean_modes_and_single_accumulator_pattern_and_initial(
     for (source, expected) in [
         ("for any (n in []): n", ForReducer::Any),
         ("for all (n in []): n", ForReducer::All),
+        ("for math.sum (n in []): n", ForReducer::Sum),
+        ("for math.product (n in []): n", ForReducer::Product),
     ] {
         let ExprKind::For { reducer, .. } = expression(source).kind else {
             panic!("expected for")
@@ -1087,6 +1089,19 @@ fn malformed_reducers_and_invalid_accumulator_scopes_are_diagnostics() {
         ("for any (n in []): def x = n", "must end in an expression"),
         ("for all (n in []): let x = n", "must end in an expression"),
         ("for any (n in []): missing", "unbound identifier missing"),
+        (
+            "for math.sum (n in []): let x = n",
+            "must end in an expression",
+        ),
+        (
+            "for math.product (n in []): missing",
+            "unbound identifier missing",
+        ),
+        (
+            "for math.average (n in []): n",
+            "supported numeric reducers",
+        ),
+        ("for math (n in []): n", "expected .sum or .product"),
         (
             "for fold(x = 0) (n in []): x + missing",
             "unbound identifier missing",

@@ -1290,3 +1290,21 @@ fn explicit_string_list_conversion_and_sequence_arity_preserve_nonlistable_strin
         assert_eq!(args.len(), 1);
     }
 }
+
+#[test]
+fn exact_zero_addition_and_multiplication_preserve_numeric_identities() {
+    for value in ["-0.0", "0.0", "1.5", "-2.0"] {
+        assert!(op("+", "0", value).equals(&n(value)));
+        assert!(op("+", value, "0").equals(&n(value)));
+        assert!(op("*", "0", value).equals(&n("0")));
+        assert!(op("*", value, "0").equals(&n("0")));
+    }
+    for value in [op("/", "1.0", "0.0"), op("/", "0.0", "0.0")] {
+        assert!(binary("*", n("0"), value.clone(), SITE)
+            .unwrap()
+            .equals(&n("0")));
+        assert!(binary("*", value, n("0"), SITE).unwrap().equals(&n("0")));
+    }
+    assert!(op("*", "0.0", "1.0").equals(&n("0.0")));
+    assert!(op("+", "0.0", "-0.0").equals(&n("0.0")));
+}

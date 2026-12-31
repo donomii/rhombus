@@ -123,6 +123,20 @@ impl Number {
                 _ => return Err(Error::new(format!("unknown numeric operation {op}"))),
             }));
         }
+        // Exact zero is an identity for addition and absorbing for multiplication,
+        // even with inexact operands. Avoid converting it to a floating zero.
+        let self_zero = matches!(self, Self::Exact(n) if n.is_zero());
+        let other_zero = matches!(other, Self::Exact(n) if n.is_zero());
+        if op == "+" {
+            if self_zero {
+                return Ok(other.clone());
+            }
+            if other_zero {
+                return Ok(self.clone());
+            }
+        } else if op == "*" && (self_zero || other_zero) {
+            return Ok(Self::integer(0));
+        }
         let (a, b) = (self.as_f64(), other.as_f64());
         Ok(Self::Inexact(match op {
             "+" => a + b,

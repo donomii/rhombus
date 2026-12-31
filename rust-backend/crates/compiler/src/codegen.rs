@@ -364,6 +364,14 @@ impl Generator {
                 )
                 .unwrap();
             }
+            ForReducer::Sum | ForReducer::Product => {
+                let identity = if matches!(reducer, ForReducer::Sum) {
+                    "0"
+                } else {
+                    "1"
+                };
+                writeln!(code, "let mut {results} = Value::number({identity:?})?;").unwrap();
+            }
             ForReducer::List => writeln!(code, "let mut {results} = Vec::new();").unwrap(),
             ForReducer::Void => {}
         }
@@ -444,6 +452,19 @@ impl Generator {
             }
             ForReducer::Void => writeln!(code, "let _ = {value};").unwrap(),
             ForReducer::Fold { .. } => writeln!(code, "{results} = {value};").unwrap(),
+            ForReducer::Sum | ForReducer::Product => {
+                let op = if matches!(reducer, ForReducer::Sum) {
+                    "+"
+                } else {
+                    "*"
+                };
+                writeln!(
+                    code,
+                    "let value = {value};\n{results} = binary({op:?}, {results}, value, {})?;",
+                    self.site(body.last().unwrap().span)
+                )
+                .unwrap();
+            }
             ForReducer::Any | ForReducer::All => {
                 writeln!(
                     code,

@@ -819,6 +819,21 @@ impl Parser {
             } else {
                 ForReducer::All
             }
+        } else if self.word("math") {
+            self.bump();
+            self.expect(
+                Kind::Dot,
+                "expected .sum or .product after math in a reducer",
+            )?;
+            if self.word("sum") {
+                self.bump();
+                ForReducer::Sum
+            } else if self.word("product") {
+                self.bump();
+                ForReducer::Product
+            } else {
+                return Err(self.error("supported numeric reducers are math.sum and math.product"));
+            }
         } else if self.word("fold") || self.word("values") {
             self.bump();
             self.expect(
@@ -847,7 +862,7 @@ impl Parser {
         } else {
             ForReducer::Void
         };
-        self.expect(Kind::Left('('), "expected parenthesized for bindings after a supported reducer (List, any, all, fold or values)")?;
+        self.expect(Kind::Left('('), "expected parenthesized for bindings after a supported reducer (List, any, all, math.sum, math.product, fold or values)")?;
         let mut bindings = vec![];
         loop {
             if bindings.len() >= 64 {
