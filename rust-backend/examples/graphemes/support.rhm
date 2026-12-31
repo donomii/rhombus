@@ -1,0 +1,6 @@
+#lang rhombus
+def count = String.grapheme_count
+fun span(text): String.grapheme_span(text, 0)
+fun grapheme_count(text): text.length() + 10
+fun tail(n, text, operation = count): if n == 0 | operation(text) | tail(n - 1, text, operation)
+export count span grapheme_count tail

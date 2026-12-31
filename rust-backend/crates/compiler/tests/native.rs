@@ -4592,3 +4592,65 @@ fn native_range_intersection_validates_all_arguments_and_preserves_sites_and_eff
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_graphemes_support_unicode_bounds_imports_callbacks_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/graphemes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native grapheme checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_grapheme_errors_preserve_contracts_source_locations_and_effect_order() {
+    for (source, expected, output) in [
+        (
+            "String.grapheme_count()",
+            "case.rhm:1:1: expected 1 to 3 arguments",
+            "",
+        ),
+        (
+            "\"a\".grapheme_span(0, 1, 2)",
+            "expected 0 to 2 arguments",
+            "",
+        ),
+        ("String.grapheme_count(1)", "expected a string", ""),
+        ("\"a\".grapheme_count(1, 0)", "invalid string bounds", ""),
+        ("\"a\".grapheme_span(0, 2)", "string index out of range", ""),
+        (
+            "print(\"before\")\nString.grapheme_span(print(\"argument\"))",
+            "expected a string",
+            "beforeargument",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -3413,3 +3413,23 @@ fn range_intersection_resolves_saved_values_receiver_forms_and_shadowed_imports(
     .unwrap();
     assert_eq!(paths.into_inner(), ["Range.intersect"]);
 }
+
+#[test]
+fn grapheme_operations_resolve_values_bounds_receivers_and_import_shadowing() {
+    check("def count = String.grapheme_count\ncount(& [\"text\", 0], 4)\n\"text\".grapheme_span()\n[].map(count)").unwrap();
+    for name in ["grapheme_count", "grapheme_span"] {
+        assert!(check(&format!("String.{name}(missing)")).is_err());
+        assert!(check(&format!("\"x\".{name}(~extra: 1)")).is_err());
+        let program = check(&format!(
+            "import \"user.rhm\" as String\nString.{name}(\"x\")"
+        ))
+        .unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("String.{name}")]);
+    }
+}

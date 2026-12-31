@@ -6329,3 +6329,124 @@ fn range_intersection_validates_after_disjoint_results_and_accepts_variadic_call
     )
     .unwrap();
 }
+
+#[test]
+fn grapheme_counts_and_spans_use_extended_clusters_and_scalar_slice_bounds() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, count, span) in [
+        ("", 0, 0),
+        ("abc", 3, 1),
+        ("éx", 2, 2),
+        ("\r\nx", 2, 2),
+        ("🇯🇵🇺🇸", 2, 2),
+        ("👨‍👩‍👧‍👦!", 2, 7),
+        ("👍🏽a", 2, 2),
+        ("각a", 2, 3),
+        ("1️⃣x", 2, 3),
+        ("\0é", 2, 1),
+        ("́̀x", 2, 2),
+    ] {
+        for (name, expected) in [("grapheme_count", count), ("grapheme_span", span)] {
+            let text = Value::string(text);
+            assert!(rt
+                .method(text.clone(), name, vec![], SITE)
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+            let function = if name == "grapheme_count" {
+                Value::Builtin("String.grapheme_count")
+            } else {
+                Value::Builtin("String.grapheme_span")
+            };
+            assert!(rt
+                .call(function, vec![text], SITE)
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+        }
+    }
+    let text = Value::string("aé🇯🇵z");
+    for (start, end, count, span) in [
+        (0, 6, 4, 1),
+        (1, 6, 3, 2),
+        (1, 2, 1, 1),
+        (2, 3, 1, 1),
+        (3, 5, 1, 2),
+        (4, 6, 2, 1),
+        (6, 6, 0, 0),
+    ] {
+        for (name, expected) in [("grapheme_count", count), ("grapheme_span", span)] {
+            assert!(rt
+                .method(
+                    text.clone(),
+                    name,
+                    vec![n(&start.to_string()), n(&end.to_string())],
+                    SITE
+                )
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+        }
+    }
+    // A long single cluster must be handled without a fixed look-behind limit.
+    let long = format!("a{}b", "́".repeat(10000));
+    assert!(rt
+        .method(Value::string(&long), "grapheme_count", vec![], SITE)
+        .unwrap()
+        .equals(&n("2")));
+    assert!(rt
+        .method(Value::string(&long), "grapheme_span", vec![], SITE)
+        .unwrap()
+        .equals(&n("10001")));
+}
+
+#[test]
+fn grapheme_functions_validate_bounds_types_sources_and_optional_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["grapheme_count", "grapheme_span"] {
+        let namespace = rt.get(env, "String", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for args in [
+            vec![],
+            vec![Value::string("a"), n("0"), n("1"), n("2")],
+            vec![n("1")],
+            vec![Value::string("a"), n("-1")],
+            vec![Value::string("a"), n("0.0")],
+            vec![Value::string("a"), n("1/2")],
+            vec![Value::string("a"), n("2")],
+            vec![Value::string("a"), n("1"), n("0")],
+            vec![Value::string("a"), n("0"), n("2")],
+            vec![Value::string("a"), n(&format!("1{}", "0".repeat(400)))],
+        ] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt.method(n("0"), name, vec![], SITE).is_err());
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![
+                function.clone(),
+                Value::list(vec![]),
+                Value::list(vec![]),
+                Value::list(vec![]),
+            ],
+            SITE,
+        )
+        .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![
+                    function,
+                    Value::list(vec![]),
+                    Value::list(vec![]),
+                    Value::list(vec![]),
+                    Value::list(vec![])
+                ],
+                SITE
+            )
+            .is_err());
+    }
+}
