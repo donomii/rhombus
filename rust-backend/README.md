@@ -1417,8 +1417,9 @@ Method failures retain their source location and preceding output.
 These operations currently copy Rust vectors, with linear time/storage in the
 copied elements. They do not yet provide the public implementation's persistent
 tree-list performance guarantees. This increment supports receiver-style methods
-and both the two-index and range `sublist` overloads; `List.method(...)`
-namespace forms, mutable collections and the remaining list API are still gaps.
+and both the two-index and range `sublist` overloads. The qualified structural
+list functions are described below; mutable collections and the remaining list
+API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
 
@@ -3662,10 +3663,47 @@ Saved functions, exports, positional splices, callbacks, and checked tail calls
 are supported. Bare `List` remains the variadic constructor. Constructor aliases
 and grouped `(List)` values do not acquire namespace members; `(List.first)`
 groups the selected function. Lexical and imported bindings shadow the namespace.
-Other List namespace functions, mutable lists, general binding patterns, and
-static method information remain gaps.
+Additional structural namespace functions are described below. Mutable lists,
+general binding patterns, and static method information remain gaps.
 
 Regression fixture: `examples/list-accessors.rhm`, also checked against the public
 reference implementation. Technical reference: [Rhombus list properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 publicly available under the component's MIT/Apache-2.0 dual license. No source
 was copied and no dependencies were added.
+
+
+### Qualified immutable list operations
+
+The native `List` namespace also provides first-class functions for the existing
+structural receiver operations:
+
+| Functions | Positional arguments |
+| --- | --- |
+| `List.length`, `List.reverse`, `List.to_sequence` | list |
+| `List.get`, `List.add`, `List.delete`, `List.take`, `List.take_last`, `List.drop`, `List.drop_last` | list, index/count/element |
+| `List.set`, `List.insert` | list, index, element |
+| `List.sublist` | list, range; or list, start, end |
+| `List.slice` | list, start, optional end |
+| `List.append` | zero or more lists |
+
+The explicit receiver must be an immutable List, including for names shared with
+strings and ranges. Index/count and slice bounds use the same exact-integer
+checks as the receiver operations. `List.append()` returns an empty list. Slice
+supports relative negative indexes and a default end at the list length.
+
+These functions support exports, aliases, callbacks (with arities checked even
+on empty input lists), positional splices, and checked tail transfers. Constructor
+values, grouping, and lexical/import shadows follow the accessor rules above.
+`List.to_sequence` retains the source vector and creates reusable wrappers with
+independent cursors. List results clone element handles and preserve element
+identity; input lists remain unchanged. Native vector operations retain their
+existing allocation behavior: length/get are constant time, sequence wrapping is
+constant time, and structural copies/concatenation are linear in copied elements.
+No persistent-tree performance or additional allocation budget is promised.
+
+`List.cons`, `List.iota`, `List.to_list`, callback namespace operations, mutable
+lists, general binding patterns and static method information remain gaps.
+Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
+[Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+available under the component MIT/Apache-2.0 dual license. No source copied;
+no new dependencies and no Racket build or runtime path.

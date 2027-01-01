@@ -405,7 +405,27 @@ impl Resolver<'_> {
             return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
         }
         let supported = match prefix.as_str() {
-            "List" => LIST_PROPERTIES.contains(&member),
+            "List" => {
+                LIST_PROPERTIES.contains(&member)
+                    || matches!(
+                        member,
+                        "length"
+                            | "get"
+                            | "set"
+                            | "add"
+                            | "insert"
+                            | "delete"
+                            | "append"
+                            | "reverse"
+                            | "take"
+                            | "take_last"
+                            | "drop"
+                            | "drop_last"
+                            | "sublist"
+                            | "slice"
+                            | "to_sequence"
+                    )
+            }
             "math" => matches!(
                 member,
                 "sum"
