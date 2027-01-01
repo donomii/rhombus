@@ -31,6 +31,19 @@ fn check_and_emission_handle_paths_with_spaces_and_report_invalid_sources() {
     assert!(directory.join("runtime/src/number.rs").exists());
     assert!(directory.join("runtime/src/string.rs").exists());
     assert!(directory.join("licenses/num-bigint-MIT.txt").exists());
+    for name in [
+        "unicode-general-category-APACHE.txt",
+        "unicode-normalization-MIT.txt",
+        "unicode-normalization-COPYRIGHT.txt",
+        "tinyvec-MIT.txt",
+        "unicode-segmentation-MIT.txt",
+        "unicode-segmentation-COPYRIGHT.txt",
+    ] {
+        assert!(
+            directory.join("licenses").join(name).exists(),
+            "missing {name}"
+        );
+    }
     fs::write(&file, "#lang rhombus\nimport rhombus/date\n").unwrap();
     let check = Command::new(env!("CARGO_BIN_EXE_rhombusc"))
         .arg("check")

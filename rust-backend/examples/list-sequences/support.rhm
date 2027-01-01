@@ -1,0 +1,7 @@
+#lang rhombus
+def source = [1, 2, 3]
+def sequence = source.to_sequence()
+fun wrap(xs :: List): xs.to_sequence()
+export source
+export sequence
+export wrap

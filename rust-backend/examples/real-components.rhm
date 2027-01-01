@@ -1,0 +1,46 @@
+#lang rhombus
+import "real-components/support.rhm" as saved
+import "real-components/shadow.rhm" as math
+check math.real_part(1) ~is 101
+check math.observed ~is [-3, 3.141592653589793]
+check saved.real(-2/3) ~is -2/3
+check saved.real(-0.0) ~is -0.0
+check saved.imaginary(-0.0) ~is 0
+check saved.imaginary(#inf) ~is 0
+check saved.imaginary(#nan) ~is 0
+check saved.magnitude(-2/3) ~is 2/3
+check saved.magnitude(-0.0) ~is 0.0
+check saved.magnitude(#neginf) ~is #inf
+check saved.magnitude(#nan) ~is #nan
+check saved.angle(-1) ~is 3.141592653589793
+check saved.angle(-0.0) ~is 3.141592653589793
+check saved.angle(0.0) ~is 0
+check saved.angle(2.0) ~is 0
+check saved.angle(#inf) ~is 0
+check saved.angle(#neginf) ~is 3.141592653589793
+check saved.angle(#nan) ~is #nan
+def huge = 10 ** 400
+def tiny = 1 / huge
+check saved.real(-huge) ~is -huge
+check saved.magnitude(-huge) ~is huge
+check saved.magnitude(-tiny) ~is tiny
+check saved.angle(huge) ~is 0
+check saved.angle(-huge) ~is 3.141592653589793
+check saved.angle(tiny) ~is 0
+check saved.angle(-tiny) ~is 3.141592653589793
+check saved.real(& [-3/7]) ~is -3/7
+check saved.magnitude.map([-3, -0.0, 2/3]) ~is [3, 0.0, 2/3]
+check [].map(saved.angle) ~is []
+check (to_string compose saved.imaginary)(#nan) ~is "0"
+fun use(x, operation = saved.real) :: Real: operation(x)
+check use(-3.0) ~is -3.0
+check use(-3.0, saved.magnitude) ~is 3.0
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check record("callee ", saved.imaginary)(record("argument ", -0.0)) ~is 0
+check trace ~is "callee argument "
+fun tail(n): if n == 0 | saved.angle(-1) | tail(n - 1)
+check tail(10000) ~is 3.141592653589793
+println("native real component checks passed")

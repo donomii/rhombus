@@ -1,0 +1,3 @@
+#lang rhombus
+export total
+fun total([a :: Int, b :: Int]): a + b

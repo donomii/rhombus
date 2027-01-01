@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def result = math.log(1)
+export result

@@ -1,0 +1,9 @@
+#lang rhombus
+def sine = math.sin
+def cosine = math.cos
+def tangent = math.tan
+fun sin(value): value + 10
+fun cos(value): value + 20
+fun tan(value): value + 30
+fun tail(n, value, operation = sine): if n == 0 | operation(value) | tail(n - 1, value, operation)
+export sine cosine tangent sin cos tan tail
