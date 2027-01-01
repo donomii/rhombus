@@ -1266,7 +1266,7 @@ inside parentheses:
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
 `NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
-`Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `Function`, `Range`, and `Void`.
+`Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `ImmutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
 boolean values. `Int` requires an exact integer, while `Nat` additionally
@@ -3543,10 +3543,9 @@ Mutable boxes compare by identity, regardless of equal contents. `Box` and
 annotation contexts. Checks preserve identity and do not inspect contents.
 Boxes are neither lists, sequences nor functions.
 
-This increment does not implement immutable boxes, snapshots/copies,
-compare-and-set/atomic memory operations, Box.value namespace functions,
-Box binding patterns, compound assignment operators, or delayed/element
-annotations. The runtime is single-threaded and has no cycle collector;
+Immutable snapshots and mutable copies are described below. Compare-and-set/
+atomic memory operations, Box.value namespace functions, Box binding patterns,
+compound assignment operators, and delayed/element annotations remain gaps. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
 initial printer deliberately renders every box as `Box(...)`, without traversing
 contents, so cyclic graphs print safely. This opaque representation is not the
@@ -3558,4 +3557,47 @@ constructor callbacks, stored callbacks that mutate their own box, effects and
 in PATH and matches the public reference in the optional differential suite.
 Separate native tests cover cycles/opaque printing and failure effects; module
 checks validate receiver and replacement exports even in dead branches. Public
+specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).
+
+
+### Immutable box snapshots and mutable copies
+
+```rhombus
+def original = Box([1, 2])
+def frozen :: ImmutableBox = original.snapshot()
+original.value := [3]
+check frozen.value ~is [1, 2]
+def mutable_copy :: MutableBox = frozen.copy()
+mutable_copy.value := [9]
+check frozen.value ~is [1, 2]
+```
+
+`box.snapshot()` returns an immutable cell containing the current field value.
+Snapshotting an immutable box returns the original object. `box.copy()` always
+returns a fresh mutable cell, whether the source is mutable or immutable. Both
+methods take no arguments and retain the field's shared value rather than making
+a deep copy: nested boxes, lists, strings, functions and other objects keep their
+existing identities/storage. Replacing a source or copy's field does not change
+a saved snapshot, while mutation of a shared nested mutable box remains visible.
+
+`Box` matches both cell kinds, `MutableBox` only mutable cells, and `ImmutableBox`
+only immutable cells, in all supported primitive annotation positions. Attempting
+`.value :=` on an immutable box reports a source-located error after the receiver
+and replacement have been evaluated in normal order; the old value stays intact.
+Immutable boxes compare by their contents with existing `==` rules. Mutable boxes
+retain identity comparison, and mutable/immutable cells compare unequal. Content
+equality stops at nested mutable identities, including references back to a
+snapshot. Successful checks and repeated snapshots preserve the original value.
+
+Only receiver methods are added here. Box namespace functions, static method
+information, delayed/converting annotations, atomic operations, graph/contents
+printing, and automatic cycle collection remain unsupported. Both cell kinds
+keep the documented opaque `Box(...)` printer. No dependency is added.
+
+`examples/box-snapshots.rhm` covers imports, all three box annotations, shallow
+sharing, independent copies, nested content equality, stored callbacks, effects
+and 10,000 checked tail transfers. It runs natively without compiler/runtime tools
+in PATH and is included in the optional public-reference comparison. Runtime and
+native regressions also cover snapshot identity reuse, immutable write rejection,
+wrong argument/receiver contracts and cyclic mutable boundaries. Public
 specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).

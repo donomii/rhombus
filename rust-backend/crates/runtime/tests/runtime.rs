@@ -7671,3 +7671,115 @@ fn mutable_box_arity_wrong_receivers_and_annotations_report_source_errors() {
     rt.bind(env, "value", n("42"));
     assert!(rt.member(module, "value", SITE).unwrap().equals(&n("42")));
 }
+
+#[test]
+fn box_snapshots_reuse_immutable_identity_and_copies_are_fresh_mutable_shallow_cells() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let contents = Value::list(vec![Value::string("λ"), n("2")]);
+    let source = rt
+        .call(Value::Builtin("Box"), vec![contents.clone()], SITE)
+        .unwrap();
+    let frozen = rt.method(source.clone(), "snapshot", vec![], SITE).unwrap();
+    let again = rt.method(frozen.clone(), "snapshot", vec![], SITE).unwrap();
+    let copied = rt.method(frozen.clone(), "copy", vec![], SITE).unwrap();
+    let second_copy = rt.method(source.clone(), "copy", vec![], SITE).unwrap();
+    let (Value::Box(a), Value::Box(b), Value::Box(c), Value::Box(d)) =
+        (&source, &frozen, &again, &copied)
+    else {
+        panic!()
+    };
+    assert!(!Rc::ptr_eq(a, b));
+    assert!(Rc::ptr_eq(b, c));
+    assert!(!Rc::ptr_eq(b, d));
+    assert!(!copied.equals(&source));
+    assert!(!copied.equals(&second_copy));
+    for cell in [source.clone(), frozen.clone(), copied.clone()] {
+        let value = rt.member(cell, "value", SITE).unwrap();
+        let (Value::List(a), Value::List(b)) = (&contents, &value) else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(a, b));
+    }
+    for (value, mutable) in [
+        (source.clone(), true),
+        (frozen.clone(), false),
+        (copied.clone(), true),
+    ] {
+        assert!(annotation_matches(&value, "Box").unwrap());
+        assert_eq!(annotation_matches(&value, "MutableBox").unwrap(), mutable);
+        assert_eq!(
+            annotation_matches(&value, "ImmutableBox").unwrap(),
+            !mutable
+        );
+        let annotation = if mutable {
+            "MutableBox"
+        } else {
+            "ImmutableBox"
+        };
+        assert!(check_result_annotation(value.clone(), annotation, SITE)
+            .unwrap()
+            .equals(&value));
+    }
+    rt.assign_box(source.clone(), n("3"), SITE).unwrap();
+    rt.assign_box(copied.clone(), n("4"), SITE).unwrap();
+    assert!(rt
+        .member(frozen.clone(), "value", SITE)
+        .unwrap()
+        .equals(&contents));
+    assert!(rt.member(copied, "value", SITE).unwrap().equals(&n("4")));
+    assert_eq!(
+        rt.assign_box(frozen.clone(), n("9"), SITE)
+            .unwrap_err()
+            .to_string(),
+        "unit.rhm:3:7: cannot assign to an immutable box"
+    );
+    assert!(rt
+        .member(frozen.clone(), "value", SITE)
+        .unwrap()
+        .equals(&contents));
+    assert_eq!(frozen.to_string(), "Box(...)");
+    assert!(output.is_empty());
+}
+
+#[test]
+fn immutable_box_equality_checks_contents_and_stops_at_mutable_identity_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    fn freeze(rt: &mut Runtime<'_>, value: Value) -> Value {
+        let cell = rt.call(Value::Builtin("Box"), vec![value], SITE).unwrap();
+        rt.method(cell, "snapshot", vec![], SITE).unwrap()
+    }
+    let a = freeze(&mut rt, Value::list(vec![n("1"), Value::string("a")]));
+    let b = freeze(&mut rt, Value::list(vec![n("1"), Value::string("a")]));
+    assert!(a.equals(&b));
+    assert!(freeze(&mut rt, a).equals(&freeze(&mut rt, b)));
+    assert!(!freeze(&mut rt, n("1")).equals(&freeze(&mut rt, n("1.0"))));
+    let child = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let other = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    assert!(!freeze(&mut rt, child.clone()).equals(&freeze(&mut rt, other)));
+    // Snapshots preserve a mutable child by identity, even when the child
+    // points back to the containing immutable snapshot.
+    let left = freeze(&mut rt, child.clone());
+    rt.assign_box(child.clone(), left.clone(), SITE).unwrap();
+    let right = freeze(&mut rt, child.clone());
+    assert!(left.equals(&right));
+    assert!(rt.member(left, "value", SITE).unwrap().equals(&child));
+    rt.assign_box(child, Value::Void, SITE).unwrap();
+    for name in ["copy", "snapshot"] {
+        assert!(rt
+            .method(n("1"), name, vec![], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("box copy/snapshot expected a box"));
+        assert!(rt
+            .method(right.clone(), name, vec![n("1")], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 0 arguments; got 1"));
+    }
+    assert!(!annotation_matches(&Value::Void, "ImmutableBox").unwrap());
+}

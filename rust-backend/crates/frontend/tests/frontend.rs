@@ -3704,11 +3704,40 @@ fn mutable_boxes_parse_property_assignments_and_resolve_receivers_before_replace
     for source in [
         "Box.value(Box(1))",
         "Box.snapshot(Box(1))",
-        "Box(1).snapshot()",
-        "Box(1) is_a ImmutableBox",
+        "Box(1).compare_and_set(1, 2)",
+        "Box(1) is_a Box.later_of(Int)",
         "def Box = 1\n1 is_a Box",
         "Box(1).other := 2",
         "(1 + 2) := 3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn box_snapshots_and_immutable_annotations_resolve_supported_contracts_and_imports() {
+    for source in [
+        "def frozen :: ImmutableBox = Box(1).snapshot()\nfrozen.copy().value := 2",
+        "fun f(b :: ImmutableBox = Box(1).snapshot()) :: Box: b.snapshot()",
+        "let frozen :: (ImmutableBox) = Box(1).snapshot()\ncheck frozen ~is_a ImmutableBox\nfrozen !is_a MutableBox",
+        "import \"user.rhm\" as user\nuser.frozen.copy()\nuser.frozen.snapshot()",
+        "Box(1).snapshot().value := 2",
+    ] { check(source).unwrap(); }
+    assert!(check("def ImmutableBox = 1\nBox(1) is_a ImmutableBox")
+        .unwrap_err()
+        .message
+        .contains("shadowed"));
+    for source in ["Box(1).snapshot(missing)", "missing.copy()"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box(1) is_a ImmutableBox.of(Int)",
+        "Box.copy(Box(1))",
+        "Box.snapshot(Box(1))",
+        "Box(1).snapshot(~extra: 1)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
