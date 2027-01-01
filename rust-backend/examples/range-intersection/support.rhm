@@ -1,0 +1,5 @@
+#lang rhombus
+def intersect = Range.intersect
+fun combine(a, b = 2..4, operation = intersect): operation(a, b)
+fun tail(n): if n == 0 | intersect(1..3, 2..4) | tail(n - 1)
+export intersect combine tail

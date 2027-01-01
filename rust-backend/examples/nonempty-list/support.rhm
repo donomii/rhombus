@@ -1,0 +1,5 @@
+#lang rhombus
+fun nonempty(value): value is_a NonemptyList
+fun keep(value) :: NonemptyList: value
+fun make(value) :: (NonemptyList): [value]
+export nonempty keep make

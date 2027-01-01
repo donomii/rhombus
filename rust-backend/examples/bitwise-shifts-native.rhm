@@ -1,0 +1,8 @@
+#lang rhombus
+def huge = 10 ** 400
+check -256 bits.(>>) huge ~is -1
+check 256 bits.(>>) huge ~is 0
+check -256 bits.(?) huge ~is #true
+check 256 bits.(?) huge ~is #false
+check 0 bits.(<<) huge ~is 0
+println("native huge shift checks passed")

@@ -91,7 +91,6 @@ fn matches_rejects_unsupported_patterns_and_bounds_nested_syntax() {
         "1 !matches",
         "1 matches ()",
         "1 matches (x, y)",
-        "1 matches (x :: Int)",
         "1 matches x(y)",
         "1 matches x.y",
         "1 matches x[0]",
@@ -750,7 +749,6 @@ fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
         "def [x, &] = []",
         "def List[x] = [1]",
         "def mutable [x] = [1]",
-        "def [x :: Int] = [1]",
         "def [x, ...] = [1]",
         "def [x y] = [1, 2]",
     ] {
@@ -848,7 +846,6 @@ fn parameter_pattern_names_obey_duplicate_mutability_and_default_scope_rules() {
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }
     for source in [
-        "fun f([x :: Int]): x",
         "fun f([x, ...]): x",
         "fun f(& [x, & tail, y]): x",
         "fun f([x]: [1]): x",
@@ -1466,8 +1463,8 @@ fn native_namespace_functions_resolve_calls_values_and_arguments_without_namespa
     for (source, expected) in [
         ("def m = math", "unbound identifier math"),
         (
-            "math.sqrt(1)",
-            "native namespace function math.sqrt is not implemented",
+            "math.cis(1)",
+            "native namespace function math.cis is not implemented",
         ),
         (
             "Char.unknown(65)",
@@ -1520,14 +1517,6 @@ fn function_iteration_namespace_members_and_receiver_calls_resolve_arguments() {
     check("def mapper = Function.map\ndef visit = Function.for_each\nmapper(math.sum, [1], [2])\nmath.sum.map([1], [2])").unwrap();
     for (source, expected) in [
         (
-            "List.map([1], math.sum)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
-            "List.for_each([1], println)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
             "Function.map(math.sum, missing)",
             "unbound identifier missing",
         ),
@@ -1560,21 +1549,17 @@ fn imported_function_prefix_keeps_its_own_iteration_exports() {
 fn list_sort_resolves_callbacks_splices_and_imported_prefixes() {
     for source in [
         "[3, 1, 2].sort()",
+        "List.sort([3, 1, 2])",
         "fun less(a, b): a < b\n[3, 1, 2].sort(less)",
         "[3, 1, 2].sort(& [])",
         "import \"other.rhm\" as List\nList.sort([1])",
     ] {
         assert!(check(source).is_ok(), "{source}");
     }
-    for (source, message) in [
-        ("[1].sort(missing)", "unbound identifier missing"),
-        (
-            "List.sort([1])",
-            "List.sort namespace form is not implemented",
-        ),
-    ] {
-        assert!(check(source).err().unwrap().message.contains(message));
-    }
+    assert!(check("[1].sort(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
 }
 
 #[test]
@@ -1943,7 +1928,7 @@ fn list_membership_methods_check_receivers_targets_and_comparator_expressions() 
         );
     }
     for source in ["List.index([], 1)", "List.remove([], 1)"] {
-        assert!(check(source).is_err(), "{source}");
+        assert!(check(source).is_ok(), "{source}");
     }
 }
 
@@ -2233,7 +2218,6 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
         "1 is_a (Int || String)",
         "1 is_a !Int",
         "1 is_a (Int, String)",
-        "def x :: Int = 1",
         "1 :~ Int",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -2330,8 +2314,6 @@ fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
         "1 :: Int && #true",
         "1 :: (Int).length()",
         "1 :~ Int",
-        "def x :: Int = 1",
-        "fun f(x :: Int): x",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -2664,6 +2646,7 @@ fn character_property_methods_and_first_class_namespace_values_resolve() {
         "is_numeric",
         "is_whitespace",
         "is_blank",
+        "is_iso_control",
         "to_int",
         "utf8_length",
     ] {
@@ -2806,7 +2789,7 @@ fn range_span_resolves_saved_values_receiver_forms_and_shadowed_imports() {
     check("def span = Range.span\nspan(& [1..3], 5..7)\n(1..3).span()\n[].map(span)\nfun shadow(Range): Range(1..3)").unwrap();
     assert!(check("Range.span(missing)").is_err());
     assert!(check("(1..3).span(missing)").is_err());
-    assert!(check("Range.intersect(1..3, 2..4)").is_err());
+    assert!(check("Range.gap(1..3, 2..4)").is_err());
     let paths = std::cell::RefCell::new(Vec::new());
     let program = check("import \"user.rhm\" as Range\nRange.span(1..3, 5..7)").unwrap();
     rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
@@ -2906,10 +2889,7 @@ fn list_properties_resolve_nested_fields_calls_and_lexically_shadowed_list_prefi
         .contains("unbound"));
     assert!(check("[1].unknown").is_err());
     for source in ["List.first([1])", "List.last", "List.rest([1])"] {
-        assert!(check(source)
-            .unwrap_err()
-            .message
-            .contains("namespace form"));
+        check(source).unwrap();
     }
 }
 
@@ -2931,4 +2911,1217 @@ fn list_properties_on_exported_values_check_actual_exports_without_inventing_nes
             "saved.first"
         ]
     );
+}
+
+#[test]
+fn nonempty_list_annotation_scope_and_unsupported_forms_are_checked() {
+    for source in [
+        "[1] is_a NonemptyList",
+        "[] !is_a (NonemptyList)",
+        "[1] :: ((NonemptyList))",
+        "fun keep(x) :: NonemptyList: x",
+        "fun keep(NonemptyList) :: NonemptyList: NonemptyList",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "def NonemptyList = 1\n[1] is_a NonemptyList",
+        "[1] :: NonemptyList\ndef NonemptyList = 1",
+        "import \"support.rhm\" as NonemptyList\n[1] is_a NonemptyList",
+        "def NonemptyList = 1\nfun f() :: NonemptyList: [1]",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("NonemptyList is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "[1] is_a NonemptyList.of(Int)",
+        "[1] :: NonemptyList.of(Int)",
+        "fun f() :: NonemptyList.of(Int): [1]",
+        "NonemptyList",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn function_utilities_resolve_as_first_class_values_and_respect_namespace_shadowing() {
+    for member in ["pass", "count", "black_box"] {
+        check(&format!(
+            "def saved = Function.{member}\nsaved(& [1], 2)\nFunction.map(Function.{member}, [])"
+        ))
+        .unwrap();
+    }
+    check("fun shadow(Function): Function(1)\ndef Function = fun(x): x").unwrap();
+    use std::cell::RefCell;
+    let paths = RefCell::new(vec![]);
+    let program = check(
+        "import \"user.rhm\" as Function\nFunction.pass(1)\nFunction.count\nFunction.black_box(1)",
+    )
+    .unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        ["Function.pass", "Function.count", "Function.black_box"]
+    );
+    for source in [
+        "Function.unknown()",
+        "Function.count(missing)",
+        "Function.pass(~name: 1)",
+        "Function.count(1, ...)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn bit_inspection_functions_resolve_values_calls_splices_and_shadowed_prefixes() {
+    check("def size = bits.length\ndef field = bits.field\nsize(2 ** 400)\nfield(& [255], 1, 4)\nFunction.map(size, [])").unwrap();
+    check("fun shadow(bits): bits(1)\ndef bits = fun(x): x").unwrap();
+    use std::cell::RefCell;
+    let paths = RefCell::new(vec![]);
+    let program = check("import \"user.rhm\" as bits\nbits.length(1)\nbits.field").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["bits.length", "bits.field"]);
+    for source in ["bits", "bits.unknown(1)", "bits.length(missing)"] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn qualified_bitwise_operators_parse_internal_precedence_associativity_and_spans() {
+    let expr = expression("bits.not 3 bits.and 7 bits.or 2 bits.xor 1");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.xor");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.or");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.and");
+    assert!(matches!(left.kind, ExprKind::Unary { ref op, .. } if op == "bits.not"));
+    let expr = expression("bits.not (bits.not 3)");
+    assert_eq!(expr.span.start, 0);
+    assert_eq!(expr.span.end, 21);
+    for source in [
+        "-1 bits.and -2",
+        "bits.not -1",
+        "1 bits /* comment */ . and 2",
+        "bits.length(1 bits.or 2)",
+        "(1 bits.and 3) == 1",
+        "1 bits.and (2 + 3)",
+        "(1 + 2) bits.or 4",
+        "-(1 bits.or 2)",
+        "(1 bits.or 2) :: Int",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn bitwise_mixing_shadowed_prefixes_and_malformed_operators_are_explicit_diagnostics() {
+    for source in [
+        "1 bits.and 2 + 3",
+        "1 + 2 bits.and 3",
+        "bits.not (1 + 2) + 3",
+        "1 bits.or 2 == 3",
+        "1 == 2 bits.or 3",
+        "1 bits.or 2 && #true",
+        "#false || 1 bits.and 2",
+        "bits.not !1",
+        "!(bits.not 1) bits.or 2",
+        "1 bits.or 2 :: Int",
+        "1 bits.and 2 is_a Int",
+        "1 bits.and 2 .. 3",
+        "-bits.not 1",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains("parentheses"), "{source}: {error}");
+    }
+    for source in [
+        "def bits = 1\n1 bits.and 2",
+        "1 bits.or 2\ndef bits = 1",
+        "fun f(bits): bits.not 1",
+        "import \"user.rhm\" as bits\n1 bits.xor 2",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("bits is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "bits.not",
+        "1 bits.and",
+        "bits.and 1",
+        "1 bits.not 2",
+        "bits.and(1, 2)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let error = check(&format!("{}1", "bits.not ".repeat(200))).unwrap_err();
+    assert!(error.message.contains("nesting"), "{error}");
+}
+
+#[test]
+fn symbolic_bitwise_operators_preserve_tokens_spans_and_internal_precedence() {
+    let expr = expression("8 bits.(>>) 1 bits.(<<) 2 bits.(?) 3");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.?");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.<<");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "bits.>>"));
+    let expr = expression("1 bits.(<<) 2 bits.or 1");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.or");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "bits.<<"));
+    let expr = expression("1 bits.(?) 0");
+    assert_eq!(expr.span.start, 0);
+    assert_eq!(expr.span.end, 12);
+    for source in [
+        "bits.not 1 bits.(>>) 1",
+        "1 bits /* comment */ . ( << ) 2",
+        "(1 bits.(<<) 3) + 2",
+        "(1 bits.(?) 0) && #true",
+        "1 bits.(<<) (2 + 3)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn symbolic_bitwise_operators_diagnose_malformed_mixed_and_shadowed_forms() {
+    for source in [
+        "1 << 2",
+        "1 >> 2",
+        "1 ? 0",
+        "bits.(<<) 1",
+        "1 bits.(<) 2",
+        "1 bits.(<<",
+        "1 bits.(<<)",
+        "1 bits.(? 0",
+        "1 bits.(?)",
+        "1 bits.(??) 2",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    for source in [
+        "1 bits.(<<) 2 + 3",
+        "1 + 2 bits.(>>) 3",
+        "1 bits.(?) 0 && #true",
+        "1 bits.(<<) 2 == 4",
+        "1 bits.(>>) 2 :: Int",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains("parentheses"), "{source}: {error}");
+    }
+    for source in [
+        "def bits = 1\n1 bits.(<<) 2",
+        "fun f(bits): 1 bits.(?) 0",
+        "import \"user.rhm\" as bits\n1 bits.(>>) 2",
+    ] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("bits is shadowed"));
+    }
+}
+
+#[test]
+fn parameter_annotations_keep_header_spans_patterns_defaults_and_result_checks() {
+    let source = "fun f([x] :: List, y :: (Int) = x, &rest) :: Int: y";
+    let program = check(source).unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let ExprKind::Function {
+        params,
+        rest,
+        result,
+        ..
+    } = &value.kind
+    else {
+        panic!()
+    };
+    assert_eq!(params.len(), 2);
+    assert!(rest.is_some());
+    assert_eq!(result.as_ref().unwrap().name, "Int");
+    for (param, expected) in params.iter().zip(["List", "(Int)"]) {
+        let annotation = param.annotation.as_ref().unwrap();
+        assert_eq!(
+            &source[annotation.span.start..annotation.span.end],
+            expected
+        );
+    }
+    assert!(params[1].default.is_some());
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        check(&format!("fun f(x :: {annotation}): x")).unwrap();
+        check(&format!("def f = fun(x :: ({annotation}) = #void): x")).unwrap();
+    }
+    check("fun f(x, y :: Int): x + y").unwrap();
+}
+
+#[test]
+fn parameter_annotations_resolve_before_parameter_scope_and_preserve_default_scopes() {
+    check("fun f(Int, x :: Int): x\nfun g(x :: Int):\n  def Int = 1\n  x").unwrap();
+    check("fun f(x :: Int, y :: Int = x): y").unwrap();
+    for source in [
+        "def Int = 0\nfun f(x :: Int): x",
+        "fun f(x :: Int): x\ndef Int = 0",
+        "fun Int(x :: Int): x",
+        "fun outer(Int): fun(x :: Int): x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("Int is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "fun f(x :: Int = y, y = 1): x",
+        "fun f(x :: Int = x): x",
+        "fun f(x :: Int, x :: Nat): x",
+        "fun f(x :: Int = 1, y :: Int): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
+    for source in [
+        "fun f(x :: Missing): x",
+        "fun f(x :: List.of(Int)): x",
+        "fun f(x :: Int && Real): x",
+        "fun f(x :: Int :: Real): x",
+        "fun f(x :: (Int, Nat)): x",
+        "fun f(x :~ Int): x",
+        "fun f(&rest :: List): rest",
+        "fun f(mutable x :: Int): x",
+        "fun f([mutable x] :: List): x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert_eq!(error.span.line, 1, "{source}: {error}");
+    }
+    let source = format!("fun f(x :: {}Int{}): x", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn checked_bindings_record_outer_annotations_initializer_forms_and_source_spans() {
+    for (source, sequential, expected) in [
+        ("def [a, b] :: List = [1, 2]", false, "List"),
+        ("let value :: (Int):\n  1", true, "(Int)"),
+        ("def _ :: Any = #void", false, "Any"),
+        ("let 1 :: Int = 1", true, "Int"),
+    ] {
+        let program = check(source).unwrap();
+        let annotation = match &program.body[0].kind {
+            StmtKind::Define { annotation, .. } if !sequential => annotation,
+            StmtKind::Let { annotation, .. } if sequential => annotation,
+            _ => panic!(),
+        }
+        .as_ref()
+        .unwrap();
+        assert_eq!(
+            &source[annotation.span.start..annotation.span.end],
+            expected
+        );
+    }
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        check(&format!("def value :: {annotation} = #void")).unwrap();
+        check(&format!("let value :: ({annotation}) = #void")).unwrap();
+    }
+    check("def recursive :: Function = fun(n): if n == 0 | 1 | recursive(n - 1)").unwrap();
+    check("def value :: Int:\n  let local :: Int = 1\n  local").unwrap();
+}
+
+#[test]
+fn checked_binding_scope_preserves_recursive_definitions_and_sequential_let_prefixes() {
+    check("let Int :: Int = 1\nInt").unwrap();
+    check("let x :: Int = 1\nlet x :: Int = x + 1\nx").unwrap();
+    for source in [
+        "def Int :: Int = 1",
+        "def x :: Int = 1\ndef Int = 2",
+        "let Int = 1\nlet x :: Int = 2",
+        "fun f(Int):\n  let x :: Int = 1\n  x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("Int is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "let x :: Int = x",
+        "def x :: Int = missing",
+        "let x :: Int = missing",
+        "def x :: Int = 1\nx := 2",
+        "let x :: Int = 1\nx := 2",
+        "def x :: Int = 1\nlet x :: Int = 2",
+        "fun f():\n  let x :: Int = 1",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn checked_bindings_reject_mutability_and_unsupported_annotation_protocols() {
+    for prefix in ["def", "let"] {
+        for binding in [
+            "mutable x :: Int = 1",
+            "[mutable x] :: List = [1]",
+            "x :: Missing = 1",
+            "x :: List.of(Int) = []",
+            "x :: Int && Real = 1",
+            "x :: Int :: Real = 1",
+            "x :: (Int, Nat) = 1",
+            "x :~ Int = 1",
+            "x :: Int",
+        ] {
+            let source = format!("{prefix} {binding}");
+            let error = check(&source).unwrap_err();
+            assert_eq!(error.span.line, 1, "{source}: {error}");
+        }
+        let source = format!(
+            "{prefix} x :: {}Int{} = 1",
+            "(".repeat(200),
+            ")".repeat(200)
+        );
+        assert!(check(&source).unwrap_err().message.contains("nesting"));
+    }
+}
+
+#[test]
+fn normalization_resolves_saved_values_receiver_calls_and_shadowed_imports() {
+    for method in [
+        "normalize_nfc",
+        "normalize_nfd",
+        "normalize_nfkc",
+        "normalize_nfkd",
+    ] {
+        check(&format!("def operation = String.{method}\noperation(\"text\")\n[].map(operation)\n\"text\".{method}()\nfun shadow(String): String(\"text\")")).unwrap();
+        assert!(check(&format!("String.{method}(missing)")).is_err());
+        assert!(check(&format!("\"text\".{method}(missing)")).is_err());
+        let program = check(&format!(
+            "import \"user.rhm\" as String\nString.{method}(\"text\")"
+        ))
+        .unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("String.{method}")]);
+    }
+    assert!(check("String.normalize_unknown(\"text\")").is_err());
+    assert!(check("\"text\".normalize_nfc(~extra: 1)").is_err());
+}
+
+#[test]
+fn square_root_resolves_saved_native_functions_and_preserves_math_shadowing() {
+    check(
+        "def operation = math.sqrt\noperation(& [4])\n[].map(operation)\nfun shadow(math): math(4)",
+    )
+    .unwrap();
+    assert!(check("math.sqrt(missing)").is_err());
+    assert!(check("math.sqrt(4, ~extra: 1)").is_err());
+    assert!(check("(4).sqrt()").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.sqrt(4)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.sqrt"]);
+}
+
+#[test]
+fn trigonometric_functions_are_native_values_with_lexical_namespace_shadowing() {
+    check("def operations = [math.sin, math.cos, math.tan]\n[0].map(math.sin)\nmath.cos(& [0])")
+        .unwrap();
+    for name in ["sin", "cos", "tan"] {
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        assert!(check(&format!("(0).{name}()")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}
+
+#[test]
+fn range_intersection_resolves_saved_values_receiver_forms_and_shadowed_imports() {
+    check("def intersect = Range.intersect\nintersect(& [1..3], 5..7)\n(1..3).intersect()\n[].map(intersect)\nfun shadow(Range): Range(1..3)").unwrap();
+    assert!(check("Range.intersect(missing)").is_err());
+    assert!(check("(1..3).intersect(missing)").is_err());
+    assert!(check("Range.gap(1..3, 2..4)").is_err());
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program = check("import \"user.rhm\" as Range\nRange.intersect(1..3, 5..7)").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["Range.intersect"]);
+}
+
+#[test]
+fn grapheme_operations_resolve_values_bounds_receivers_and_import_shadowing() {
+    check("def count = String.grapheme_count\ncount(& [\"text\", 0], 4)\n\"text\".grapheme_span()\n[].map(count)").unwrap();
+    for name in ["grapheme_count", "grapheme_span"] {
+        assert!(check(&format!("String.{name}(missing)")).is_err());
+        assert!(check(&format!("\"x\".{name}(~extra: 1)")).is_err());
+        let program = check(&format!(
+            "import \"user.rhm\" as String\nString.{name}(\"x\")"
+        ))
+        .unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("String.{name}")]);
+    }
+}
+
+#[test]
+fn inverse_trigonometry_resolves_aliases_optional_atan_and_shadowed_imports() {
+    check("def operations = [math.asin, math.acos, math.atan]\nmath.atan(& [1], 2)\n[].map(math.asin)\n[].sort(math.atan)").unwrap();
+    for name in ["asin", "acos", "atan"] {
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}
+
+#[test]
+fn exponential_and_pi_resolve_native_values_and_preserve_import_shadowing() {
+    check("def pi = math.pi\ndef exp = math.exp\nmath.sin(pi)\nexp(& [0])\n[].map(exp)\ncheck pi is_a Flonum ~is #true").unwrap();
+    assert!(check("math.exp(missing)").is_err());
+    assert!(check("math.exp(0, ~extra: 1)").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.pi\nmath.exp(0)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.pi", "math.exp"]);
+}
+
+#[test]
+fn logarithms_resolve_optional_bases_aliases_and_shadowed_imports() {
+    check("def log = math.log\nlog(& [2], 10)\n[].map(log)\n[].sort(log)").unwrap();
+    assert!(check("math.log(missing)").is_err());
+    assert!(check("math.log(1, ~base: 2)").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.log(1)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.log"]);
+}
+
+#[test]
+fn finite_range_constructors_resolve_values_splices_and_import_shadowing() {
+    check(
+        "def make = Range.from_to\nmake(& [1], 3)\nFunction.map(Range.from_to_inclusive, [], [])",
+    )
+    .unwrap();
+    for name in ["from_to", "from_to_inclusive"] {
+        assert!(check(&format!("Range.{name}(missing, 3)")).is_err());
+        assert!(check(&format!("Range.{name}(1, ~end: 3)")).is_err());
+        assert!(check(&format!("(1..3).{name}(1, 3)")).is_err());
+        let program = check(&format!("import \"user.rhm\" as Range\nRange.{name}(1, 3)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("Range.{name}")]);
+    }
+}
+
+#[test]
+fn character_control_function_values_resolve_in_calls_and_import_shadowing() {
+    check("def f = Char.is_iso_control\nf(& [Char\"\\0\"])\n(to_string compose f)(Char\"a\")\nfun use(c, f = Char.is_iso_control): f(c)").unwrap();
+    assert!(check("Char.is_iso_control(missing)").is_err());
+    assert!(check("Char.is_iso_control(Char\"a\", ~extra: 1)").is_err());
+    let program = check("import \"user.rhm\" as Char\nChar.is_iso_control(1)").unwrap();
+    let seen = std::cell::Cell::new(false);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        assert_eq!(path.join("."), "Char.is_iso_control");
+        seen.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(seen.get());
+}
+
+#[test]
+fn real_component_math_values_resolve_with_import_shadowing_and_callbacks() {
+    for name in ["real_part", "imag_part", "magnitude", "angle"] {
+        check(&format!("def f = math.{name}\nf(& [1])\n[].map(f)\n(to_string compose f)(1)\nfun use(x, f = math.{name}): f(x)")).unwrap();
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(1, ~extra: 1)")).is_err());
+        assert!(check(&format!("(1).{name}()")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(1)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}
+
+#[test]
+fn inline_type_checks_parse_all_primitives_without_value_bindings() {
+    for name in PRIMITIVE_ANNOTATIONS {
+        let program = check(&format!("check 1 ~is_a ({name})")).unwrap();
+        let StmtKind::CheckType { actual, annotation } = &program.body[0].kind else {
+            panic!()
+        };
+        assert!(matches!(actual.kind, ExprKind::Number(_)));
+        assert_eq!(annotation.name, *name);
+        assert_eq!(annotation.span.column, 15);
+        assert_eq!(program.body[0].span.column, 1);
+    }
+    check("check [1, 2] ~is_a NonemptyList\ncheck 0 .. ~is_a Range").unwrap();
+}
+
+#[test]
+fn inline_type_checks_resolve_operands_inside_local_and_module_scopes() {
+    check("fun test(x):\n  check x ~is_a Number\n  x\ncheck test(1) ~is 1").unwrap();
+    let error = check("check missing ~is_a Int").unwrap_err();
+    assert!(error.message.contains("unbound"));
+    assert_eq!(error.span.column, 7);
+    check("import \"support.rhm\" as user\ncheck user.value ~is_a Int").unwrap();
+}
+
+#[test]
+fn inline_type_checks_reject_unsupported_annotations_and_check_modes() {
+    assert!(check("def Int = 7\ncheck Int ~is_a Int")
+        .unwrap_err()
+        .message
+        .contains("shadowed"));
+    for source in [
+        "check 1 ~is_a Missing",
+        "check 1 ~is_a List.of(Int)",
+        "check 1 ~is_a Int && Real",
+        "check 1 ~is_a",
+        "check 1 ~is_a: Int",
+        "check 1 ~is_a (Int, Real)",
+        "check 1 ~is_a Int ~is 1",
+        "check 1 ~is_now 1",
+        "check: 1 ~is_a Int",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("check 1 ~is_a {}Int{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn signed_numeric_annotations_resolve_in_all_supported_contract_positions() {
+    for name in [
+        "PosInt",
+        "NegInt",
+        "NonnegInt",
+        "PosReal",
+        "NegReal",
+        "NonnegReal",
+    ] {
+        for source in [
+            format!("1 is_a {name}"),
+            format!("1 !is_a ({name})"),
+            format!("1 :: {name}"),
+            format!("def n :: {name} = 1"),
+            format!("let n :: ({name}) = 1"),
+            format!("fun f(x :: {name} = 1) :: {name}: x"),
+            format!("check 1 ~is_a {name}"),
+        ] {
+            check(&source).unwrap();
+        }
+        assert!(check(&format!("def {name} = 1\n1 is_a {name}"))
+            .unwrap_err()
+            .message
+            .contains("shadowed"));
+        assert!(check(&format!("1 is_a {name}.of(Int)")).is_err());
+    }
+}
+
+#[test]
+fn list_sequence_receiver_forms_resolve_in_loops_exports_and_functions() {
+    check("def sequence = [1, 2].to_sequence()\nfor List (a in sequence, b in sequence): a + b\nfun wrap(xs): xs.to_sequence()\nexport sequence").unwrap();
+    check("import \"user.rhm\" as user\nfor List (x in user.sequence): x").unwrap();
+    assert!(check("missing.to_sequence()").is_err());
+    assert!(check("[].to_sequence(~extra: 1)").is_err());
+}
+
+#[test]
+fn sequence_annotations_resolve_in_contracts_and_reject_shadowed_or_protocol_forms() {
+    for source in [
+        "[] is_a Sequence",
+        "1 !is_a (Sequence)",
+        "[1].to_sequence() :: ((Sequence))",
+        "def seq :: Sequence = []",
+        "let seq :: (Sequence) = \"\"",
+        "fun keep(x :: Sequence = []) :: Sequence: x",
+        "check 0 .. ~is_a Sequence",
+        "import \"support.rhm\" as user\ncheck user.seq ~is_a Sequence",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "def Sequence = 1\n[] is_a Sequence",
+        "[] :: Sequence\ndef Sequence = 1",
+        "import \"support.rhm\" as Sequence\n[] is_a Sequence",
+        "def Sequence = 1\nfun f() :: Sequence: []",
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains("shadowed"),
+            "{source}"
+        );
+    }
+    for source in [
+        "Sequence",
+        "[] is_a Sequence.assume_of(Int)",
+        "[] :: Sequence.of(Int)",
+        "fun f(x :: Sequenceable): x",
+        "check [] ~is_a Sequenceable",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn integer_string_formatter_resolves_values_callbacks_and_shadowed_import_members() {
+    check("def format = String.from_int\nformat(-42)\nFunction.map(format, [1, 2])\nfun f(n) :: String: String.from_int(n)\nexport format").unwrap();
+    assert!(check("String.from_int(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+    for source in [
+        "String.from_int(42, ~radix: 16)",
+        "(1).from_int()",
+        "String.from_number(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as String\nString.from_int(1)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.from_int"]);
+}
+
+#[test]
+fn mutable_boxes_parse_property_assignments_and_resolve_receivers_before_replacements() {
+    let program = check("def b = Box(1)\nb.value := 2\ncheck b.value ~is 2").unwrap();
+    assert!(matches!(program.body[1].kind, StmtKind::AssignBox { .. }));
+    for source in [
+        "fun f(x :: Box) :: MutableBox: x\nf(Box([])).value := 1",
+        "def b :: MutableBox = Box(1)\nb.value := b\nb.value is_a Box",
+        "def b = Box(fun (x): x)\nb.value(1)\nb.value(& [1])",
+        "import \"user.rhm\" as user\nuser.box.value := 1\nuser.box.value",
+        "fun Box(x): x\nBox(1)",
+    ] {
+        check(source).unwrap();
+    }
+    for source in ["missing.value := 1", "Box(1).value := missing"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box.missing(Box(1))",
+        "Box.compare_and_set(Box(1), 1, 2)",
+        "Box(1).compare_and_set(1, 2)",
+        "Box(1) is_a Box.later_of(Int)",
+        "def Box = 1\n1 is_a Box",
+        "Box(1).other := 2",
+        "(1 + 2) := 3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn box_snapshots_and_immutable_annotations_resolve_supported_contracts_and_imports() {
+    for source in [
+        "def frozen :: ImmutableBox = Box(1).snapshot()\nfrozen.copy().value := 2",
+        "fun f(b :: ImmutableBox = Box(1).snapshot()) :: Box: b.snapshot()",
+        "let frozen :: (ImmutableBox) = Box(1).snapshot()\ncheck frozen ~is_a ImmutableBox\nfrozen !is_a MutableBox",
+        "import \"user.rhm\" as user\nuser.frozen.copy()\nuser.frozen.snapshot()",
+        "Box(1).snapshot().value := 2",
+    ] { check(source).unwrap(); }
+    assert!(check("def ImmutableBox = 1\nBox(1) is_a ImmutableBox")
+        .unwrap_err()
+        .message
+        .contains("shadowed"));
+    for source in ["Box(1).snapshot(missing)", "missing.copy()"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box(1) is_a ImmutableBox.of(Int)",
+        "Box.unknown(Box(1))",
+        "Box.compare_and_set(Box(1), 1, 2)",
+        "Box(1).snapshot(~extra: 1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn box_namespace_functions_preserve_constructor_values_and_lexical_prefix_shadowing() {
+    for source in [
+        "def make = Box\ndef get = Box.value\ndef copy = Box.copy\ndef freeze = Box.snapshot\nget(make(1))\nFunction.map(get, [])",
+        "Box.value(Box(1), 2)\n(Box.value)(Box(1))\nBox . value(Box(1))",
+        "fun field(Box): Box.value\nfun call(Box, x): Box.value(x)\nfun copy(Box): Box.copy()",
+        "import \"user.rhm\" as Box\nBox.value(1)\nBox.copy(1)\nBox.snapshot(1)",
+        "fun f(x) :: Box: Box.copy(x)\nfun g(x) :: ImmutableBox: Box.snapshot(& [x])",
+        "(Box).value(Box(1))",
+    ] { check(source).unwrap(); }
+    for source in [
+        "Box.value(missing)",
+        "Box.copy(missing)",
+        "Box.snapshot(missing)",
+    ] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box.unknown",
+        "Box.compare_and_set(Box(1), 1, 2)",
+        "Box.value(Box(1), ~extra: 2)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn list_accessors_are_first_class_and_respect_constructor_grouping_and_shadows() {
+    for source in [
+        "def make = List\ndef head = List.first\nhead(make(1))\n(List.rest)([1])",
+        "fun shadow(mutable List): List.first\n(List).first([1])",
+        "Function.map(List.last, [])\nList . rest(& [[1]])",
+    ] {
+        check(source).unwrap();
+    }
+    assert!(check("List.first(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    assert!(check("List.unknown([1])").is_err());
+}
+
+#[test]
+fn list_namespace_operations_resolve_saved_functions_splices_shadows_and_argument_names() {
+    for name in [
+        "length",
+        "get",
+        "set",
+        "add",
+        "insert",
+        "delete",
+        "append",
+        "reverse",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+        "to_sequence",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check(
+        "fun f(mutable List): List.length()\n(List).length()\nFunction.map(List.set, [], [], [])",
+    )
+    .unwrap();
+    check("List.to_list([])").unwrap();
+}
+
+#[test]
+fn list_namespace_callbacks_search_and_sort_resolve_values_and_actual_arguments() {
+    for name in [
+        "map",
+        "for_each",
+        "find",
+        "find_index",
+        "contains",
+        "index",
+        "remove",
+        "sort",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check("List.map([1], math.sum)\nList.for_each([1], println)\nfun f(mutable List): List.map(math.abs)").unwrap();
+    assert!(check("List.filter([])").is_err());
+    assert!(check("List.partition([], math.abs)").is_err());
+}
+
+#[test]
+fn list_builders_resolve_saved_functions_arguments_and_lexical_shadows() {
+    for source in [
+        "def cons = List.cons\ndef iota = List.iota\ndef same = List.to_list\ncons(1, iota(2)).to_list()\nsame([1])",
+        "Function.map(List.cons, [], [])\nFunction.map(List.iota, [])\n(List.to_list)([])\nList . iota(& [2])",
+        "fun f(mutable List): List.to_list()\nimport \"user.rhm\" as List\nList.cons(1, [])",
+    ] { check(source).unwrap(); }
+    for source in [
+        "List.cons(missing, [])",
+        "List.cons(1, missing)",
+        "List.iota(missing)",
+        "List.to_list(missing)",
+    ] {
+        assert!(check(source).unwrap_err().message.contains("unbound"));
+    }
+    assert!(check("List.copy([])").is_err());
+}
+
+#[test]
+fn qualified_list_patterns_retain_the_prefix_and_bind_only_their_leaf_names() {
+    let program = check("def List.cons([mutable x], List.cons(y, List.empty)) = [[1], 2]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let PatternKind::QualifiedList(inner) = &pattern.kind else {
+        panic!()
+    };
+    let PatternKind::List { elements, rest } = &inner.kind else {
+        panic!()
+    };
+    assert_eq!(elements.len(), 1);
+    assert!(matches!(
+        rest.as_ref().unwrap().kind,
+        PatternKind::QualifiedList(_)
+    ));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "def List.empty = []",
+        "let List.cons(x, xs) = [1]\nx",
+        "fun f(List.cons(x, xs) = [1], & List.empty): x",
+        "for List (List.cons(x, xs) in [[1]]): x",
+        "for fold(List.cons(x, xs) = [1]) (n in []): [x]",
+        "match [] | List.empty: 1 | List.cons(x, xs): x",
+        "[] matches List.empty\n[1] !matches List.cons(x, xs)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn qualified_list_patterns_reject_malformed_forms_duplicates_and_excessive_nesting() {
+    for source in [
+        "def List.cons() = []",
+        "def List.cons(x) = []",
+        "def List.cons(x, xs, z) = []",
+        "def List.empty() = []",
+        "def List.unknown = []",
+        "def List.cons(x, x) = [1]",
+        "fun f(List.cons(x, xs), x): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}List.empty{} = []",
+        "List.cons(_, ".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn qualified_list_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def List = []\ndef List.empty = []",
+        "fun f(mutable List):\n  def List.cons(x, xs) = [1]\n  x",
+        "fun f(mutable List, List.cons(x, xs)): x",
+        "fun f(mutable List, & List.empty): 1",
+        "import \"user.rhm\" as List\nlet List.empty = []\n1",
+        "def List = []\n[] matches List.empty",
+        "def List = []\nmatch [] | List.empty: 1 | ~else: 2",
+        "def List = []\nfor List (List.cons(x, xs) in [[1]]): x",
+        "def List = []\nfor fold(List.cons(x, xs) = [1]) (n in []): [x]",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in List prefix"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn box_patterns_bind_only_contents_and_work_in_all_existing_binding_positions() {
+    let program = check("def Box([mutable x, Box(y)]) = Box([1, Box(2)])").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert!(matches!(pattern.kind, PatternKind::Box(_)));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "let Box(x) = Box(1)\nx",
+        "fun f(Box(x) = Box(1), & [Box(y)]): x + y",
+        "Box(1) matches Box(x)",
+        "match Box(1) | Box(x): x",
+        "for List (Box(x) in [Box(1)]): x",
+        "for fold(Box(x) = Box(0)) (n in []): Box(x)",
+        "def List.cons(Box(x), List.empty) = [Box(1)]",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn box_patterns_reject_bad_shapes_duplicates_annotations_and_excessive_nesting() {
+    for source in [
+        "def Box() = Box(1)",
+        "def Box(x, y) = Box(1)",
+        "def MutableBox(x) = Box(1)",
+        "def Box([x, x]) = Box([1, 2])",
+        "fun f(Box(x), x): x",
+        "def Box(mutable x) :: Box = Box(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x{} = Box(1)", "Box(".repeat(300), ")".repeat(300));
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn box_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def Box = 1\ndef Box(x) = 1",
+        "fun f(mutable Box):\n  let Box(x) = 1\n  x",
+        "fun f(mutable Box, Box(x)): x",
+        "fun f(mutable Box, & [Box(x)]): x",
+        "import \"user.rhm\" as Box\ndef Box(x) = 1",
+        "def Box = 1\n1 matches Box(x)",
+        "def Box = 1\nmatch 1 | Box(x): x",
+        "def Box = 1\nfor List (Box(x) in [1]): x",
+        "def Box = 1\nfor fold(Box(x) = 1) (n in []): 1",
+        "def Box = 1\n[] matches List.cons(Box(x), xs)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Box prefix"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn nested_pattern_annotations_collect_names_and_resolve_all_binding_positions() {
+    let program = check("def [Box(x :: Int), & rest :: List] = [Box(1)]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["x", "rest"]
+    );
+    for source in [
+        "def (x :: Int) = 1\nx",
+        "fun f([x :: Int], Box(y :: Int) = Box(x)): x + y",
+        "fun f(& [x :: Int, & rest :: List]): rest",
+        "1 matches (_ :: Int)",
+        "match [1] | [x :: Int]: x | _: 0",
+        "for List (Box(x :: Int) in [Box(1)]): x",
+        "for fold([n :: Int] = [0]) ([x :: Int] in [[1]]): [n + x]",
+        "fun f():\n  let [x :: Int, mutable y] = [1, 2]\n  y := 3\n  x + y",
+        "def [List.cons(x :: Int, rest :: List) :: NonemptyList] = [[1]]",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn nested_pattern_annotations_preserve_shadowing_mutability_duplicates_and_depth_limits() {
+    for source in [
+        "def Box(mutable x :: Int) = Box(1)",
+        "def ([mutable x] :: List) = [1]",
+        "def [x :: Missing] = [1]",
+        "def [x :: List.of(Int)] = [[]]",
+        "def [x :~ Int] = [1]",
+        "def [x :: Int :: Real] = [1]",
+        "def [x :: Int, x] = [1, 2]",
+        "def Int = 1\ndef Box(x :: Int) = Box(1)",
+        "fun f(Int, [x :: Int]): x",
+        "def Int = 1\n[1] matches [x :: Int]",
+        "fun f([x :: Int]): x\nx",
+        "[1] matches [x :: Int]\nx",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x :: Int{} = 1", "(".repeat(300), ")".repeat(300));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+    let source = format!(
+        "def Box(x :: {}Int{}) = Box(1)",
+        "(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_patterns_collect_bound_names_and_resolve_all_binding_contexts() {
+    let program = check("def Range.from_to(a :: Int, mutable b) = 1..3").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, mutable, _)| (*name, *mutable))
+            .collect::<Vec<_>>(),
+        [("a", false), ("b", true)]
+    );
+    for source in [
+        "fun f(Range.from_to(a, b), c = b): a + c",
+        "fun f(& [Range.from(a)]): a",
+        "fun f():\n  let Range.from_to_inclusive(a, b) = 1..=3\n  b - a",
+        "match 1..3 | Range.from_to(a, b): b - a | _: 0",
+        "(1..) matches Range.from(_)",
+        "for List (Range.from_to(a, b) in [1..3]): b - a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+        "def Box([Range.from(a)]) = Box([1..])",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn range_patterns_reject_unknown_shapes_bad_arities_duplicates_and_excessive_depth() {
+    for source in [
+        "def Range.from() = 1..",
+        "def Range.from(a, b) = 1..",
+        "def Range.from_to(a) = 1..3",
+        "def Range.from_to(a, b, c) = 1..3",
+        "def Range.from_to_inclusive(a) = 1..=3",
+        "def Range.full() = 1..",
+        "def Range.from_exclusive(a) = 1..",
+        "def Range.from_to(a, a) = 1..3",
+        "def Range.from(mutable a) :: Range = 1..",
+        "def Range.from(a :: Missing) = 1..",
+        "def a..b = 1..3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}x{} = 1..",
+        "Range.from(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_patterns_require_an_unshadowed_prefix_in_every_binding_context() {
+    for body in [
+        "def Range.from(a) = 1..",
+        "fun f(Range.from(a)): a",
+        "(1..) matches Range.from(_)",
+        "match 1.. | Range.from(a): a",
+        "for List (Range.from(a) in [1..]): a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+    ] {
+        let source = format!("def Range = 1\n{body}");
+        assert!(
+            check(&source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Range"),
+            "{source}"
+        );
+    }
 }

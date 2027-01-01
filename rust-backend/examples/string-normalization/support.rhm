@@ -1,0 +1,8 @@
+#lang rhombus
+def nfc = String.normalize_nfc
+def nfd = String.normalize_nfd
+def nfkc = String.normalize_nfkc
+def nfkd = String.normalize_nfkd
+fun normalize_nfc(value): "shadow:" +& value
+fun tail(n, text, operation = nfc): if n == 0 | operation(text) | tail(n - 1, text, operation)
+export nfc nfd nfkc nfkd normalize_nfc tail

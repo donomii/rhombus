@@ -1,0 +1,11 @@
+#lang rhombus
+def shared = Box([1, 2])
+def frozen :: ImmutableBox = shared.snapshot()
+fun freeze(b :: Box) :: ImmutableBox: b.snapshot()
+fun thaw(b :: ImmutableBox) :: MutableBox: b.copy()
+fun tail(n, b :: ImmutableBox) :: ImmutableBox: if n == 0 | b.snapshot() | tail(n - 1, b)
+export shared
+export frozen
+export freeze
+export thaw
+export tail

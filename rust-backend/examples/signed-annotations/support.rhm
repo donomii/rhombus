@@ -1,0 +1,3 @@
+#lang rhombus
+fun increase(x :: NonnegInt) :: PosInt: x + 1
+export increase

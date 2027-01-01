@@ -1,0 +1,7 @@
+#lang rhombus
+def huge = 10 ** 100
+check bits.field(123, huge, huge + 9) ~is 0
+check bits.field(-123, huge, huge + 9) ~is 511
+check bits.field(-1, huge, huge) ~is 0
+check bits.field(255, 0, huge) ~is 255
+println("native huge bit position checks passed")

@@ -7,7 +7,7 @@ mod string;
 
 use num_traits::Signed;
 use number::Number;
-use std::{collections::HashMap, fmt, io::Write, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
@@ -21,6 +21,13 @@ pub enum Step {
         function: Value,
         args: Vec<Value>,
         site: Site,
+    },
+    CheckedTailCall {
+        function: Value,
+        args: Vec<Value>,
+        site: Site,
+        /// Result predicates for this transfer, innermost first.
+        checks: Vec<(&'static str, Site)>,
     },
 }
 
@@ -70,14 +77,33 @@ pub enum Value {
     Symbol(Rc<str>),
     Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
+    Box(Rc<BoxValue>),
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
+    ListSequence(Rc<range::ListSequence>),
     Function(Rc<Function>),
     Composed(Rc<ComposedFunction>),
     Module(Rc<Module>),
     Builtin(&'static str),
     Void,
+}
+
+/// A cell's mutability is fixed at construction. Snapshotting clones the
+/// field value, not its reachable graph; private storage prevents writes from
+/// bypassing the runtime's mutability check.
+pub struct BoxValue {
+    contents: RefCell<Value>,
+    mutable: bool,
+}
+
+impl BoxValue {
+    fn new(contents: Value, mutable: bool) -> Rc<Self> {
+        Rc::new(Self {
+            contents: RefCell::new(contents),
+            mutable,
+        })
+    }
 }
 
 pub struct Module {
@@ -87,6 +113,7 @@ pub struct Module {
 enum Export {
     Binding(EnvId),
     Native(&'static str),
+    Constant(Value),
 }
 
 // Handles retain arity and identity without recursively owning composition
@@ -167,10 +194,21 @@ impl Value {
     // Reuse immutable export lookup internally; the frontend permits only
     // qualified native members, never bare namespace values.
     fn native_namespace(members: &[(&str, &'static str)]) -> Self {
+        Self::native_namespace_with_constants(members, &[])
+    }
+    fn native_namespace_with_constants(
+        members: &[(&str, &'static str)],
+        constants: &[(&str, Value)],
+    ) -> Self {
         Self::Module(Rc::new(Module {
             exports: members
                 .iter()
                 .map(|(member, function)| ((*member).to_owned(), Export::Native(function)))
+                .chain(
+                    constants
+                        .iter()
+                        .map(|(name, value)| ((*name).to_owned(), Export::Constant(value.clone()))),
+                )
                 .collect(),
         }))
     }
@@ -187,9 +225,16 @@ impl Value {
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
+            (Self::Box(a), Self::Box(b)) => {
+                Rc::ptr_eq(a, b)
+                    || (!a.mutable
+                        && !b.mutable
+                        && a.contents.borrow().equals(&b.contents.borrow()))
+            }
             (Self::Range(a), Self::Range(b)) => a == b,
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
+            (Self::ListSequence(a), Self::ListSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Composed(a), Self::Composed(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
@@ -206,6 +251,9 @@ impl Value {
                 "print"
                 | "println"
                 | "List"
+                | "List.append"
+                | "Function.pass"
+                | "Function.count"
                 | "math.sum"
                 | "math.product"
                 | "math.gcd"
@@ -218,7 +266,20 @@ impl Value {
                 | "math.greater"
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
+                | "Box"
+                | "List.iota"
+                | "List.to_list"
+                | "List.length"
+                | "List.reverse"
+                | "List.to_sequence"
+                | "List.first"
+                | "List.last"
+                | "List.rest"
+                | "Box.copy"
+                | "Box.snapshot"
                 | "error"
+                | "Function.black_box"
+                | "bits.length"
                 | "Char.from_int"
                 | "Char.to_int"
                 | "Char.utf8_length"
@@ -228,14 +289,31 @@ impl Value {
                 | "Char.is_numeric"
                 | "Char.is_whitespace"
                 | "Char.is_blank"
+                | "Char.is_iso_control"
                 | "Range.from"
+                | "String.from_int"
                 | "String.from_list"
                 | "String.length"
                 | "String.to_list"
                 | "String.to_sequence"
                 | "String.upcase"
                 | "String.downcase"
+                | "String.normalize_nfc"
+                | "String.normalize_nfd"
+                | "String.normalize_nfkc"
+                | "String.normalize_nfkd"
                 | "math.abs"
+                | "math.real_part"
+                | "math.imag_part"
+                | "math.magnitude"
+                | "math.angle"
+                | "math.sqrt"
+                | "math.exp"
+                | "math.asin"
+                | "math.acos"
+                | "math.sin"
+                | "math.cos"
+                | "math.tan"
                 | "math.floor"
                 | "math.ceiling"
                 | "math.round"
@@ -247,14 +325,38 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "String.make" | "String.get" | "String.find" | "String.contains"
-                | "String.starts_with" | "String.ends_with" | "math.expt"
-                | "Range.is_connected" => Some((2, Some(2))),
-                "String.substring" | "String.slice" => Some((2, Some(3))),
-                "String.utf8_length" => Some((1, Some(3))),
-                "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
-                "String.replace" => Some((3, Some(3))),
-                "math.min" | "math.max" | "Range.span" => Some((1, None)),
+                "List.cons"
+                | "List.map"
+                | "List.for_each"
+                | "List.find"
+                | "List.find_index"
+                | "List.remove"
+                | "List.get"
+                | "List.add"
+                | "List.delete"
+                | "List.take"
+                | "List.take_last"
+                | "List.drop"
+                | "List.drop_last"
+                | "String.make"
+                | "String.get"
+                | "String.find"
+                | "String.contains"
+                | "String.starts_with"
+                | "String.ends_with"
+                | "math.expt"
+                | "Range.is_connected"
+                | "Range.from_to"
+                | "Range.from_to_inclusive" => Some((2, Some(2))),
+                "math.atan" | "math.log" | "Box.value" => Some((1, Some(2))),
+                "List.contains" | "List.index" | "List.sublist" | "List.slice"
+                | "String.substring" | "String.slice" => Some((2, Some(3))),
+                "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
+                    Some((1, Some(3)))
+                }
+                "List.sort" | "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
+                "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
+                "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
             },
@@ -331,7 +433,11 @@ impl fmt::Display for Value {
         match self {
             Self::Number(n) => write!(f, "{n}"),
             Self::Range(range) => write!(f, "{range}"),
-            Self::RangeSequence(_) | Self::StringSequence(_) => write!(f, "Sequence.make(...)"),
+            Self::RangeSequence(_) | Self::StringSequence(_) | Self::ListSequence(_) => {
+                write!(f, "Sequence.make(...)")
+            }
+            // Opaque until the public graph/cycle-aware box printer is ported.
+            Self::Box(_) => write!(f, "Box(...)"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
@@ -371,12 +477,15 @@ pub struct Runtime<'a> {
     compositions: Vec<Composition>,
     modules: Vec<Value>,
     native_math: Value,
+    native_bits: Value,
     native_char: Value,
     native_function: Value,
     native_range: Value,
     native_string: Value,
     native_symbol: Value,
     native_keyword: Value,
+    native_box: Value,
+    native_list: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -387,29 +496,88 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
-            native_math: Value::native_namespace(&[
-                ("sum", "math.sum"),
-                ("product", "math.product"),
-                ("min", "math.min"),
-                ("max", "math.max"),
-                ("abs", "math.abs"),
-                ("floor", "math.floor"),
-                ("ceiling", "math.ceiling"),
-                ("round", "math.round"),
-                ("truncate", "math.truncate"),
-                ("exact", "math.exact"),
-                ("inexact", "math.inexact"),
-                ("numerator", "math.numerator"),
-                ("denominator", "math.denominator"),
-                ("gcd", "math.gcd"),
-                ("lcm", "math.lcm"),
-                ("expt", "math.expt"),
-                ("equal", "math.equal"),
-                ("less", "math.less"),
-                ("less_or_equal", "math.less_or_equal"),
-                ("greater", "math.greater"),
-                ("greater_or_equal", "math.greater_or_equal"),
+            native_list: Value::native_namespace_with_constants(
+                &[
+                    ("cons", "List.cons"),
+                    ("iota", "List.iota"),
+                    ("to_list", "List.to_list"),
+                    ("map", "List.map"),
+                    ("for_each", "List.for_each"),
+                    ("find", "List.find"),
+                    ("find_index", "List.find_index"),
+                    ("contains", "List.contains"),
+                    ("index", "List.index"),
+                    ("remove", "List.remove"),
+                    ("sort", "List.sort"),
+                    ("length", "List.length"),
+                    ("get", "List.get"),
+                    ("set", "List.set"),
+                    ("add", "List.add"),
+                    ("insert", "List.insert"),
+                    ("delete", "List.delete"),
+                    ("append", "List.append"),
+                    ("reverse", "List.reverse"),
+                    ("take", "List.take"),
+                    ("take_last", "List.take_last"),
+                    ("drop", "List.drop"),
+                    ("drop_last", "List.drop_last"),
+                    ("sublist", "List.sublist"),
+                    ("slice", "List.slice"),
+                    ("to_sequence", "List.to_sequence"),
+                    ("first", "List.first"),
+                    ("last", "List.last"),
+                    ("rest", "List.rest"),
+                ],
+                &[("empty", Value::list(vec![]))],
+            ),
+            native_box: Value::native_namespace(&[
+                ("value", "Box.value"),
+                ("copy", "Box.copy"),
+                ("snapshot", "Box.snapshot"),
             ]),
+            native_bits: Value::native_namespace(&[
+                ("length", "bits.length"),
+                ("field", "bits.field"),
+            ]),
+            native_math: Value::native_namespace_with_constants(
+                &[
+                    ("sum", "math.sum"),
+                    ("product", "math.product"),
+                    ("min", "math.min"),
+                    ("max", "math.max"),
+                    ("abs", "math.abs"),
+                    ("sqrt", "math.sqrt"),
+                    ("real_part", "math.real_part"),
+                    ("imag_part", "math.imag_part"),
+                    ("magnitude", "math.magnitude"),
+                    ("angle", "math.angle"),
+                    ("exp", "math.exp"),
+                    ("log", "math.log"),
+                    ("sin", "math.sin"),
+                    ("asin", "math.asin"),
+                    ("acos", "math.acos"),
+                    ("atan", "math.atan"),
+                    ("cos", "math.cos"),
+                    ("tan", "math.tan"),
+                    ("floor", "math.floor"),
+                    ("ceiling", "math.ceiling"),
+                    ("round", "math.round"),
+                    ("truncate", "math.truncate"),
+                    ("exact", "math.exact"),
+                    ("inexact", "math.inexact"),
+                    ("numerator", "math.numerator"),
+                    ("denominator", "math.denominator"),
+                    ("gcd", "math.gcd"),
+                    ("lcm", "math.lcm"),
+                    ("expt", "math.expt"),
+                    ("equal", "math.equal"),
+                    ("less", "math.less"),
+                    ("less_or_equal", "math.less_or_equal"),
+                    ("greater", "math.greater"),
+                    ("greater_or_equal", "math.greater_or_equal"),
+                ],
+                &[("pi", Value::Number(Number::Inexact(std::f64::consts::PI)))],
+            ),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
                 ("from_string", "Keyword.from_string"),
@@ -425,16 +593,21 @@ impl<'a> Runtime<'a> {
                 ("is_numeric", "Char.is_numeric"),
                 ("is_whitespace", "Char.is_whitespace"),
                 ("is_blank", "Char.is_blank"),
+                ("is_iso_control", "Char.is_iso_control"),
             ]),
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
+                ("from_to", "Range.from_to"),
+                ("from_to_inclusive", "Range.from_to_inclusive"),
                 ("encloses", "Range.encloses"),
                 ("span", "Range.span"),
+                ("intersect", "Range.intersect"),
                 ("is_connected", "Range.is_connected"),
             ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
+                ("from_int", "String.from_int"),
                 ("join", "String.join"),
                 ("replace", "String.replace"),
                 ("split", "String.split"),
@@ -444,6 +617,10 @@ impl<'a> Runtime<'a> {
                 ("append", "String.append"),
                 ("upcase", "String.upcase"),
                 ("downcase", "String.downcase"),
+                ("normalize_nfc", "String.normalize_nfc"),
+                ("normalize_nfd", "String.normalize_nfd"),
+                ("normalize_nfkc", "String.normalize_nfkc"),
+                ("normalize_nfkd", "String.normalize_nfkd"),
                 ("substring", "String.substring"),
                 ("slice", "String.slice"),
                 ("find", "String.find"),
@@ -451,12 +628,17 @@ impl<'a> Runtime<'a> {
                 ("starts_with", "String.starts_with"),
                 ("ends_with", "String.ends_with"),
                 ("utf8_length", "String.utf8_length"),
+                ("grapheme_count", "String.grapheme_count"),
+                ("grapheme_span", "String.grapheme_span"),
                 ("to_list", "String.to_list"),
                 ("to_sequence", "String.to_sequence"),
             ]),
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
                 ("for_each", "Function.for_each"),
+                ("pass", "Function.pass"),
+                ("count", "Function.count"),
+                ("black_box", "Function.black_box"),
             ]),
             output,
             call_depth: 0,
@@ -471,6 +653,18 @@ impl<'a> Runtime<'a> {
             .cloned()
             .ok_or_else(|| Error::new("module dependency is not initialized"))
     }
+    /// Only a syntactic member prefix uses this lookup. Bare/aliased Box
+    /// and List values still use get() and remain constructor callbacks.
+    pub fn get_member_prefix(&self, env: EnvId, name: &str, site: Site) -> Result<Value> {
+        if self.find(env, name).is_none() {
+            match name {
+                "Box" => return Ok(self.native_box.clone()),
+                "List" => return Ok(self.native_list.clone()),
+                _ => {}
+            }
+        }
+        self.get(env, name, site)
+    }
     /// Resolve an exported call target; generated lowering chooses its order
     /// relative to argument evaluation. Other receivers use the method path.
     pub fn module_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
@@ -484,13 +678,20 @@ impl<'a> Runtime<'a> {
     /// arguments, or after arguments for general-splice calls. A property can
     /// contain any value; call dispatch diagnoses non-functions afterwards.
     pub fn call_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
-        if matches!(name, "first" | "last" | "rest") {
+        if matches!(name, "first" | "last" | "rest" | "value") {
             self.member(receiver.clone(), name, site).map(Some)
         } else {
             self.module_member(receiver, name, site)
         }
     }
     pub fn member(&self, receiver: Value, name: &str, site: Site) -> Result<Value> {
+        if name == "value" && !matches!(receiver, Value::Module(_)) {
+            let Value::Box(cell) = receiver else {
+                return Err(Error::new("box property expected a box").at(site));
+            };
+            let value = cell.contents.borrow().clone();
+            return Ok(value);
+        }
         if matches!(name, "first" | "last" | "rest") && !matches!(receiver, Value::Module(_)) {
             return (|| {
                 let Value::List(values) = receiver else {
@@ -517,6 +718,7 @@ impl<'a> Runtime<'a> {
         match export {
             Export::Binding(env) => self.get(*env, name, site),
             Export::Native(function) => Ok(Value::Builtin(function)),
+            Export::Constant(value) => Ok(value.clone()),
         }
     }
     /// A module prints each non-void expression result in expression mode.
@@ -571,6 +773,7 @@ impl<'a> Runtime<'a> {
         }
         match name {
             "math" => Ok(self.native_math.clone()),
+            "bits" => Ok(self.native_bits.clone()),
             "Char" => Ok(self.native_char.clone()),
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
@@ -581,6 +784,7 @@ impl<'a> Runtime<'a> {
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
             "List" => Ok(Value::Builtin("List")),
+            "Box" => Ok(Value::Builtin("Box")),
             "error" => Ok(Value::Builtin("error")),
             _ => Err(Error::new(format!("unbound identifier {name}")).at(site)),
         }
@@ -597,6 +801,18 @@ impl<'a> Runtime<'a> {
             return Err(Error::new(format!("{name} assigned before initialization")).at(site));
         }
         binding.value = Some(value);
+        Ok(())
+    }
+    /// The receiver and replacement are evaluated before this operation, and
+    /// no RefCell borrow survives a Rhombus call or value clone.
+    pub fn assign_box(&mut self, receiver: Value, value: Value, site: Site) -> Result<()> {
+        let Value::Box(cell) = receiver else {
+            return Err(Error::new("box property assignment expected a mutable box").at(site));
+        };
+        if !cell.mutable {
+            return Err(Error::new("cannot assign to an immutable box").at(site));
+        }
+        *cell.contents.borrow_mut() = value;
         Ok(())
     }
     pub fn compose(&mut self, post: Value, pre: Value, site: Site) -> Result<Value> {
@@ -630,6 +846,7 @@ impl<'a> Runtime<'a> {
         mut args: Vec<Value>,
         mut site: Site,
     ) -> Result<Value> {
+        let mut result_checks = Vec::new();
         loop {
             let step = match function {
                 Value::Function(f) => {
@@ -651,12 +868,30 @@ impl<'a> Runtime<'a> {
                     }
                 }
                 Value::Builtin(name) => {
-                    return self.builtin(name, args, site).map_err(|e| e.at(site))
+                    Step::Return(self.builtin(name, args, site).map_err(|e| e.at(site))?)
                 }
                 _ => return Err(Error::new("value is not callable").at(site)),
             };
             match step {
-                Step::Return(value) => return Ok(value),
+                Step::Return(mut value) => {
+                    while let Some((annotation, result_site)) = result_checks.pop() {
+                        value = check_result_annotation(value, annotation, result_site)?;
+                    }
+                    return Ok(value);
+                }
+                Step::CheckedTailCall {
+                    function: next,
+                    args: next_args,
+                    site: next_site,
+                    checks,
+                } => {
+                    // Existing callers are outer; this transfer's inner
+                    // predicates must be popped before those callers.
+                    result_checks.extend(checks.into_iter().rev());
+                    function = next;
+                    args = next_args;
+                    site = next_site;
+                }
                 Step::TailCall {
                     function: next,
                     args: next_args,
@@ -669,7 +904,7 @@ impl<'a> Runtime<'a> {
             }
         }
     }
-    fn builtin(&mut self, name: &str, args: Vec<Value>, site: Site) -> Result<Value> {
+    fn builtin(&mut self, name: &'static str, args: Vec<Value>, site: Site) -> Result<Value> {
         match name {
             "print" | "println" => {
                 for (i, arg) in args.iter().enumerate() {
@@ -688,6 +923,94 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "List.cons" => {
+                arity(&args, 2)?;
+                args[1].as_list()?;
+                self.method(
+                    args[1].clone(),
+                    "insert",
+                    vec![Value::Number(Number::integer(0)), args[0].clone()],
+                    site,
+                )
+            }
+            "List.iota" => {
+                arity(&args, 1)?;
+                if !annotation_matches(&args[0], "Nat")? {
+                    return Err(Error::new("List.iota expected a nonnegative exact integer"));
+                }
+                // Reuse exact-length validation and the eager range allocation
+                // budget before reserving storage or enumerating any elements.
+                let range = range::Range::new(&Value::Number(Number::integer(0)), &args[0], false)?;
+                Ok(Value::list(range.to_list()?))
+            }
+            "List.append" => self.method(Value::list(vec![]), "append", args, site),
+            "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
+            | "List.index" | "List.remove" | "List.sort" | "List.length" | "List.get"
+            | "List.set" | "List.add" | "List.insert" | "List.delete" | "List.reverse"
+            | "List.take" | "List.take_last" | "List.drop" | "List.drop_last" | "List.sublist"
+            | "List.slice" | "List.to_list" | "List.to_sequence" => {
+                // Check namespace arity before removing its explicit receiver.
+                let (required, maximum) = Value::Builtin(name).positional_arity().unwrap();
+                check_arity(&args, required, maximum)?;
+                let mut args = args.into_iter();
+                let receiver = args.next().unwrap();
+                // Generic receiver dispatch also accepts strings/ranges/modules;
+                // List namespace functions must enforce their list contract first.
+                receiver.as_list()?;
+                self.method(receiver, &name[5..], args.collect(), site)
+            }
+            "List.first" | "List.last" | "List.rest" => {
+                arity(&args, 1)?;
+                if !matches!(args[0], Value::List(_)) {
+                    return Err(Error::new("list property expected a nonempty list"));
+                }
+                self.member(args.into_iter().next().unwrap(), &name[5..], site)
+            }
+            "Box" => {
+                arity(&args, 1)?;
+                Ok(Value::Box(BoxValue::new(
+                    args.into_iter().next().unwrap(),
+                    true,
+                )))
+            }
+            "Box.value" => {
+                arity_range(&args, 1, 2)?;
+                if !matches!(args[0], Value::Box(_)) {
+                    return Err(Error::new("Box.value expected a box"));
+                }
+                if args.len() == 1 {
+                    self.member(args[0].clone(), "value", site)
+                } else {
+                    self.assign_box(args[0].clone(), args[1].clone(), site)?;
+                    Ok(Value::Void)
+                }
+            }
+            "Box.copy" | "Box.snapshot" => {
+                arity(&args, 1)?;
+                if !matches!(args[0], Value::Box(_)) {
+                    return Err(Error::new("box copy/snapshot expected a box"));
+                }
+                self.method(args[0].clone(), &name[4..], vec![], site)
+            }
+            "Function.pass" => Ok(Value::Void),
+            "Function.count" => Ok(Value::Number(Number::integer(args.len()))),
+            "Function.black_box" => {
+                arity(&args, 1)?;
+                // Move the original value through Rust's best-effort optimizer
+                // barrier, preserving shared storage and floating-point bits.
+                Ok(std::hint::black_box(args.into_iter().next().unwrap()))
+            }
+            "bits.length" => {
+                arity(&args, 1)?;
+                args[0].as_number()?.bit_length().map(Value::Number)
+            }
+            "bits.field" => {
+                arity(&args, 3)?;
+                args[0]
+                    .as_number()?
+                    .bit_field(args[1].as_number()?, args[2].as_number()?)
+                    .map(Value::Number)
+            }
             "math.sum" | "math.product" => {
                 let sum = name == "math.sum";
                 let mut result = Number::integer(if sum { 0 } else { 1 });
@@ -734,6 +1057,53 @@ impl<'a> Runtime<'a> {
                 } else {
                     selected.clone()
                 }))
+            }
+            "math.real_part" | "math.imag_part" | "math.magnitude" | "math.angle" => {
+                arity(&args, 1)?;
+                let value = args[0].as_number()?;
+                Ok(Value::Number(match name {
+                    "math.real_part" => value.clone(),
+                    "math.imag_part" => Number::integer(0),
+                    "math.magnitude" => value.unary_math("abs")?,
+                    "math.angle" => value.angle()?,
+                    _ => unreachable!(),
+                }))
+            }
+            "math.asin" | "math.acos" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .inverse_trigonometric(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.atan" => {
+                arity_range(&args, 1, 2)?;
+                let y = args[0].as_number()?;
+                match args.get(1) {
+                    Some(x) => y.arctangent2(x.as_number()?).map(Value::Number),
+                    None => y.inverse_trigonometric("atan").map(Value::Number),
+                }
+            }
+            "math.sin" | "math.cos" | "math.tan" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .trigonometric(&name[5..])
+                    .map(Value::Number)
+            }
+            "math.log" => {
+                arity_range(&args, 1, 2)?;
+                let value = args[0].as_number()?;
+                let base = args.get(1).map(Value::as_number).transpose()?;
+                value.logarithm(base).map(Value::Number)
+            }
+            "math.exp" => {
+                arity(&args, 1)?;
+                Ok(Value::Number(args[0].as_number()?.exponential()))
+            }
+            "math.sqrt" => {
+                arity(&args, 1)?;
+                args[0].as_number()?.square_root().map(Value::Number)
             }
             "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
                 arity(&args, 1)?;
@@ -811,22 +1181,54 @@ impl<'a> Runtime<'a> {
                 };
                 Ok(Value::Keyword(name.clone()))
             }
-            "Range.encloses" | "Range.is_connected" | "Range.span" => range::native(name, &args),
+            "Range.encloses" | "Range.is_connected" | "Range.span" | "Range.intersect" => {
+                range::native(name, &args)
+            }
+            "Range.from_to" | "Range.from_to_inclusive" => {
+                arity(&args, 2)?;
+                range::Range::new(&args[0], &args[1], name == "Range.from_to_inclusive")
+                    .map(|range| Value::Range(Rc::new(range)))
+            }
             "Range.from" => {
                 arity(&args, 1)?;
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
-            "String.make" | "String.from_list" | "String.join" | "String.replace"
-            | "String.split" | "String.trim" | "String.length" | "String.get" | "String.append"
-            | "String.substring" | "String.slice" | "String.find" | "String.contains"
-            | "String.starts_with" | "String.ends_with" | "String.utf8_length"
-            | "String.to_list" | "String.to_sequence" | "String.upcase" | "String.downcase" => {
-                string::native(name, &args)
-            }
-            "Char.to_int" | "Char.utf8_length" | "Char.is_alphabetic" | "Char.is_lowercase"
-            | "Char.is_uppercase" | "Char.is_numeric" | "Char.is_whitespace" | "Char.is_blank" => {
-                character::native(name, &args)
-            }
+            "String.make"
+            | "String.from_int"
+            | "String.from_list"
+            | "String.join"
+            | "String.replace"
+            | "String.split"
+            | "String.trim"
+            | "String.length"
+            | "String.get"
+            | "String.append"
+            | "String.substring"
+            | "String.slice"
+            | "String.find"
+            | "String.contains"
+            | "String.starts_with"
+            | "String.ends_with"
+            | "String.grapheme_count"
+            | "String.grapheme_span"
+            | "String.utf8_length"
+            | "String.to_list"
+            | "String.to_sequence"
+            | "String.upcase"
+            | "String.downcase"
+            | "String.normalize_nfc"
+            | "String.normalize_nfd"
+            | "String.normalize_nfkc"
+            | "String.normalize_nfkd" => string::native(name, &args),
+            "Char.to_int"
+            | "Char.utf8_length"
+            | "Char.is_alphabetic"
+            | "Char.is_lowercase"
+            | "Char.is_uppercase"
+            | "Char.is_numeric"
+            | "Char.is_whitespace"
+            | "Char.is_blank"
+            | "Char.is_iso_control" => character::native(name, &args),
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()
@@ -908,6 +1310,17 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
+        if matches!(name, "copy" | "snapshot") {
+            arity(&args, 0)?;
+            let Value::Box(cell) = receiver else {
+                return Err(Error::new("box copy/snapshot expected a box"));
+            };
+            if name == "snapshot" && !cell.mutable {
+                return Ok(Value::Box(cell));
+            }
+            let contents = cell.contents.borrow().clone();
+            return Ok(Value::Box(BoxValue::new(contents, name == "copy")));
+        }
         if receiver.positional_arity().is_some() && matches!(name, "map" | "for_each") {
             return self.function_iteration(receiver, args, name == "map", site);
         }
@@ -926,6 +1339,18 @@ impl<'a> Runtime<'a> {
             return result;
         }
         match name {
+            "to_list" => {
+                arity(&args, 0)?;
+                receiver.as_list()?;
+                Ok(receiver)
+            }
+            "to_sequence" => {
+                arity(&args, 0)?;
+                let Value::List(values) = receiver else {
+                    return Err(Error::new("to_sequence expects a list, string or range"));
+                };
+                Ok(range::list_sequence(values))
+            }
             "length" => {
                 arity(&args, 0)?;
                 let n = match receiver {
@@ -1185,6 +1610,19 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
     }
 }
 
+/// Snapshot a box field for matching, releasing the RefCell borrow before
+/// matching nested patterns or executing any subsequent user code.
+pub fn try_destructure_box(value: &Value) -> Option<Value> {
+    let Value::Box(cell) = value else {
+        return None;
+    };
+    Some(cell.contents.borrow().clone())
+}
+
+pub fn destructure_box(value: Value, site: Site) -> Result<Value> {
+    try_destructure_box(&value).ok_or_else(|| Error::new("binding pattern expected a box").at(site))
+}
+
 /// Validate one list-pattern shape before exposing any of its bindings.
 /// A rest match returns one extra value containing the unmatched suffix.
 pub fn destructure_list(
@@ -1247,10 +1685,32 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Number" | "Real" => matches!(value, Value::Number(_)),
         "Exact" => matches!(value, Value::Number(Number::Exact(_))),
         "Inexact" | "Flonum" => matches!(value, Value::Number(Number::Inexact(_))),
-        "Int" | "Nat" => match value {
+        "Int" | "Nat" | "PosInt" | "NegInt" | "NonnegInt" => match value {
             Value::Number(Number::Exact(n)) => {
-                n.is_integer() && (annotation == "Int" || !n.is_negative())
+                n.is_integer()
+                    && match annotation {
+                        "PosInt" => n.is_positive(),
+                        "NegInt" => n.is_negative(),
+                        "Nat" | "NonnegInt" => !n.is_negative(),
+                        _ => true,
+                    }
             }
+            _ => false,
+        },
+        "PosReal" | "NegReal" | "NonnegReal" => match value {
+            // Inspect exact signs directly, including huge/tiny rationals.
+            Value::Number(Number::Exact(n)) => match annotation {
+                "PosReal" => n.is_positive(),
+                "NegReal" => n.is_negative(),
+                _ => !n.is_negative(),
+            },
+            // Numeric comparisons intentionally exclude NaN and treat both
+            // floating zero signs as nonnegative, never strictly signed.
+            Value::Number(Number::Inexact(n)) => match annotation {
+                "PosReal" => *n > 0.0,
+                "NegReal" => *n < 0.0,
+                _ => *n >= 0.0,
+            },
             _ => false,
         },
         "Rational" => match value {
@@ -1268,6 +1728,20 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Symbol" => matches!(value, Value::Symbol(_)),
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
+        "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
+        "Box" => matches!(value, Value::Box(_)),
+        "MutableBox" => matches!(value, Value::Box(cell) if cell.mutable),
+        "ImmutableBox" => matches!(value, Value::Box(cell) if !cell.mutable),
+        // A predicate only: checking must not instantiate or advance a cursor.
+        "Sequence" => matches!(
+            value,
+            Value::List(_)
+                | Value::String(_)
+                | Value::Range(_)
+                | Value::ListSequence(_)
+                | Value::StringSequence(_)
+                | Value::RangeSequence(_)
+        ),
         "Function" => matches!(
             value,
             Value::Function(_) | Value::Composed(_) | Value::Builtin(_)
@@ -1293,6 +1767,50 @@ pub fn check_result_annotation(value: Value, annotation: &str, site: Site) -> Re
     check_annotation_context(value, annotation, site, "function result annotation failed")
 }
 
+/// Check an immediate return, or defer a tail transfer's result checks to the
+/// trampoline. Wrapping an already checked transfer appends an outer predicate.
+pub fn check_result_step(step: Step, annotation: &'static str, result_site: Site) -> Result<Step> {
+    Ok(match step {
+        Step::Return(value) => {
+            Step::Return(check_result_annotation(value, annotation, result_site)?)
+        }
+        Step::TailCall {
+            function,
+            args,
+            site,
+        } => Step::CheckedTailCall {
+            function,
+            args,
+            site,
+            checks: vec![(annotation, result_site)],
+        },
+        Step::CheckedTailCall {
+            function,
+            args,
+            site,
+            mut checks,
+        } => {
+            checks.push((annotation, result_site));
+            Step::CheckedTailCall {
+                function,
+                args,
+                site,
+                checks,
+            }
+        }
+    })
+}
+
+/// Parameter checks run before pattern binding and preserve the incoming value.
+pub fn check_parameter_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
+    check_annotation_context(
+        value,
+        annotation,
+        site,
+        "function parameter annotation failed",
+    )
+}
+
 fn check_annotation_context(
     value: Value,
     annotation: &str,
@@ -1313,6 +1831,10 @@ fn check_annotation_context(
 pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {
     let result = match op {
         "!" => Ok(Value::Bool(!value.truthy())),
+        "bits.not" => value
+            .as_number()
+            .and_then(|n| n.bitwise_not())
+            .map(Value::Number),
         "+" => value.as_number().map(|_| value.clone()),
         "-" => value.as_number().map(|n| Value::Number(n.negate())),
         _ => Err(Error::new(format!("unsupported unary operator {op}"))),
@@ -1325,6 +1847,18 @@ pub fn binary(op: &str, left: Value, right: Value, site: Site) -> Result<Value> 
 }
 fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
     match op {
+        "bits.<<" | "bits.>>" => left
+            .as_number()?
+            .bitwise_shift(op, right.as_number()?)
+            .map(Value::Number),
+        "bits.?" => left
+            .as_number()?
+            .bitwise_test(right.as_number()?)
+            .map(Value::Bool),
+        "bits.and" | "bits.or" | "bits.xor" => left
+            .as_number()?
+            .bitwise_binary(op, right.as_number()?)
+            .map(Value::Number),
         ".." | "..=" => Ok(Value::Range(Rc::new(range::Range::new(
             &left,
             &right,
@@ -1414,6 +1948,11 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
         }
     };
     get().map_err(|e| e.at(site))
+}
+
+/// A successful inline ~is_a check produces void at the statement level.
+pub fn check_type(actual: Value, annotation: &str, site: Site) -> Result<()> {
+    check_annotation_context(actual, annotation, site, "check failed").map(|_| ())
 }
 
 pub fn check_equal(actual: Value, expected: Value, site: Site) -> Result<()> {
