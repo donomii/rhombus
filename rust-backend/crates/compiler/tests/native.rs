@@ -3307,3 +3307,78 @@ fn native_string_case_errors_preserve_sites_effects_and_callback_arity() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_relations_support_exact_bounds_imports_callbacks_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-relations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range relation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_relations_errors_validate_late_arguments_sites_and_effects() {
+    for (source, expected, output) in [
+        (
+            "Range.encloses(2..3, 1..4, 0)",
+            "case.rhm:1:1: expected a range",
+            "",
+        ),
+        (
+            "(2..3).encloses(1..4, print(\"argument\"))",
+            "case.rhm:1:1: expected a range",
+            "argument",
+        ),
+        (
+            "Range.is_connected(print(\"argument\"))",
+            "case.rhm:1:1: expected 2 arguments; got 1",
+            "argument",
+        ),
+        (
+            "(1..3).is_connected()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        ("(1).encloses()", "case.rhm:1:1: expected a range", ""),
+        (
+            "Range.is_connected((1..).step_by(1), 1..3)",
+            "case.rhm:1:1: expected a range",
+            "",
+        ),
+        (
+            "[].map(Range.is_connected)",
+            "function accepting 1 argument",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

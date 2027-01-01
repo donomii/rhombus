@@ -2210,3 +2210,33 @@ conversion, normalization, mutable strings, or the general ReadableString
 protocol. See `examples/string-case.rhm` and the public
 [Rhombus String documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and [Rust Unicode string conversion documentation](https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase).
+
+### Range enclosure and connection
+
+```rhombus
+check Range.encloses(1..5, 2..4, 2..3) ~is #true
+check (1..3).is_connected(3..5) ~is #true
+check (1..=2).is_connected(3..5) ~is #false
+```
+
+`Range.encloses(...)` tests successive ranges in enclosing order. Zero or one
+range returns true. `range.encloses(...)` starts the chain with the receiver.
+Every argument must be a range, including arguments after an earlier pair
+fails the enclosure test. `Range.is_connected(left, right)` and
+`left.is_connected(right)` test whether the represented bounds touch or overlap.
+Both functions are first-class values supporting imports, callbacks, composition,
+splices, and tail calls.
+
+These operations compare exact bounds directly, without enumeration, floating
+conversion, or machine-integer narrowing. They accept all currently supported
+bounded and unbounded-from ranges. Empty ranges retain their represented
+position: `(1..3).encloses(3..3)` is true, but enclosing `10..10` is false.
+Connection uses the represented endpoints, not canonicalized integer sets:
+`1..3` connects with `3..5`, while `1..=2` does not connect with `3..5`.
+Inclusive and exclusive ending bounds are also distinguished in enclosure.
+
+Excluded starting bounds, unbounded-to/full ranges, overlap/intersection/span
+operations, and general range protocols remain unsupported. This increment does
+not change range equality, canonicalization, slicing, or iteration. See
+`examples/range-relations.rhm` and the public
+[Rhombus Range documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).

@@ -94,6 +94,25 @@ impl Range {
             .ok_or_else(|| Error::new("slice range ending point is out of range"))?;
         Ok(start..end)
     }
+    // Compare represented bounds rather than enumerating integer members.
+    // Empty ranges retain their position; inclusive/exclusive end bounds remain
+    // distinct even when canonicalization would yield the same integer members.
+    fn encloses(&self, other: &Self) -> bool {
+        self.start <= other.start
+            && match (&self.end, &other.end) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(end), Some(other_end)) => {
+                    end > other_end || end == other_end && (self.inclusive || !other.inclusive)
+                }
+            }
+    }
+    fn is_connected(&self, other: &Self) -> bool {
+        // Both supported starting bounds are inclusive. Touching endpoints
+        // connect even when the ending bound excludes the touching point.
+        self.end.as_ref().is_none_or(|end| end >= &other.start)
+            && other.end.as_ref().is_none_or(|end| end >= &self.start)
+    }
     fn includes(&self, value: &BigInt) -> bool {
         value >= &self.start
             && self
@@ -276,3 +295,56 @@ impl Iterator for Sequence {
     }
 }
 impl std::iter::FusedIterator for Sequence {}
+
+fn as_range(value: &Value) -> Result<&Range> {
+    match value {
+        Value::Range(range) => Ok(range),
+        _ => Err(Error::new("expected a range")),
+    }
+}
+
+fn enclosure_chain<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Value> {
+    let mut previous: Option<&Range> = None;
+    let mut enclosed = true;
+    for value in values {
+        // Validate every argument even after the chain becomes false.
+        let range = as_range(value)?;
+        if let Some(previous) = previous {
+            enclosed &= previous.encloses(range);
+        }
+        previous = Some(range);
+    }
+    Ok(Value::Bool(enclosed))
+}
+
+pub(crate) fn native_relation(name: &str, args: &[Value]) -> Result<Value> {
+    match name {
+        "Range.encloses" => enclosure_chain(args.iter()),
+        "Range.is_connected" => {
+            arity(args, 2)?;
+            Ok(Value::Bool(
+                as_range(&args[0])?.is_connected(as_range(&args[1])?),
+            ))
+        }
+        _ => unreachable!(),
+    }
+}
+
+pub(crate) fn relation_method(
+    receiver: &Value,
+    name: &str,
+    args: &[Value],
+) -> Option<Result<Value>> {
+    match name {
+        "encloses" => Some(enclosure_chain(
+            std::iter::once(receiver).chain(args.iter()),
+        )),
+        "is_connected" => Some((|| {
+            arity(args, 1)?;
+            Ok(Value::Bool(
+                as_range(receiver)?.is_connected(as_range(&args[0])?),
+            ))
+        })()),
+        _ => None,
+    }
+}

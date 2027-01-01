@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as Range
+def observed = Range.encloses(1..5, 2..4)
+export observed

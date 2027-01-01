@@ -1,0 +1,4 @@
+#lang rhombus
+def encloses = Range.encloses
+def connected = Range.is_connected
+export encloses connected

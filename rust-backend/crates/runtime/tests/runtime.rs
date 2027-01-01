@@ -4666,3 +4666,143 @@ fn string_case_conversions_validate_arities_receivers_and_result_budgets() {
         );
     }
 }
+
+#[test]
+fn range_relations_compare_exact_bounds_and_preserve_empty_range_positions() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let enclosure = rt.member(namespace.clone(), "encloses", SITE).unwrap();
+    let connection = rt.member(namespace, "is_connected", SITE).unwrap();
+    for (left, right, enclosed, connected) in [
+        (op("..", "1", "5"), op("..", "2", "4"), true, true),
+        (op("..", "1", "3"), op("..", "3", "5"), false, true),
+        (op("..=", "1", "2"), op("..", "3", "5"), false, false),
+        (op("..", "1", "3"), op("..=", "1", "3"), false, true),
+        (op("..=", "1", "3"), op("..", "1", "3"), true, true),
+        (op("..", "1", "3"), op("..", "3", "3"), true, true),
+        (op("..", "1", "3"), op("..", "10", "10"), false, false),
+        (op("..", "1", "1"), op("..", "2", "2"), false, false),
+        (op("..", "1", "1"), op("..", "1", "1"), true, true),
+        (op("..", "1", "1"), op("..", "0", "1"), false, true),
+        (op("..", "-5", "-2"), op("..=", "-4", "-3"), true, true),
+    ] {
+        let actual = rt
+            .call(enclosure.clone(), vec![left.clone(), right.clone()], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Bool(enclosed)));
+        let actual = rt
+            .method(left.clone(), "encloses", vec![right.clone()], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Bool(enclosed)));
+        let actual = rt
+            .call(connection.clone(), vec![left.clone(), right.clone()], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Bool(connected)));
+        // Connection is symmetric for bounded, singleton, and empty ranges.
+        let actual = rt.method(right, "is_connected", vec![left], SITE).unwrap();
+        assert!(actual.equals(&Value::Bool(connected)));
+    }
+    for args in [
+        vec![],
+        vec![op("..", "1", "5")],
+        vec![op("..", "1", "5"), op("..", "2", "4"), op("..", "2", "3")],
+    ] {
+        assert!(rt
+            .call(enclosure.clone(), args, SITE)
+            .unwrap()
+            .equals(&Value::Bool(true)));
+    }
+    assert!(rt
+        .call(
+            enclosure,
+            vec![op("..", "1", "5"), op("..", "2", "4"), op("..", "1", "3")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let unbounded = rt
+        .call(Value::Builtin("Range.from"), vec![huge.clone()], SITE)
+        .unwrap();
+    let singleton = binary("..=", huge.clone(), huge, SITE).unwrap();
+    assert!(rt
+        .method(unbounded.clone(), "encloses", vec![singleton.clone()], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(rt
+        .method(singleton.clone(), "encloses", vec![unbounded.clone()], SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    assert!(rt
+        .method(singleton, "is_connected", vec![unbounded], SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+}
+
+#[test]
+fn range_relations_validate_all_arguments_arities_and_empty_callback_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let invalid_chain = vec![op("..", "2", "3"), op("..", "1", "4"), n("0")];
+    let error = rt
+        .call(Value::Builtin("Range.encloses"), invalid_chain, SITE)
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "unit.rhm:3:7: expected a range");
+    for args in [
+        vec![],
+        vec![op("..", "1", "2")],
+        vec![op("..", "1", "2"), n("0")],
+        vec![n("0"), op("..", "1", "2")],
+        vec![op("..", "1", "2"); 3],
+    ] {
+        assert!(rt
+            .call(Value::Builtin("Range.is_connected"), args, SITE)
+            .is_err());
+    }
+    assert!(rt
+        .call(Value::Builtin("Range.encloses"), vec![n("1")], SITE)
+        .is_err());
+    assert!(rt.method(n("1"), "encloses", vec![], SITE).is_err());
+    assert!(rt
+        .method(n("1"), "is_connected", vec![op("..", "1", "2")], SITE)
+        .is_err());
+    assert!(rt
+        .method(op("..", "1", "2"), "is_connected", vec![], SITE)
+        .is_err());
+    let seq = rt
+        .method(op("..", "1", "2"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(rt
+        .call(Value::Builtin("Range.encloses"), vec![seq], SITE)
+        .is_err());
+    let error = rt
+        .method(
+            Value::list(vec![]),
+            "map",
+            vec![Value::Builtin("Range.is_connected")],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("function accepting 1 argument"));
+    rt.call(
+        Value::Builtin("Function.map"),
+        vec![
+            Value::Builtin("Range.is_connected"),
+            Value::list(vec![]),
+            Value::list(vec![]),
+        ],
+        SITE,
+    )
+    .unwrap();
+    rt.method(
+        Value::list(vec![]),
+        "map",
+        vec![Value::Builtin("Range.encloses")],
+        SITE,
+    )
+    .unwrap();
+}

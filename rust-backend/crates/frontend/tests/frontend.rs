@@ -2782,3 +2782,21 @@ fn string_case_conversions_resolve_function_values_receivers_and_shadowed_import
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.upcase", "String.downcase"]);
 }
+
+#[test]
+fn range_relations_resolve_function_values_methods_and_shadowed_imports() {
+    check("def encloses = Range.encloses\ndef connected = Range.is_connected\nencloses()\nconnected(& [1..3], 3..5)\n(1..5).encloses(2..4)\n(1..3).is_connected(3..5)\nfun shadow(Range): Range(1..3, 3..5)").unwrap();
+    assert!(check("Range.encloses(missing)").is_err());
+    assert!(check("(1..3).is_connected(missing)").is_err());
+    assert!(check("(1..3).overlaps(2..4)").is_err());
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program =
+        check("import \"user.rhm\" as Range\nRange.encloses()\nRange.is_connected(1..3, 3..5)")
+            .unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["Range.encloses", "Range.is_connected"]);
+}
