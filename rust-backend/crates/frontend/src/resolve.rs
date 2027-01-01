@@ -72,6 +72,7 @@ pub const METHODS: &[&str] = &[
     "is_punctuation",
     "is_graphic",
     "general_category",
+    "foldcase",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -495,6 +496,7 @@ impl Resolver<'_> {
                     | "is_punctuation"
                     | "is_graphic"
                     | "general_category"
+                    | "foldcase"
             ),
             "Symbol" => matches!(
                 member,

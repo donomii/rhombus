@@ -9025,3 +9025,106 @@ fn generated_symbols_enforce_zero_or_one_argument_callback_metadata_and_recover_
     let result = rt.call(make, vec![], SITE).unwrap();
     assert!(matches!(result, Value::UninternedSymbol(_)));
 }
+
+#[test]
+fn character_simple_foldcase_maps_scripts_without_expanding_scalars_or_applying_turkic_rules() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (original, folded) in [
+        ('A', 'a'),
+        ('Z', 'z'),
+        ('Σ', 'σ'),
+        ('ς', 'σ'),
+        ('K', 'k'),
+        ('ſ', 's'),
+        ('µ', 'μ'),
+        ('ẞ', 'ß'),
+        ('ß', 'ß'),
+        ('I', 'i'),
+        ('İ', 'İ'),
+        ('ı', 'ı'),
+        ('ﬃ', 'ﬃ'),
+        ('ǅ', 'ǆ'),
+        ('Ꭰ', 'Ꭰ'),
+        ('ꭰ', 'Ꭰ'),
+        ('\0', '\0'),
+        ('\u{301}', '\u{301}'),
+        ('🙂', '🙂'),
+        ('\u{10ffff}', '\u{10ffff}'),
+        ('\u{1c89}', '\u{1c8a}'),
+    ] {
+        let actual = rt
+            .call(
+                Value::Builtin("Char.foldcase"),
+                vec![Value::Char(original)],
+                SITE,
+            )
+            .unwrap();
+        assert!(actual.equals(&Value::Char(folded)), "{original:?}");
+        let actual = rt
+            .method(Value::Char(original), "foldcase", vec![], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Char(folded)), "{original:?} receiver");
+    }
+}
+
+#[test]
+fn character_simple_foldcase_is_scalar_preserving_and_idempotent_for_every_unicode_scalar() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..=0x10ffff {
+        let Some(c) = char::from_u32(scalar) else {
+            continue;
+        };
+        let folded = rt
+            .call(Value::Builtin("Char.foldcase"), vec![Value::Char(c)], SITE)
+            .unwrap();
+        assert!(matches!(folded, Value::Char(_)), "U+{scalar:04X}");
+        let again = rt.method(folded.clone(), "foldcase", vec![], SITE).unwrap();
+        assert!(folded.equals(&again), "U+{scalar:04X}");
+    }
+}
+
+#[test]
+fn character_foldcase_enforces_strict_character_contracts_unary_callback_metadata_and_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Char", SITE).unwrap();
+    let function = rt.member(namespace, "foldcase", SITE).unwrap();
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![function.clone(), Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    for bad in [
+        Value::string("A"),
+        Value::symbol("A"),
+        Value::keyword("A"),
+        Value::Bool(false),
+        n("65"),
+        Value::list(vec![Value::Char('A')]),
+        Value::Void,
+    ] {
+        let error = rt
+            .call(function.clone(), vec![bad.clone()], SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("unit.rhm:3:7: foldcase expected a character"),
+            "{error}"
+        );
+        assert!(rt.method(bad, "foldcase", vec![], SITE).is_err());
+    }
+    for args in [vec![], vec![Value::Char('A'), Value::Char('B')]] {
+        assert!(rt.call(function.clone(), args, SITE).is_err());
+    }
+    assert!(rt
+        .method(Value::Char('A'), "foldcase", vec![Value::Void], SITE)
+        .is_err());
+}

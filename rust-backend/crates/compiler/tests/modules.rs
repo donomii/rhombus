@@ -809,3 +809,31 @@ fn generated_symbols_validate_imported_and_shadowed_namespace_exports() {
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn character_foldcase_retains_import_path_checks_and_namespace_shadowing() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(&dependency, "def foldcase = Char.foldcase\nexport foldcase").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Char\nChar.foldcase(Char\"A\")",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&dependency, "def other = 1\nexport other").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | Char.foldcase(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

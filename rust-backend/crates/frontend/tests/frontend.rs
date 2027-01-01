@@ -4349,3 +4349,21 @@ fn generated_symbols_resolve_optional_named_saved_spliced_and_shadowed_calls() {
     assert!(check("Symbol.gen(~name: \"a\")").is_err());
     assert!(check("\"a\".gen()").is_err());
 }
+
+#[test]
+fn character_foldcase_resolves_first_class_values_receivers_and_import_shadows() {
+    check("def fold = Char.foldcase\nfold(& [Char\"Σ\"])\nChar\"Σ\".foldcase()\n[].map(fold)\n(to_string compose fold)(Char\"Σ\")\nfun use(c, f = Char.foldcase) :: Char: f(c)").unwrap();
+    let program = check("import \"user.rhm\" as Char\nChar.foldcase(1)").unwrap();
+    let seen = std::cell::Cell::new(false);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        assert_eq!(path.join("."), "Char.foldcase");
+        seen.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(seen.get());
+    assert!(check("Char.foldcase(missing)").is_err());
+    assert!(check("Char.foldcase(Char\"a\", ~extra: 1)").is_err());
+    assert!(check("String.foldcase(\"a\")").is_err());
+    assert!(check("Char.upcase(Char\"a\")").is_err());
+}

@@ -11,7 +11,7 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
     let supported = match name {
         "to_int" | "is_alphabetic" | "is_lowercase" | "is_uppercase" | "is_numeric"
         | "is_whitespace" | "is_blank" | "is_iso_control" | "is_titlecase" | "is_symbolic"
-        | "is_punctuation" | "is_graphic" | "general_category" => true,
+        | "is_punctuation" | "is_graphic" | "general_category" | "foldcase" => true,
         // String.utf8_length retains its existing dispatch and diagnostics.
         "utf8_length" => matches!(receiver, Value::Char(_)),
         _ => false,
@@ -25,6 +25,15 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         return Err(Error::new(format!("{name} expected a character")));
     };
     Ok(match name {
+        "foldcase" => {
+            let folded = if let Some(mapped) = unicode_case_mapping::case_folded(*c) {
+                char::from_u32(mapped.get())
+                    .ok_or_else(|| Error::new("invalid Unicode simple case-fold table result"))?
+            } else {
+                *c
+            };
+            Value::Char(folded)
+        }
         "to_int" => Value::Number(Number::integer(*c as usize)),
         "utf8_length" => Value::Number(Number::integer(c.len_utf8())),
         "general_category" => {

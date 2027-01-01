@@ -23,7 +23,8 @@ cargo run -p rhombus-rust-compiler -- build examples/factorial.rhm -o factorial 
 ```
 
 The first workspace build downloads the public `rust-num` and
-`unicode-normalization`, `unicode-segmentation` and `unicode-general-category`
+`unicode-normalization`, `unicode-segmentation`, `unicode-general-category` and
+`unicode-case-mapping`
 dependencies, including `tinyvec`. Once cached, both the
 compiler and native-program build work offline. Generated native
 executables require the platform's normal system libraries; they require neither
@@ -883,8 +884,9 @@ nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
 
 This implements the fixed character literal form, patterns, ordering and
 receiver-style `to_int` operation, plus `Char.from_int` as described below.
-Other `Char.method(...)` namespace forms, annotations, repetitions, case conversion, Unicode classifications and
-grapheme operations remain unsupported. See `examples/characters.rhm` for native
+Additional Char namespace operations, primitive annotations, classifications and
+simple case folding are described below. Repetitions, Char upcase/downcase/
+titlecase and character grapheme properties remain unsupported. See `examples/characters.rhm` for native
 and optional public-reference checks, including 10,000 tail transfers.
 
 ## Qualified native functions
@@ -2074,8 +2076,9 @@ toolchains and the public Rhombus implementation. Tests use established scalars
 supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
 set plus Tab. No new dependencies or locale settings are involved.
 
-Char case conversion, the extended-pictographic predicate and grapheme properties
-remain unsupported. General categories and titlecase/symbolic/punctuation/graphic
+Char upcase/downcase/titlecase conversion, the extended-pictographic predicate
+and grapheme properties remain unsupported. Simple Char.foldcase is supported
+as described in the later character folding section. General categories and titlecase/symbolic/punctuation/graphic
 predicates are supported as described in the later Unicode character category
 section. ISO controls are supported as described in the character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
@@ -4028,8 +4031,8 @@ Results for characters newly assigned or reclassified in later Unicode releases
 can differ from newer reference implementations. Existing alphabetic, numeric,
 lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
 tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
-The category source does not change those existing operations. Unicode case
-conversion for Char, extended-pictographic/grapheme-property functions and
+The category source does not change those existing operations. Char upcase,
+downcase and titlecase, extended-pictographic/grapheme-property functions and
 multi-value grapheme stepping remain unsupported.
 
 `examples/character-categories.rhm` covers all representable categories, receiver
@@ -4134,3 +4137,46 @@ shared fixture compares behavioral properties with the optional public reference
 instead of comparing generated labels. Native regressions cover source sites,
 invalid names/arity, empty callback arity and preceding effects. Reference:
 [Rhombus Symbol.gen](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl).
+
+
+### Simple Unicode character case folding
+
+```rhombus
+check Char.foldcase(Char"Σ") ~is Char"σ"
+check Char"ς".foldcase() ~is Char"σ"
+check Char.foldcase(Char"ẞ") ~is Char"ß"
+check Char.foldcase(Char"ß") ~is Char"ß"
+```
+
+`Char.foldcase(character)` and `character.foldcase()` perform Unicode default
+simple (non-Turkic) case folding and return exactly one Char. Sharp S and the
+ffi ligature stay single scalars; capital sharp S folds to sharp S. Greek final
+sigma folds to sigma, Kelvin sign to k, long S to s and micro sign to Greek mu.
+Cherokee folds toward uppercase. ASCII I folds to i, while dotted capital I and
+dotless i remain themselves. Unmapped scalars, including NUL, combining marks,
+emoji and noncharacters, are preserved. Folding is idempotent.
+
+The namespace function is a strict first-class unary function, usable in saved
+exports, callbacks, composition, positional splices and checked tail transfers.
+Receivers must be actual Char values. Empty callback inputs still check unary
+arity. Import/lexical shadowing and normal argument effects/source sites retain
+existing behavior. This does not add String.foldcase or reinterpret folding as
+lowercase conversion. Char upcase/downcase/titlecase and locale-sensitive case
+operations remain unsupported.
+
+The public Apache-2.0 `unicode-case-mapping` crate by YesLogic is pinned to 1.0.0
+and Unicode 16.0.0 independently of the host Rust toolchain. Its public simple
+folding API is used without copying tables or implementation. Both lockfiles and
+the embedded runtime manifest pin the dependency, and exported projects include
+its license. It has no external dependencies or non-Rust build/runtime path.
+Assignments/mappings added by later Unicode versions may differ from newer
+reference implementations. Other existing string case operations still use
+their previously documented data sources and behavior.
+
+Runtime regressions check scalar preservation and idempotence over every Unicode
+scalar, plus known script mappings, strict contracts and a Unicode-16 assignment.
+`examples/character-foldcase.rhm` covers shared public-reference cases, imports,
+shadowing, callbacks/splices/composition, defaults and 10,000 checked tail calls.
+Native regressions cover errors, source sites and preceding effects. References:
+[Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [Unicode simple folding API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).
