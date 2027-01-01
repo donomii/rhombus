@@ -3518,3 +3518,73 @@ fn native_range_span_validates_all_arguments_and_preserves_sites_and_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_numeric_comparisons_support_precision_imports_callbacks_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/numeric-comparisons.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native numeric comparison checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_comparisons_validate_singletons_late_arguments_and_effects() {
+    for (source, expected, output) in [
+        ("math.equal(\"1\")", "case.rhm:1:1: expected a number", ""),
+        (
+            "math.less(2, 1, print(\"argument\"))",
+            "case.rhm:1:1: expected a number",
+            "argument",
+        ),
+        (
+            "math.less_or_equal(#nan, 0, #false)",
+            "case.rhm:1:1: expected a number",
+            "",
+        ),
+        (
+            "math.greater(1, 2, Char\"a\")",
+            "case.rhm:1:1: expected a number",
+            "",
+        ),
+        (
+            "math.greater_or_equal(1, 1, \"1\")",
+            "case.rhm:1:1: expected a number",
+            "",
+        ),
+        (
+            "math.equal(print(\"first\"), print(\"second\"))",
+            "case.rhm:1:1: expected a number",
+            "firstsecond",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

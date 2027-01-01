@@ -2296,3 +2296,32 @@ supported collection slicing. The previously documented range-form and general
 range-protocol gaps remain; intersection and gap construction are not added.
 See `examples/range-span.rhm` and the public
 [Rhombus Range documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
+
+### Variadic numeric comparison functions
+
+```rhombus
+check math.equal(1, 1.0, 1) ~is #true
+check math.less(#neginf, -1, 0, #inf) ~is #true
+check [3, 1, 2].sort(math.less) ~is [1, 2, 3]
+```
+
+`math.equal`, `math.less`, `math.less_or_equal`, `math.greater`, and
+`math.greater_or_equal` accept any number of numeric arguments. They test
+successive pairs in the requested relation. Zero or one numeric argument
+returns true, including a single NaN. A pair involving NaN is unordered and
+therefore makes the result false. All arguments are validated as numbers,
+even when an earlier pair fails or is unordered.
+
+`math.equal` compares numeric values rather than the exactness-aware structural
+equality used by `==`: exact `1` and inexact `1.0` compare numerically equal,
+and signed zeros compare numerically equal. Mixed comparisons preserve exact
+precision, so `math.equal(1/10, 0.1)` is false and a large exact integer is not
+rounded to a float before comparison. These functions share the native numeric
+ordering implementation; existing equality and ordering operators are unchanged.
+
+The functions support aliases, exported values, callbacks, composition, splices,
+and tail calls. They accept the current real-number subset, not strings,
+characters, or other comparable values. Complex numbers and the separate
+numeric-specific dotted comparison operators remain unsupported. See
+`examples/numeric-comparisons.rhm` and the public
+[Rhombus number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).

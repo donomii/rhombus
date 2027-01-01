@@ -367,6 +367,11 @@ impl Resolver<'_> {
                     | "gcd"
                     | "lcm"
                     | "expt"
+                    | "equal"
+                    | "less"
+                    | "less_or_equal"
+                    | "greater"
+                    | "greater_or_equal"
             ),
             "Char" => matches!(
                 member,

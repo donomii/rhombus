@@ -2816,3 +2816,26 @@ fn range_span_resolves_saved_values_receiver_forms_and_shadowed_imports() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["Range.span"]);
 }
+
+#[test]
+fn numeric_comparison_functions_resolve_saved_values_splices_and_shadowed_imports() {
+    check("def equal = math.equal\ndef less = math.less\nmath.less_or_equal()\nmath.greater(3, 2, 1)\nmath.greater_or_equal(1, 1.0)\nequal(& [1], 1.0)\n[].sort(less)\nfun shadow(math): math(1, 2)").unwrap();
+    assert!(check("math.equal(missing)").is_err());
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program = check("import \"user.rhm\" as math\nmath.equal()\nmath.less()\nmath.less_or_equal()\nmath.greater()\nmath.greater_or_equal()").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        [
+            "math.equal",
+            "math.less",
+            "math.less_or_equal",
+            "math.greater",
+            "math.greater_or_equal"
+        ]
+    );
+}

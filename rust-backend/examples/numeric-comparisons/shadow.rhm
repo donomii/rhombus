@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as math
+def observed = math.equal(1, 1.0)
+export observed

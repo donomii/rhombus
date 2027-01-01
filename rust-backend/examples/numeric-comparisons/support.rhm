@@ -1,0 +1,7 @@
+#lang rhombus
+def equal = math.equal
+def less = math.less
+def less_or_equal = math.less_or_equal
+def greater = math.greater
+def greater_or_equal = math.greater_or_equal
+export equal less less_or_equal greater greater_or_equal
