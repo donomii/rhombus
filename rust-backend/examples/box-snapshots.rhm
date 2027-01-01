@@ -1,0 +1,41 @@
+#lang rhombus
+import "box-snapshots/support.rhm" as user
+def frozen :: ImmutableBox = user.frozen
+check frozen ~is_a Box
+check frozen ~is_a ImmutableBox
+check frozen !is_a MutableBox ~is #true
+check user.shared is_a MutableBox ~is #true
+check frozen == Box([1, 2]).snapshot() ~is #true
+check frozen == user.shared ~is #false
+user.shared.value := [3]
+check frozen.value ~is [1, 2]
+check user.shared.value ~is [3]
+let copied :: MutableBox = user.thaw(frozen)
+copied.value := [9]
+check copied.value ~is [9]
+check frozen.value ~is [1, 2]
+check copied == copied.copy() ~is #false
+check copied.copy() is_a MutableBox ~is #true
+check user.tail(10000, frozen) == frozen ~is #true
+check user.freeze(frozen) == frozen ~is #true
+check Box(1).snapshot() == Box(1.0).snapshot() ~is #false
+check Box(Box(1).snapshot()).snapshot() == Box(Box(1).snapshot()).snapshot() ~is #true
+def child = Box(1)
+def outer = Box(child).snapshot()
+child.value := 2
+check outer.value == child ~is #true
+check outer.value.value ~is 2
+check outer == Box(child).snapshot() ~is #true
+check outer == Box(Box(2)).snapshot() ~is #false
+def callback = Box(fun (x): x + 1).snapshot()
+check callback.value(2) ~is 3
+check callback.value(& [4]) ~is 5
+def mutable effects = 0
+fun receiver():
+  effects := effects + 1
+  frozen
+check receiver().snapshot() == frozen ~is #true
+check effects ~is 1
+check receiver().copy() is_a MutableBox ~is #true
+check effects ~is 2
+println("native box snapshot checks passed")

@@ -1,0 +1,5 @@
+#lang rhombus
+import "support.rhm" as saved
+import "support.rhm" as Char
+def observed = [saved.control(Char"\0"), Char.control(Char"a")]
+export observed

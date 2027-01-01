@@ -1,0 +1,4 @@
+#lang rhombus
+fun uninterned_from_string(x): x + 1
+fun unreadable_from_string(x): x + 2
+export uninterned_from_string unreadable_from_string

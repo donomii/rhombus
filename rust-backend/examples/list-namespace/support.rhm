@@ -1,0 +1,61 @@
+#lang rhombus
+def size = List.length
+def append = List.append
+def slice = List.slice
+def part = List.sublist
+def make = List
+def xs = [1, 2, 3]
+check size([]) ~is 0
+check size(xs) ~is 3
+check List.get(xs, 1) ~is 2
+check List.set(xs, 1, 9) ~is [1, 9, 3]
+check List.add([], 7) ~is [7]
+check List.insert(xs, 0, 7) ~is [7, 1, 2, 3]
+check List.insert(xs, 3, 7) ~is [1, 2, 3, 7]
+check List.delete(xs, 1) ~is [1, 3]
+check List.reverse(xs) ~is [3, 2, 1]
+check List.reverse([]) ~is []
+check List.take(xs, 0) ~is []
+check List.take(xs, 3) ~is xs
+check List.take_last(xs, 2) ~is [2, 3]
+check List.drop(xs, 3) ~is []
+check List.drop_last(xs, 2) ~is [1]
+check append() ~is []
+check append(xs) ~is xs
+check append([], [1], [2, 3], []) ~is xs
+check append(& [[1], [2, 3]]) ~is xs
+check List . length(& [xs]) ~is 3
+check (List.reverse)(xs) ~is [3, 2, 1]
+check part(xs, 0, 0) ~is []
+check part(xs, 1..) ~is [2, 3]
+check part(xs, 1..=2) ~is [2, 3]
+check slice(xs, -3, -1) ~is [1, 2]
+check slice(xs, -1) ~is [3]
+check slice(xs, 3) ~is []
+check Function.map(List.length, [[], xs]) ~is [0, 3]
+check Function.map(List.get, [xs, xs], [0, 2]) ~is [1, 3]
+check Function.map(List.set, [xs], [1], [9]) ~is [[1, 9, 3]]
+check Function.map(List.slice, [xs], [-2]) ~is [[2, 3]]
+check Function.map(List.sublist, [xs], [1..]) ~is [[2, 3]]
+check Function.map(List.append, [[], xs], [[7], []]) ~is [[7], xs]
+check xs ~is [1, 2, 3]
+check make(1, 2) ~is [1, 2]
+check Function.map(make, [1], [2]) ~is [[1, 2]]
+def b = Box(7)
+check List.get([b], 0) == b ~is #true
+check List.get(List.reverse([0, b]), 0) == b ~is #true
+check List.get(List.set([0], 0, b), 0) == b ~is #true
+def seq = List.to_sequence([b, b])
+check seq ~is_a Sequence
+check (for List (v in seq): v) ~is [b, b]
+check (for List (v in seq): v) ~is [b, b]
+check (for List (a in seq, c in seq): a == c) ~is [#true, #true]
+check (for List (v in List.to_sequence([])): v) ~is []
+fun tail(n, xs) :: Nat: if n == 0 | List.length(xs) | tail(n - 1, xs)
+fun shadow(mutable List): List.length()
+check shadow(xs) ~is 3
+export size
+export append
+export slice
+export part
+export tail

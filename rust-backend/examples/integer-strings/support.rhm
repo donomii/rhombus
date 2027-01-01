@@ -1,0 +1,5 @@
+#lang rhombus
+def format = String.from_int
+fun tail(n) :: String: if n == 0 | format(9007199254740993) | tail(n - 1)
+export format
+export tail
