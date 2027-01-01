@@ -15,6 +15,7 @@ use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
+pub type KeywordArgs = Vec<(&'static str, Value)>;
 pub type Code = fn(&mut Runtime<'_>, EnvId, Vec<Value>) -> Result<Step>;
 
 /// A compiled function either finishes or transfers control to another call.
@@ -31,6 +32,19 @@ pub enum Step {
         args: Vec<Value>,
         site: Site,
         /// Result predicates for this transfer, innermost first.
+        checks: Vec<(&'static str, Site)>,
+    },
+    KeywordTailCall {
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    },
+    CheckedKeywordTailCall {
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
         checks: Vec<(&'static str, Site)>,
     },
 }
@@ -894,11 +908,23 @@ impl<'a> Runtime<'a> {
         })))
     }
     pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
+        self.call_keywords(function, args, Vec::new(), site)
+    }
+    /// Call with separately carried keyword values. Compiled user functions
+    /// currently accept positional parameters only; composition forwards named
+    /// values to its pre-function and clears them before its post-function.
+    pub fn call_keywords(
+        &mut self,
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
         if self.call_depth >= 256 {
             return Err(Error::new("native non-tail call depth limit reached (256)").at(site));
         }
         self.call_depth += 1;
-        let result = self.call_loop(function, args, site);
+        let result = self.call_loop(function, args, keywords, site);
         self.call_depth -= 1;
         result
     }
@@ -906,12 +932,20 @@ impl<'a> Runtime<'a> {
         &mut self,
         mut function: Value,
         mut args: Vec<Value>,
+        mut keywords: KeywordArgs,
         mut site: Site,
     ) -> Result<Value> {
         let mut result_checks = Vec::new();
         loop {
+            let mut seen = std::collections::HashSet::new();
+            for (name, _) in &keywords {
+                if !seen.insert(*name) {
+                    return Err(Error::new(format!("duplicate keyword argument ~{name}")).at(site));
+                }
+            }
             let step = match function {
                 Value::Function(f) => {
+                    reject_keywords(&keywords).map_err(|e| e.at(site))?;
                     check_arity(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
                 }
@@ -922,19 +956,51 @@ impl<'a> Runtime<'a> {
                         Error::new("composition is not available in this runtime").at(site)
                     })?;
                     let (post, pre) = (operands.post.clone(), operands.pre.clone());
-                    let value = self.call(pre, args, site)?;
+                    let value =
+                        self.call_keywords(pre, args, std::mem::take(&mut keywords), site)?;
                     Step::TailCall {
                         function: post,
                         args: vec![value],
                         site,
                     }
                 }
-                Value::Builtin(name) => {
-                    Step::Return(self.builtin(name, args, site).map_err(|e| e.at(site))?)
-                }
+                Value::Builtin(name) => Step::Return(
+                    if keywords.is_empty() {
+                        self.builtin(name, args, site)
+                    } else if name == "String.from_int" {
+                        string::from_int_keywords(&args, &keywords)
+                    } else {
+                        reject_keywords(&keywords).and_then(|()| self.builtin(name, args, site))
+                    }
+                    .map_err(|e| e.at(site))?,
+                ),
                 _ => return Err(Error::new("value is not callable").at(site)),
             };
             match step {
+                Step::KeywordTailCall {
+                    function: next,
+                    args: next_args,
+                    keywords: next_keywords,
+                    site: next_site,
+                } => {
+                    function = next;
+                    args = next_args;
+                    keywords = next_keywords;
+                    site = next_site;
+                }
+                Step::CheckedKeywordTailCall {
+                    function: next,
+                    args: next_args,
+                    keywords: next_keywords,
+                    site: next_site,
+                    checks,
+                } => {
+                    result_checks.extend(checks.into_iter().rev());
+                    function = next;
+                    args = next_args;
+                    keywords = next_keywords;
+                    site = next_site;
+                }
                 Step::Return(mut value) => {
                     while let Some((annotation, result_site)) = result_checks.pop() {
                         value = check_result_annotation(value, annotation, result_site)?;
@@ -950,6 +1016,7 @@ impl<'a> Runtime<'a> {
                     // Existing callers are outer; this transfer's inner
                     // predicates must be popped before those callers.
                     result_checks.extend(checks.into_iter().rev());
+                    keywords.clear();
                     function = next;
                     args = next_args;
                     site = next_site;
@@ -959,6 +1026,7 @@ impl<'a> Runtime<'a> {
                     args: next_args,
                     site: next_site,
                 } => {
+                    keywords.clear();
                     function = next;
                     args = next_args;
                     site = next_site;
@@ -1395,6 +1463,17 @@ impl<'a> Runtime<'a> {
         } else {
             Value::Void
         })
+    }
+    pub fn method_keywords(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
+        reject_keywords(&keywords).map_err(|e| e.at(site))?;
+        self.method(receiver, name, args, site)
     }
     pub fn method(
         &mut self,
@@ -1885,6 +1964,34 @@ pub fn check_result_step(step: Step, annotation: &'static str, result_site: Site
         Step::Return(value) => {
             Step::Return(check_result_annotation(value, annotation, result_site)?)
         }
+        Step::KeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+        } => Step::CheckedKeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+            checks: vec![(annotation, result_site)],
+        },
+        Step::CheckedKeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+            mut checks,
+        } => {
+            checks.push((annotation, result_site));
+            Step::CheckedKeywordTailCall {
+                function,
+                args,
+                keywords,
+                site,
+                checks,
+            }
+        }
         Step::TailCall {
             function,
             args,
@@ -2099,5 +2206,14 @@ pub fn check_equal(actual: Value, expected: Value, site: Site) -> Result<()> {
             expected.repr()
         ))
         .at(site))
+    }
+}
+
+fn reject_keywords(keywords: &[(&str, Value)]) -> Result<()> {
+    match keywords.first() {
+        Some((name, _)) => Err(Error::new(format!(
+            "function does not accept keyword ~{name}"
+        ))),
+        None => Ok(()),
     }
 }

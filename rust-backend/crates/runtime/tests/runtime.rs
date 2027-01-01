@@ -9383,3 +9383,130 @@ fn string_full_foldcase_preflights_exact_utf8_output_limits_and_allows_shrinking
     assert_eq!(text.len(), LIMIT / 3 + 1);
     assert!(text.bytes().all(|b| b == b'k'));
 }
+
+#[test]
+fn keyword_radix_covers_every_documented_base_and_rejects_bad_contracts() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (radix, expected) in [
+        (2, "100011"),
+        (3, "1022"),
+        (4, "203"),
+        (5, "120"),
+        (6, "55"),
+        (7, "50"),
+        (8, "43"),
+        (9, "38"),
+        (10, "35"),
+        (11, "32"),
+        (12, "2b"),
+        (13, "29"),
+        (14, "27"),
+        (15, "25"),
+        (16, "23"),
+    ] {
+        let value = rt
+            .call_keywords(
+                Value::Builtin("String.from_int"),
+                vec![n("35")],
+                vec![("radix", n(&radix.to_string()))],
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(value.to_string(), expected);
+    }
+    for radix in [
+        "-1",
+        "0",
+        "1",
+        "17",
+        "2.0",
+        "3/2",
+        "99999999999999999999999999999",
+    ] {
+        let error = rt
+            .call_keywords(
+                Value::Builtin("String.from_int"),
+                vec![n("35")],
+                vec![("radix", n(radix))],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        assert!(
+            error.message.contains("~radix expected"),
+            "{radix}: {error}"
+        );
+    }
+    for radix in [
+        Value::string("16"),
+        Value::Bool(true),
+        Value::Char('2'),
+        Value::list(vec![n("2")]),
+    ] {
+        let error = rt
+            .call_keywords(
+                Value::Builtin("String.from_int"),
+                vec![n("35")],
+                vec![("radix", radix)],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert!(error.message.contains("~radix expected"));
+    }
+    let error = rt
+        .call_keywords(
+            Value::Builtin("String.from_int"),
+            vec![n("35")],
+            vec![("radix", n("2")), ("radix", n("16"))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("duplicate keyword argument ~radix"));
+}
+
+#[test]
+fn keyword_tail_result_checks_keep_inner_precedence_and_restore_call_depth() {
+    fn transfer(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let step = Step::KeywordTailCall {
+            function: Value::Builtin("String.from_int"),
+            args: vec![n("15")],
+            keywords: vec![("radix", n("16"))],
+            site: SITE,
+        };
+        let step = check_result_step(step, "Int", SITE)?;
+        check_result_step(
+            step,
+            "Bool",
+            Site {
+                file: "outer.rhm",
+                line: 1,
+                column: 1,
+            },
+        )
+    }
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let env = rt.scope(None);
+    let function = Value::Function(std::rc::Rc::new(Function {
+        code: transfer,
+        captured: env,
+        required: 0,
+        arity: Some(0),
+    }));
+    for _ in 0..300 {
+        let error = rt.call(function.clone(), vec![], SITE).err().unwrap();
+        assert!(error.message.contains("function result annotation failed"));
+        assert!(error.message.contains("Int"));
+        assert_eq!(error.site.unwrap().file, "unit.rhm");
+    }
+    assert_eq!(
+        rt.call(Value::Builtin("String.from_int"), vec![n("15")], SITE)
+            .unwrap()
+            .to_string(),
+        "15"
+    );
+}

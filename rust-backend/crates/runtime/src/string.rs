@@ -62,17 +62,7 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
         }
         "String.from_int" => {
             arity(args, 1)?;
-            let Value::Number(Number::Exact(n)) = &args[0] else {
-                return Err(Error::new("String.from_int expected an exact integer"));
-            };
-            if !n.is_integer() {
-                return Err(Error::new("String.from_int expected an exact integer"));
-            }
-            // Format the arbitrary-precision numerator directly; never narrow
-            // through a machine integer or an inexact floating value.
-            let text = n.numer().to_str_radix(10);
-            construction_length(Some(text.len()))?;
-            text
+            integer_string(&args[0], 10)?
         }
         "String.make" => {
             arity(args, 2)?;
@@ -480,4 +470,37 @@ fn fold_case(text: &str) -> Result<String> {
         result.extend(mapping.into_iter().take(length));
     }
     Ok(result)
+}
+
+pub(crate) fn from_int_keywords(args: &[Value], keywords: &[(&str, Value)]) -> Result<Value> {
+    arity(args, 1)?;
+    let mut radix = 10;
+    for (keyword, value) in keywords {
+        if *keyword != "radix" {
+            return Err(Error::new(format!(
+                "String.from_int does not accept keyword ~{keyword}"
+            )));
+        }
+        radix = value
+            .index()
+            .ok()
+            .filter(|n| (2..=16).contains(n))
+            .ok_or_else(|| {
+                Error::new("String.from_int ~radix expected an exact integer in 2..=16")
+            })? as u32;
+    }
+    Ok(Value::string(&integer_string(&args[0], radix)?))
+}
+
+fn integer_string(value: &Value, radix: u32) -> Result<String> {
+    let Value::Number(Number::Exact(n)) = value else {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    };
+    if !n.is_integer() {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    }
+    // Format the arbitrary-precision numerator directly without narrowing.
+    let text = n.numer().to_str_radix(radix);
+    construction_length(Some(text.len()))?;
+    Ok(text)
 }

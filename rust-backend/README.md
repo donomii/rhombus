@@ -556,7 +556,8 @@ a declared precedence against those operators. An unparenthesized left unary
 operand, or a unary expression followed by another `compose`, also requires
 explicit grouping. Supported right-hand prefix expressions parse normally.
 Parenthesized grouping, calls, indexing and member access are
-supported; Unicode `∘`, `compose_values`, keyword arguments, multiple results
+supported, including named keyword arguments forwarded to `pre` only; Unicode
+`∘`, `compose_values`, multiple results
 and static-mode information propagation remain unsupported.
 
 The runtime owns composition operands in an arena; value handles carry identity
@@ -604,7 +605,8 @@ List receivers keep their distinct `list.map(callback)` and
 `list.for_each(callback)` behavior. The qualified `List.map(list, callback)` and
 `List.for_each(list, callback)` forms are described below. Use `Function.map(List, ...lists)`
 to use the list constructor as a function callback, or save the constructor
-in an ordinary function binding first. Generic sequences, keyword arguments and
+in an ordinary function binding first. Generic sequences, keyword parameters for
+these `Function` operations and
 other `Function` namespace members remain unsupported.
 
 The public [function reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
@@ -1361,7 +1363,8 @@ keyword value. The quoted name is literal, so it does not resolve a binding;
 reserved words such as `#'if` are supported. These forms also work in literal
 patterns in definitions, `let`, parameters, loops and `match`, including nested
 list patterns. Keywords remain distinct from both symbols and strings. A bare
-`~keyword` is not an expression and keyword arguments remain unsupported.
+`~keyword` is not an expression; `~keyword: value` is supported in calls as
+described under integer formatting below.
 
 `Symbol.from_string` and `Keyword.from_string` accept one string with arbitrary
 Unicode content, including spaces, an empty name and NUL. `Keyword.from_symbol`
@@ -1863,7 +1866,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, the full annotation protocol, general binding patterns, repetitions, the full module system,
-classes/interfaces, keyword arguments, repetition rest patterns, keyword and repetition call
+classes/interfaces, keyword parameter declarations, repetition rest patterns, keyword and repetition call
 splicing, repetition list splicing, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
@@ -3156,7 +3159,8 @@ near-one rounding, signed zero, infinities/NaN, 400-digit inputs, powers beyond
 float range, imports, callbacks, effects and 10,000 tail transfers. Runtime tests
 also cover float special-value pairs, scaling identities, invalid domains and
 source contracts; native error binaries run without compilers or runtimes on
-PATH. No dependency is added. Complex logarithms, keyword arguments,
+PATH. No dependency is added. Complex logarithms, keyword parameters for these
+numeric operations,
 receiver-style numeric methods and numeric static specialization remain gaps.
 Public references: [Rhombus logarithms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust natural logarithm](https://doc.rust-lang.org/std/primitive.f64.html#method.ln).
@@ -3516,15 +3520,36 @@ inputs; argument effects and source locations retain their normal behavior.
 Result strings use the existing 16 MiB string-construction result-byte limit;
 formatting temporary storage follows the underlying arbitrary-precision library.
 
-Only the default radix is supported. The public `~radix` keyword, receiver-style
-integer conversion, `String.from_number`, string-to-number parsing, and converter
-annotations remain outside this subset. The existing immutable String annotation
-and namespace-shadowing rules are unchanged. No dependencies are added.
+`String.from_int(n, ~radix: radix)` accepts an optional exact integer base from
+2 through 16, defaulting to 10. Digits above nine are lowercase. This follows the
+public reference's `Int.in(2 ..= 16)` contract. The current public Racket-backed
+implementation rejects bases other than 2, 8, 10 and 16 in its underlying
+`number->string`; native tests cover the entire documented range, while the
+shared reference fixture covers the four mutually accepted bases.
+
+Calls now support explicit named arguments, before or after positional values
+and positional list splices. Values are evaluated once in source order, retaining
+the existing ordinary/final-splice callee-first and general-splice arguments-first
+ordering. Labels do not become positional arguments. Duplicate labels are frontend
+errors; quoted keywords remain ordinary values. Saved/exported/imported native
+functions and composed functions carry keywords normally, with composition
+forwarding them only to `pre`. Native tail transfers retain keywords and deferred
+result predicates without growing the Rust call stack.
+
+Currently only `String.from_int` accepts a keyword (`~radix`); other native and
+user functions report unsupported keywords at the call site after evaluating
+arguments. User-defined keyword parameter declarations, keyword-map splices
+(`~&`), repetition splices, receiver-style integer conversion, `String.from_number`,
+string-to-number parsing, and converter annotations remain outside this subset.
+The existing immutable String annotation and namespace-shadowing rules are unchanged. No dependencies are added.
 
 `examples/integer-strings.rhm` exercises precision beyond floating/machine integer
 ranges, signs, callbacks, imports, evaluation effects and checked tail results.
 It runs natively without compiler/runtime tools in PATH and is registered in the
-optional public-reference comparison. Public specification:
+optional public-reference comparison. `examples/keyword-radix.rhm` adds explicit
+keywords, splice/callee evaluation order, namespace shadows, module exports,
+composition and 10,000 checked keyword tail transfers. Public specifications:
+[Rhombus function calls](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl),
 [Rhombus String.from_int](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
 
 

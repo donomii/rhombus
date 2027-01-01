@@ -7092,3 +7092,113 @@ fn native_character_letter_properties_match_the_pinned_unicode_version() {
     );
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn native_keyword_radix_supports_saved_composed_spliced_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/keyword-radix.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native keyword radix checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_keyword_radix_reports_contracts_shadowing_and_argument_errors() {
+    for (source, expected, output) in [
+        (
+            "String.from_int(3, ~radix: 1)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(3, ~radix: 17)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(3, ~radix: 2.0)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(~radix: 2)",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "String.from_int(3, ~unknown: 2)",
+            "does not accept keyword ~unknown",
+            "",
+        ),
+        (
+            "fun f(x): x\nf(3, ~radix: 2)",
+            "function does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "fun f(x) :: Int: String.from_int(x, ~radix: 2)\nf(3)",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "fun f(x) :: Int: String.from_int(x, ~radix: 1)\nf(3)",
+            "~radix expected",
+            "",
+        ),
+        (
+            "String.from_int(print(\"p\"), ~radix: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+        (
+            "String.from_int(& 3, ~radix: print(\"later\"))",
+            "expected a list",
+            "",
+        ),
+        (
+            "\"x\".length(~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "String.length(\"x\", ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "def String = fun (x): x\nString(3, ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

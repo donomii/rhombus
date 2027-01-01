@@ -108,6 +108,7 @@ fn native_output_matches_the_public_reference() {
         "list-sequences",
         "sequence-annotations",
         "integer-strings",
+        "keyword-radix",
         "mutable-boxes",
         "box-snapshots",
         "box-namespace",

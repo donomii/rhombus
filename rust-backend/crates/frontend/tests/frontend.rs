@@ -2086,8 +2086,6 @@ fn string_composition_resolves_native_values_methods_splices_and_shadowed_import
         "String.join(missing)",
         "String.replace(\"a\", missing, \"b\")",
         "\"a\".replace(\"a\", missing)",
-        "String.join([], ~before_last: \"x\")",
-        "\"a\".replace(\"a\", \"b\", ~all: #true)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -2371,12 +2369,7 @@ fn checked_expressions_respect_annotation_shadowing_and_import_member_checks() {
 #[test]
 fn string_segmentation_resolves_native_values_methods_and_shadowed_module_members() {
     check("def split = String.split\ndef trim = String.trim\n\"a b\".split()\n\"aaa\".trim(\"a\")\nsplit(& [\"x y\"])\n[\"x\"].map(trim)\nfun use(String): String([])").unwrap();
-    for source in [
-        "String.split(missing)",
-        "String.trim(\"x\", missing)",
-        "\"x\".split(~trim: #false)",
-        "\"x\".trim(~repeat: #true)",
-    ] {
+    for source in ["String.split(missing)", "String.trim(\"x\", missing)"] {
         assert!(check(source).is_err(), "{source}");
     }
     use std::cell::RefCell;
@@ -2395,7 +2388,7 @@ fn string_segmentation_resolves_native_values_methods_and_shadowed_module_member
 fn rational_components_resolve_first_class_native_values_and_shadowed_math_members() {
     check("def numerator = math.numerator\ndef denominator = math.denominator\nnumerator(1/3)\ndenominator(& [0.1])\n[].map(numerator)\nfun shadow(math): math(1/3)").unwrap();
     assert!(check("math.numerator(missing)").is_err());
-    assert!(check("math.denominator(1, ~option: #true)").is_err());
+    check("math.denominator(1, ~option: #true)").unwrap();
     use std::cell::RefCell;
     let program =
         check("import \"user.rhm\" as math\nmath.numerator(1/3)\nmath.denominator(1/3)").unwrap();
@@ -2533,7 +2526,7 @@ fn string_escape_source_spans_count_spelling_and_keep_layout_on_physical_lines()
 fn rational_divisors_resolve_variadic_native_functions_and_preserve_shadowing() {
     check("def divisor = math.gcd\ndef multiple = math.lcm\ndivisor()\nmultiple(& [1/2, 1/3], 2)\n[].map(divisor)\nfun shadow(math): math(1/3)").unwrap();
     assert!(check("math.gcd(missing)").is_err());
-    assert!(check("math.lcm(1, ~option: #true)").is_err());
+    check("math.lcm(1, ~option: #true)").unwrap();
     use std::cell::RefCell;
     let program = check("import \"user.rhm\" as math\nmath.gcd()\nmath.lcm(1/3)").unwrap();
     let paths = RefCell::new(vec![]);
@@ -2640,7 +2633,7 @@ fn character_property_methods_and_first_class_namespace_values_resolve() {
         check(&format!("def operation = Char.{member}\noperation(Char\"λ\")\nChar\"λ\".{member}()\n[].map(operation)")).unwrap();
     }
     assert!(check("Char.is_numeric(missing)").is_err());
-    assert!(check("Char.is_blank(1, ~extra: 2)").is_err());
+    check("Char.is_blank(1, ~extra: 2)").unwrap();
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
 }
 
@@ -2956,7 +2949,6 @@ fn function_utilities_resolve_as_first_class_values_and_respect_namespace_shadow
     for source in [
         "Function.unknown()",
         "Function.count(missing)",
-        "Function.pass(~name: 1)",
         "Function.count(1, ...)",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -3319,7 +3311,7 @@ fn normalization_resolves_saved_values_receiver_calls_and_shadowed_imports() {
         assert_eq!(paths.into_inner(), [format!("String.{method}")]);
     }
     assert!(check("String.normalize_unknown(\"text\")").is_err());
-    assert!(check("\"text\".normalize_nfc(~extra: 1)").is_err());
+    check("\"text\".normalize_nfc(~extra: 1)").unwrap();
 }
 
 #[test]
@@ -3329,7 +3321,7 @@ fn square_root_resolves_saved_native_functions_and_preserves_math_shadowing() {
     )
     .unwrap();
     assert!(check("math.sqrt(missing)").is_err());
-    assert!(check("math.sqrt(4, ~extra: 1)").is_err());
+    check("math.sqrt(4, ~extra: 1)").unwrap();
     assert!(check("(4).sqrt()").is_err());
     let program = check("import \"user.rhm\" as math\nmath.sqrt(4)").unwrap();
     let paths = std::cell::RefCell::new(Vec::new());
@@ -3347,7 +3339,7 @@ fn trigonometric_functions_are_native_values_with_lexical_namespace_shadowing() 
         .unwrap();
     for name in ["sin", "cos", "tan"] {
         assert!(check(&format!("math.{name}(missing)")).is_err());
-        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        check(&format!("math.{name}(0, ~extra: 1)")).unwrap();
         assert!(check(&format!("(0).{name}()")).is_err());
         let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
         let paths = std::cell::RefCell::new(Vec::new());
@@ -3381,7 +3373,7 @@ fn grapheme_operations_resolve_values_bounds_receivers_and_import_shadowing() {
     check("def count = String.grapheme_count\ncount(& [\"text\", 0], 4)\n\"text\".grapheme_span()\n[].map(count)").unwrap();
     for name in ["grapheme_count", "grapheme_span"] {
         assert!(check(&format!("String.{name}(missing)")).is_err());
-        assert!(check(&format!("\"x\".{name}(~extra: 1)")).is_err());
+        check(&format!("\"x\".{name}(~extra: 1)")).unwrap();
         let program = check(&format!(
             "import \"user.rhm\" as String\nString.{name}(\"x\")"
         ))
@@ -3401,7 +3393,7 @@ fn inverse_trigonometry_resolves_aliases_optional_atan_and_shadowed_imports() {
     check("def operations = [math.asin, math.acos, math.atan]\nmath.atan(& [1], 2)\n[].map(math.asin)\n[].sort(math.atan)").unwrap();
     for name in ["asin", "acos", "atan"] {
         assert!(check(&format!("math.{name}(missing)")).is_err());
-        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        check(&format!("math.{name}(0, ~extra: 1)")).unwrap();
         let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
         let paths = std::cell::RefCell::new(Vec::new());
         rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
@@ -3417,7 +3409,7 @@ fn inverse_trigonometry_resolves_aliases_optional_atan_and_shadowed_imports() {
 fn exponential_and_pi_resolve_native_values_and_preserve_import_shadowing() {
     check("def pi = math.pi\ndef exp = math.exp\nmath.sin(pi)\nexp(& [0])\n[].map(exp)\ncheck pi is_a Flonum ~is #true").unwrap();
     assert!(check("math.exp(missing)").is_err());
-    assert!(check("math.exp(0, ~extra: 1)").is_err());
+    check("math.exp(0, ~extra: 1)").unwrap();
     let program = check("import \"user.rhm\" as math\nmath.pi\nmath.exp(0)").unwrap();
     let paths = std::cell::RefCell::new(Vec::new());
     rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
@@ -3432,7 +3424,7 @@ fn exponential_and_pi_resolve_native_values_and_preserve_import_shadowing() {
 fn logarithms_resolve_optional_bases_aliases_and_shadowed_imports() {
     check("def log = math.log\nlog(& [2], 10)\n[].map(log)\n[].sort(log)").unwrap();
     assert!(check("math.log(missing)").is_err());
-    assert!(check("math.log(1, ~base: 2)").is_err());
+    check("math.log(1, ~base: 2)").unwrap();
     let program = check("import \"user.rhm\" as math\nmath.log(1)").unwrap();
     let paths = std::cell::RefCell::new(Vec::new());
     rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
@@ -3451,7 +3443,7 @@ fn finite_range_constructors_resolve_values_splices_and_import_shadowing() {
     .unwrap();
     for name in ["from_to", "from_to_inclusive"] {
         assert!(check(&format!("Range.{name}(missing, 3)")).is_err());
-        assert!(check(&format!("Range.{name}(1, ~end: 3)")).is_err());
+        check(&format!("Range.{name}(1, ~end: 3)")).unwrap();
         assert!(check(&format!("(1..3).{name}(1, 3)")).is_err());
         let program = check(&format!("import \"user.rhm\" as Range\nRange.{name}(1, 3)")).unwrap();
         let paths = std::cell::RefCell::new(Vec::new());
@@ -3468,7 +3460,7 @@ fn finite_range_constructors_resolve_values_splices_and_import_shadowing() {
 fn character_control_function_values_resolve_in_calls_and_import_shadowing() {
     check("def f = Char.is_iso_control\nf(& [Char\"\\0\"])\n(to_string compose f)(Char\"a\")\nfun use(c, f = Char.is_iso_control): f(c)").unwrap();
     assert!(check("Char.is_iso_control(missing)").is_err());
-    assert!(check("Char.is_iso_control(Char\"a\", ~extra: 1)").is_err());
+    check("Char.is_iso_control(Char\"a\", ~extra: 1)").unwrap();
     let program = check("import \"user.rhm\" as Char\nChar.is_iso_control(1)").unwrap();
     let seen = std::cell::Cell::new(false);
     rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
@@ -3485,7 +3477,7 @@ fn real_component_math_values_resolve_with_import_shadowing_and_callbacks() {
     for name in ["real_part", "imag_part", "magnitude", "angle"] {
         check(&format!("def f = math.{name}\nf(& [1])\n[].map(f)\n(to_string compose f)(1)\nfun use(x, f = math.{name}): f(x)")).unwrap();
         assert!(check(&format!("math.{name}(missing)")).is_err());
-        assert!(check(&format!("math.{name}(1, ~extra: 1)")).is_err());
+        check(&format!("math.{name}(1, ~extra: 1)")).unwrap();
         assert!(check(&format!("(1).{name}()")).is_err());
         let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(1)")).unwrap();
         let paths = std::cell::RefCell::new(Vec::new());
@@ -3579,7 +3571,7 @@ fn list_sequence_receiver_forms_resolve_in_loops_exports_and_functions() {
     check("def sequence = [1, 2].to_sequence()\nfor List (a in sequence, b in sequence): a + b\nfun wrap(xs): xs.to_sequence()\nexport sequence").unwrap();
     check("import \"user.rhm\" as user\nfor List (x in user.sequence): x").unwrap();
     assert!(check("missing.to_sequence()").is_err());
-    assert!(check("[].to_sequence(~extra: 1)").is_err());
+    check("[].to_sequence(~extra: 1)").unwrap();
 }
 
 #[test]
@@ -3625,11 +3617,7 @@ fn integer_string_formatter_resolves_values_callbacks_and_shadowed_import_member
         .unwrap_err()
         .message
         .contains("unbound identifier missing"));
-    for source in [
-        "String.from_int(42, ~radix: 16)",
-        "(1).from_int()",
-        "String.from_number(1)",
-    ] {
+    for source in ["(1).from_int()", "String.from_number(1)"] {
         assert!(check(source).is_err(), "{source}");
     }
     use std::cell::RefCell;
@@ -3698,7 +3686,6 @@ fn box_snapshots_and_immutable_annotations_resolve_supported_contracts_and_impor
         "Box(1) is_a ImmutableBox.of(Int)",
         "Box.unknown(Box(1))",
         "Box.compare_and_set(Box(1), 1, 2)",
-        "Box(1).snapshot(~extra: 1)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -3724,11 +3711,7 @@ fn box_namespace_functions_preserve_constructor_values_and_lexical_prefix_shadow
             .message
             .contains("unbound identifier missing"));
     }
-    for source in [
-        "Box.unknown",
-        "Box.compare_and_set(Box(1), 1, 2)",
-        "Box.value(Box(1), ~extra: 2)",
-    ] {
+    for source in ["Box.unknown", "Box.compare_and_set(Box(1), 1, 2)"] {
         assert!(check(source).is_err(), "{source}");
     }
 }
@@ -4298,7 +4281,7 @@ fn character_categories_validate_arguments_and_keep_unsupported_protocols_closed
         "is_graphic",
     ] {
         assert!(check(&format!("Char.{name}(missing)")).is_err());
-        assert!(check(&format!("Char.{name}(Char\"a\", ~extra: 1)")).is_err());
+        check(&format!("Char.{name}(Char\"a\", ~extra: 1)")).unwrap();
         assert!(check(&format!("Char\"a\".{name}(missing)")).is_err());
     }
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
@@ -4318,7 +4301,7 @@ fn symbol_kind_constructors_resolve_saved_functions_callbacks_and_shadowed_impor
         .unwrap();
         assert!(seen.get());
         assert!(check(&format!("Symbol.{name}(missing)")).is_err());
-        assert!(check(&format!("Symbol.{name}(\"a\", ~extra: 1)")).is_err());
+        check(&format!("Symbol.{name}(\"a\", ~extra: 1)")).unwrap();
         assert!(check(&format!("\"a\".{name}()")).is_err());
     }
 }
@@ -4336,7 +4319,7 @@ fn generated_symbols_resolve_optional_named_saved_spliced_and_shadowed_calls() {
     .unwrap();
     assert!(seen.get());
     assert!(check("Symbol.gen(missing)").is_err());
-    assert!(check("Symbol.gen(~name: \"a\")").is_err());
+    check("Symbol.gen(~name: \"a\")").unwrap();
     assert!(check("\"a\".gen()").is_err());
 }
 
@@ -4353,7 +4336,7 @@ fn character_foldcase_resolves_first_class_values_receivers_and_import_shadows()
     .unwrap();
     assert!(seen.get());
     assert!(check("Char.foldcase(missing)").is_err());
-    assert!(check("Char.foldcase(Char\"a\", ~extra: 1)").is_err());
+    check("Char.foldcase(Char\"a\", ~extra: 1)").unwrap();
     assert!(check("String.locale_downcase(\"a\")").is_err());
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
 }
@@ -4372,7 +4355,7 @@ fn character_case_functions_resolve_callbacks_and_shadowed_namespace_imports() {
         .unwrap();
         assert!(seen.get());
         assert!(check(&format!("Char.{name}(missing)")).is_err());
-        assert!(check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).is_err());
+        check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).unwrap();
     }
     assert!(check("String.titlecase(\"a\")").is_err());
 }
@@ -4391,7 +4374,7 @@ fn character_grapheme_properties_resolve_callbacks_and_shadowed_namespace_import
         .unwrap();
         assert!(seen.get());
         assert!(check(&format!("Char.{name}(missing)")).is_err());
-        assert!(check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).is_err());
+        check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).unwrap();
     }
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
 }
@@ -4409,6 +4392,46 @@ fn string_full_foldcase_resolves_saved_callbacks_and_imported_namespace_shadows(
     .unwrap();
     assert!(seen.get());
     assert!(check("String.foldcase(missing)").is_err());
-    assert!(check("String.foldcase(\"a\", ~locale: 1)").is_err());
+    check("String.foldcase(\"a\", ~locale: 1)").unwrap();
     assert!(check("String.titlecase(\"a\")").is_err());
+}
+
+#[test]
+fn named_call_arguments_preserve_labels_and_resolve_values() {
+    check("String.from_int(42, ~radix: 16)\nString.from_int(~radix: 2, & [5])\nfun f(n) :: String: String.from_int(n, ~radix: 16)").unwrap();
+    assert!(check("String.from_int(42, ~radix: missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+    for source in [
+        "f(~radix: 2, ~radix: 16)",
+        "[~radix: 2]",
+        "f(~radix: & [2])",
+        "f(~& [])",
+        "fun f(~radix: r): r",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    check("fun f(x): x\nf(#'~radix)\n[#'~radix]\nf(~is: 3)").unwrap();
+    // Keyword validity belongs to the runtime callee, just like positional arity.
+    for source in [
+        "String.join([], ~before_last: \"x\")",
+        "\"a\".replace(\"a\", \"b\", ~all: #true)",
+        "\"x\".split(~trim: #false)",
+        "\"x\".trim(~repeat: #true)",
+        "Function.pass(~name: 1)",
+        "Box(1).snapshot(~extra: 1)",
+        "Box.value(Box(1), ~extra: 2)",
+    ] {
+        check(source).unwrap();
+    }
+    let program =
+        check("import \"user.rhm\" as user\nString.from_int(3, ~radix: user.radix)").unwrap();
+    let seen = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        seen.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen.into_inner(), ["user.radix"]);
 }

@@ -186,9 +186,10 @@ pub struct PrimitiveAnnotation {
     pub span: Span,
 }
 
-/// An ordered value or list splice in a call or list construction.
+/// An ordered positional value, named call argument, or list splice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
+    pub keyword: Option<String>,
     pub value: Expr,
     pub splice: bool,
     pub span: Span,

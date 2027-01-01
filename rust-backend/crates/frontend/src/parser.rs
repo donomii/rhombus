@@ -1209,7 +1209,28 @@ impl Parser {
         if !self.at(&Kind::Right(closer)) {
             loop {
                 let start = self.token().span;
-                let splice = self.op("&");
+                let label = match &self.token().kind {
+                    Kind::Keyword(name) => Some(name.clone()),
+                    Kind::Op(op) if op == "~is" => Some("is".to_owned()),
+                    _ => None,
+                };
+                let keyword = if let Some(name) = label {
+                    if closer != ')' {
+                        return Err(self.error("keyword arguments are only allowed in calls"));
+                    }
+                    if args
+                        .iter()
+                        .any(|arg: &Argument| arg.keyword.as_ref() == Some(&name))
+                    {
+                        return Err(self.error(format!("duplicate keyword argument ~{name}")));
+                    }
+                    self.bump();
+                    self.expect(Kind::Colon, "expected : after keyword argument")?;
+                    Some(name)
+                } else {
+                    None
+                };
+                let splice = keyword.is_none() && self.op("&");
                 if splice {
                     self.bump();
                 }
@@ -1218,6 +1239,7 @@ impl Parser {
                     span: start.through(value.span),
                     value,
                     splice,
+                    keyword,
                 });
                 if !self.at(&Kind::Comma) {
                     break;
