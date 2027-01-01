@@ -672,3 +672,37 @@ fn immutable_string_snapshot_names_validate_imported_shadows_and_actual_exports(
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn text_contracts_validate_imported_annotation_shadows_and_conversion_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        temp.0.join("user.rhm"),
+        "fun to_string(x): x\nexport to_string",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as ReadableString\nReadableString.to_string(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for annotation in ["ReadableString", "StringNoNull"] {
+        fs::write(
+            &entry,
+            format!("import \"user.rhm\" as {annotation}\ndef s :: {annotation} = \"a\""),
+        )
+        .unwrap();
+        assert!(modules::load(&entry).err().unwrap().contains("shadowed"));
+    }
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | ReadableString.to_string(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

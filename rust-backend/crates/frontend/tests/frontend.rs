@@ -4220,10 +4220,51 @@ fn immutable_string_snapshots_resolve_saved_functions_callbacks_splices_and_shad
 fn immutable_string_snapshot_scope_preserves_unsupported_mutable_string_and_alias_protocols() {
     for source in [
         "String.copy(\"a\")",
-        "ReadableString.to_string(\"a\")",
+        "ReadableString.copy(\"a\")",
         "MutableString(\"a\")",
         "String.missing(\"a\")",
         "fun f(): String.snapshot(missing)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn text_contract_annotations_resolve_in_checks_bindings_parameters_results_and_patterns() {
+    for annotation in ["ReadableString", "StringNoNull"] {
+        for source in [
+            format!("\"a\" is_a {annotation}"),
+            format!("check \"a\" ~is_a {annotation}"),
+            format!("def x :: {annotation} = \"a\"\nx"),
+            format!("fun f(x :: {annotation}) :: {annotation}: x"),
+            format!("def Box(x :: {annotation}) = Box(\"a\")"),
+            format!("\"a\" matches (_ :: {annotation})"),
+        ] {
+            check(&source).unwrap_or_else(|e| panic!("{source}: {e}"));
+        }
+    }
+    for source in [
+        "fun f(ReadableString, s :: ReadableString): s",
+        "def f = ReadableString.to_string\nFunction.map(f, [\"a\"])",
+        "ReadableString.to_string(& [\"a\"])",
+        "fun f(ReadableString): ReadableString.to_string(1)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn text_contracts_preserve_annotation_shadowing_and_reject_converter_and_mutable_protocols() {
+    for source in [
+        "def ReadableString = 1\n\"a\" is_a ReadableString",
+        "def StringNoNull = 1\ncheck \"a\" ~is_a StringNoNull",
+        "fun f(StringNoNull, [s :: StringNoNull]): s",
+        "def mutable s :: StringNoNull = \"a\"",
+        "def s :: ReadableString.to_string = \"a\"",
+        "ReadableString.snapshot(\"a\")",
+        "ReadableString.copy(\"a\")",
+        "StringNoNull.to_string(\"a\")",
+        "def s :: MutableString = \"a\"",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

@@ -8560,3 +8560,102 @@ fn immutable_string_snapshot_and_conversion_enforce_contracts_and_unary_callback
         .unwrap()
         .equals(&Value::string("7")));
 }
+
+#[test]
+fn readable_and_no_null_text_contracts_distinguish_native_strings_and_preserve_checked_storage() {
+    use std::rc::Rc;
+    for text in ["", "abc", "λ🙂e\u{301}", "␀", "line\nend"] {
+        let value = Value::string(text);
+        let Value::String(original) = &value else {
+            panic!()
+        };
+        for annotation in ["ReadableString", "StringNoNull"] {
+            assert!(annotation_matches(&value, annotation).unwrap());
+            for checked in [
+                check_annotation(value.clone(), annotation, SITE).unwrap(),
+                check_parameter_annotation(value.clone(), annotation, SITE).unwrap(),
+                check_result_annotation(value.clone(), annotation, SITE).unwrap(),
+            ] {
+                let Value::String(storage) = checked else {
+                    panic!()
+                };
+                assert!(Rc::ptr_eq(original, &storage));
+            }
+        }
+    }
+    for text in ["\0", "a\0b", "λ\0", "\0🙂"] {
+        let value = Value::string(text);
+        assert!(annotation_matches(&value, "ReadableString").unwrap());
+        assert!(!annotation_matches(&value, "StringNoNull").unwrap());
+        assert!(check_annotation(value.clone(), "StringNoNull", SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("unit.rhm:3:7: annotation check failed: expected StringNoNull"));
+        assert!(check_type(value.clone(), "StringNoNull", SITE).is_err());
+        assert!(check_parameter_annotation(value.clone(), "ReadableString", SITE).is_ok());
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let boxed = rt
+        .call(Value::Builtin("Box"), vec![Value::string("a")], SITE)
+        .unwrap();
+    for value in [
+        n("0"),
+        Value::Bool(false),
+        Value::Void,
+        Value::Char('a'),
+        Value::symbol("a"),
+        Value::keyword("a"),
+        Value::list(vec![Value::Char('a')]),
+        boxed,
+    ] {
+        for annotation in ["ReadableString", "StringNoNull"] {
+            assert!(!annotation_matches(&value, annotation).unwrap());
+        }
+    }
+}
+
+#[test]
+fn readable_string_namespace_conversion_is_unary_strict_and_preserves_identity_and_shadows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "ReadableString", SITE).unwrap();
+    let convert = rt.member(namespace.clone(), "to_string", SITE).unwrap();
+    assert!(rt.member(namespace, "snapshot", SITE).is_err());
+    for text in ["", "λ🙂", "a\0b"] {
+        let value = Value::string(text);
+        let result = rt.call(convert.clone(), vec![value.clone()], SITE).unwrap();
+        let (Value::String(a), Value::String(b)) = (value, result) else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(&a, &b));
+    }
+    for invalid in [
+        n("1"),
+        Value::Bool(false),
+        Value::Char('a'),
+        Value::list(vec![]),
+    ] {
+        assert!(rt.call(convert.clone(), vec![invalid], SITE).is_err());
+    }
+    assert!(rt.call(convert.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .method(
+            convert.clone(),
+            "map",
+            vec![Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let result = rt
+        .method(convert, "map", vec![Value::list(vec![])], SITE)
+        .unwrap();
+    assert!(result.equals(&Value::list(vec![])));
+    rt.declare(env, "ReadableString", false);
+    assert!(rt.get(env, "ReadableString", SITE).is_err());
+    rt.initialize(env, "ReadableString", n("9"));
+    assert!(rt.get(env, "ReadableString", SITE).unwrap().equals(&n("9")));
+}

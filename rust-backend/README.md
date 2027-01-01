@@ -951,7 +951,7 @@ arbitrary-precision inputs.
 
 These qualified names can be saved, exported, passed as callbacks/defaults,
 and used in native tail calls. Only the function members are expression values;
-bare `math`/`Char`/`Function`/`Range`/`String` namespaces and namespace-value aliases are unsupported. Lexical
+bare `math`/`Char`/`Function`/`Range`/`String`/`ReadableString` namespaces and namespace-value aliases are unsupported. Lexical
 bindings and imports shadow the built-in prefixes. Imported aliases named `math`
 or `Char` (and `Function` for iteration functions) use their own exports, with the ordinary static checks and runtime
 export guards; they never silently fall back to native members. General fields
@@ -1266,7 +1266,7 @@ inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
-`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
+`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`, `ReadableString`, `StringNoNull`,
 `Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `ImmutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
@@ -3949,9 +3949,44 @@ meaning and export checks. User module methods named snapshot/to_string retain
 normal module dispatch, and Box snapshots keep their separate cell semantics.
 
 All currently represented native strings are immutable. MutableString,
-`String.copy`, the general ReadableString protocol and its separate
-`ReadableString.to_string` namespace/annotation remain unsupported. The shared
+`String.copy`, the general ReadableString protocol and the
+`ReadableString.to_string` converting annotation remain unsupported. The closed
+predicate and namespace function are described below. The shared
 fixture is `examples/string-snapshots.rhm`. Public reference:
 [Rhombus string snapshots and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
 under the component MIT/Apache-2.0 dual license. This increment adds no dependency,
 runtime file, or Scheme/Racket build/compiler/runtime path.
+
+
+### Readable and NUL-free text contracts
+
+`ReadableString` and `StringNoNull` join the closed primitive annotation set.
+ReadableString accepts native strings, including embedded NUL characters. All
+currently represented native strings are immutable, so its current accepted
+value set is the same as String. StringNoNull additionally rejects any embedded
+U+0000 character; empty strings, Unicode, combining sequences and the visible
+U+2400 symbol remain accepted. It checks the existing content without copying,
+normalizing or changing a string. Non-string values are rejected by both.
+
+Both predicates work in `is_a`/`!is_a`, inline checks, checked expressions,
+definitions/let, parameter and result contracts, and nested annotated patterns.
+Successful checks preserve the original storage. Failed parameter checks skip
+later defaults; result predicates retain the existing checked-tail-call
+trampoline behavior. Header annotation resolution and lexical/import shadowing
+follow the same rules as the other closed primitives.
+
+`ReadableString.to_string(text)` is a first-class unary namespace function that
+shares the existing strict immutable String conversion implementation. It
+accepts native strings even when they contain NUL, preserving their original
+storage. Saved values, callbacks, splices and composition retain unary arity
+checks, including empty iteration. Imported/lexical ReadableString prefixes keep
+their meaning and export validation.
+
+This does not add mutable strings, the general ReadableString protocol, the
+qualified `ReadableString.to_string` converting annotation, user-defined
+annotations or static method information. StringNoNull is an annotation rather
+than a namespace. Predicate cost is constant for ReadableString and linear in
+the scanned string content for StringNoNull. No dependency, runtime file or
+Scheme/Racket execution path is added. Shared fixture: `examples/text-contracts.rhm`.
+Public reference: [Rhombus string annotations and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+under the component MIT/Apache-2.0 dual license.

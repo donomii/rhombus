@@ -488,6 +488,7 @@ impl Resolver<'_> {
             ),
             "Symbol" => member == "from_string",
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
+            "ReadableString" => member == "to_string",
             "String" => matches!(
                 member,
                 "make"

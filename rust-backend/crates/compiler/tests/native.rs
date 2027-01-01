@@ -6444,3 +6444,75 @@ fn native_immutable_string_snapshots_preserve_errors_effects_and_callback_contra
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_text_contracts_support_unicode_null_probes_imports_callbacks_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/text-contracts.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native text contract checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_text_contracts_preserve_error_sites_effects_defaults_and_deferred_result_checks() {
+    for (source, expected, output) in [
+        (
+            "def s :: StringNoNull = \"a\\0b\"",
+            "case.rhm:1:10: annotation check failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun f(s :: StringNoNull, later = print(\"late\")): s\nf(\"a\\0b\")",
+            "function parameter annotation failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun f() :: StringNoNull:\n  print(\"body\")\n  \"a\\0b\"\nf()",
+            "function result annotation failed: expected StringNoNull",
+            "body",
+        ),
+        (
+            "fun f(n) :: StringNoNull: if n == 0 | \"a\\0b\" | f(n - 1)\nf(10000)",
+            "function result annotation failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun rhs():\n  print(\"rhs\")\n  \"a\\0b\"\ndef s :: StringNoNull = rhs()",
+            "annotation check failed: expected StringNoNull",
+            "rhs",
+        ),
+        ("ReadableString.to_string(1)", "expected a string", ""),
+        (
+            "Function.map(ReadableString.to_string, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

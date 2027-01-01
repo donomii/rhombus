@@ -24,6 +24,8 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "Flonum",
     "Char",
     "String",
+    "ReadableString",
+    "StringNoNull",
     "Symbol",
     "Keyword",
     "List",
