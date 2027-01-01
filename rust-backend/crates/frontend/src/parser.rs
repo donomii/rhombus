@@ -266,6 +266,13 @@ impl Parser {
     }
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
+        if self.at(&Kind::Left('(')) {
+            self.bump();
+            let mut pattern = self.pattern()?;
+            let end = self.expect(Kind::Right(')'), "expected ) after binding pattern")?;
+            pattern.span = start.through(end.span);
+            return Ok(pattern);
+        }
         if self.at(&Kind::Quote) {
             self.bump();
             let (literal, span) = self.quoted_literal(start)?;
@@ -588,7 +595,7 @@ impl Parser {
                 ..
             }) = self.tokens.get(self.pos + 1)
             {
-                if matches!(name.as_str(), "in" | "is_a") {
+                if matches!(name.as_str(), "in" | "is_a" | "matches") {
                     return Some((format!("!{name}"), 2));
                 }
             }
@@ -661,6 +668,7 @@ impl Parser {
                 self.bump();
             }
             let type_test = matches!(op.as_str(), "is_a" | "!is_a");
+            let pattern_test = matches!(op.as_str(), "matches" | "!matches");
             if op == "::" {
                 let (annotation, annotation_span) = self.primitive_annotation()?;
                 if self.op("&&") || self.op("||") || self.at(&Kind::Dot) {
@@ -672,6 +680,19 @@ impl Parser {
                         value: Box::new(left),
                         annotation,
                         annotation_span,
+                    },
+                };
+            } else if pattern_test {
+                let pattern = self.pattern()?;
+                if matches!(self.token().kind, Kind::Left('(' | '[') | Kind::Dot) {
+                    return Err(self.error("binding applications and qualified binding patterns are not implemented; parenthesize the matches expression before applying expression postfix operators"));
+                }
+                left = Expr {
+                    span: start.through(pattern.span),
+                    kind: ExprKind::Matches {
+                        value: Box::new(left),
+                        pattern: Box::new(pattern),
+                        inverted: op == "!matches",
                     },
                 };
             } else if type_test {
@@ -716,10 +737,10 @@ impl Parser {
                 })?;
                 left = self.binary_expression(op, left, right, start)?;
             }
-            // The public is_a macro consumes its annotation and exposes the
-            // resulting boolean to following operators, including equivalence.
+            // The public is_a/matches macros expose their resulting boolean to
+            // following operators, including equivalence.
             // A preceding ordinary comparison still requires grouping.
-            if non_assoc && !type_test {
+            if non_assoc && !type_test && !pattern_test {
                 let next = self.infix().and_then(|(op, _)| binding_power(&op));
                 if next.is_some_and(|(p, _, n)| n && p == precedence) {
                     return Err(self
@@ -1326,9 +1347,8 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (1, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" => {
-            (30, false, true)
-        }
+        "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" | "matches"
+        | "!matches" => (30, false, true),
         ".." | "..=" => (35, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),

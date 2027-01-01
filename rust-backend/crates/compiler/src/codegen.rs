@@ -645,6 +645,26 @@ impl Generator {
                 let value = self.expr(value, out);
                 format!("check_annotation({value}, {annotation:?}, {site})?")
             }
+            ExprKind::Matches {
+                value,
+                pattern,
+                inverted,
+            } => {
+                // Evaluate once, outside the probe closure, without a tail transfer.
+                let value = self.expr(value, out);
+                let mut checks = String::new();
+                let mut ignored_bindings = vec![];
+                self.pattern_checks(
+                    pattern,
+                    value.clone(),
+                    &mut checks,
+                    &mut ignored_bindings,
+                    true,
+                );
+                // A discard or name pattern still evaluates its operand. No
+                // binding environment is allocated and repeated names are allowed.
+                format!("{{ let _ = &{value}; Value::Bool((|| -> Result<Option<()>> {{ {checks} Ok(Some(())) }})()?.is_some() != {inverted}) }}")
+            }
             ExprKind::TypeTest {
                 value,
                 annotation,

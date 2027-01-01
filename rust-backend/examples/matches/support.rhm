@@ -1,0 +1,4 @@
+#lang rhombus
+def value = [1, [2, 3]]
+fun fits(value): value matches [1, _]
+export value fits

@@ -1801,7 +1801,7 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
-arithmetic and comparison operators; primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
+arithmetic and comparison operators; `matches`/`!matches` binding tests, primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
@@ -2041,3 +2041,43 @@ suite; native compilation and execution never invoke Racket.
 Public references: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
 [public character operations](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt),
 and [Rust character properties and Unicode version](https://doc.rust-lang.org/std/primitive.char.html).
+
+## Boolean binding tests
+
+```rhombus
+check [1, [2, 3]] matches [1, [_, _]] ~is #true
+check [1, 2, 3] matches [1, & [2, 3]] ~is #true
+check [1] !matches [_, _] ~is #true
+check [1, 2] matches [x, x] ~is #true
+```
+
+`value matches pattern` evaluates its operand once and returns whether the
+pattern fits. `!matches` (also spelled `! matches`) negates the result. The
+closed pattern subset includes names, `mutable` names, `_`, scalar literals,
+nested lists, and a single final `&` rest pattern. Parentheses group patterns,
+including within lists and existing binding contexts. Pattern names do not
+refer to existing variables, introduce variables, or enforce equality between
+repeated names. A list shape or literal mismatch returns a boolean; operand
+errors still propagate with their original source locations.
+
+The operators have equivalence precedence. Following expression operators
+consume the boolean result: `1 matches x && #false` is false, and
+`1 matches x :: Boolean` checks the result. A preceding ordinary comparison
+requires grouping, as in `(1 == 2) matches #false`. Use explicit grouping before
+postfix expression operators; binding applications and qualified patterns are
+rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
+repetitions, custom binding macros, and general binding protocols remain
+unsupported.
+
+The compiler emits native Rust shape/literal probes without allocating lexical
+bindings. It currently reuses list destructuring, including temporary element
+clones and rest-list copies; it does not claim allocation-free matching. An
+operand call must return before testing, so it is not a tail call, even for `_`.
+Surrounding tail recursion retains the existing trampoline behavior.
+
+`examples/matches.rhm` covers nesting, rest patterns, all supported literal
+categories, duplicate names, scope isolation, imports, callbacks, guards,
+short-circuiting, evaluation count, precedence and 10,000 tail transfers. The
+optional differential suite includes this example. Semantics were checked
+against the public Rhombus implementation and its
+[match and binding-test reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/match.scrbl).

@@ -447,6 +447,8 @@ impl Resolver<'_> {
             }
             ExprKind::Unary { value, .. } => self.expr(value)?,
             ExprKind::RangeFrom { start } => self.expr(start)?,
+            // Pattern names in a test neither refer to nor create lexical bindings.
+            ExprKind::Matches { value, .. } => self.expr(value)?,
             ExprKind::Checked {
                 value,
                 annotation,
