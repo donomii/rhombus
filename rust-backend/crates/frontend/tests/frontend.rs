@@ -1466,8 +1466,8 @@ fn native_namespace_functions_resolve_calls_values_and_arguments_without_namespa
     for (source, expected) in [
         ("def m = math", "unbound identifier math"),
         (
-            "math.log(1)",
-            "native namespace function math.log is not implemented",
+            "math.cis(1)",
+            "native namespace function math.cis is not implemented",
         ),
         (
             "Char.unknown(65)",
@@ -3464,4 +3464,19 @@ fn exponential_and_pi_resolve_native_values_and_preserve_import_shadowing() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.pi", "math.exp"]);
+}
+
+#[test]
+fn logarithms_resolve_optional_bases_aliases_and_shadowed_imports() {
+    check("def log = math.log\nlog(& [2], 10)\n[].map(log)\n[].sort(log)").unwrap();
+    assert!(check("math.log(missing)").is_err());
+    assert!(check("math.log(1, ~base: 2)").is_err());
+    let program = check("import \"user.rhm\" as math\nmath.log(1)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["math.log"]);
 }

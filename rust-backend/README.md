@@ -69,7 +69,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, real `math.exp` and the numeric `math.pi` constant, real square roots through `math.sqrt`, real trigonometry through
+  functions, real `math.log` with an optional base, real `math.exp` and the numeric `math.pi` constant, real square roots through `math.sqrt`, real trigonometry through
   `math.sin`/`math.cos`/`math.tan` and real inverse trigonometry through
   `math.asin`/`math.acos`/`math.atan`, rational `math.gcd`/`math.lcm`
   and `math.numerator`/`math.denominator`,
@@ -3075,7 +3075,7 @@ unsupported by the frontend.
 
 Exponential aliases, defaults, imports, callbacks, composition, positional splices
 and native tail transfers follow existing evaluation order and contracts. The
-runtime adds no dependency. Complex inputs/results, logarithms, receiver-style
+runtime adds no dependency. Logarithms are covered below. Complex inputs/results, receiver-style
 numeric methods, static numeric specialization and additional math constants
 remain gaps.
 
@@ -3088,3 +3088,60 @@ constant-versus-function contracts. Native failures check arity, types, callback
 validation and argument effects without compilers or runtimes on PATH.
 Public references: [Rhombus numeric functions and pi](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust exponential](https://doc.rust-lang.org/std/primitive.f64.html#method.exp).
+
+
+## Real logarithms with optional bases
+
+```rhombus
+check math.log(1) ~is 0
+check math.log(1.0) ~is 0.0
+check math.log(0.0) ~is #neginf
+check math.log(2, 1.0) ~is #inf
+```
+
+`math.log(value)` computes the natural logarithm; `math.log(value, base)` divides
+the natural logarithms of value and base. The first-class function accepts one
+or two positional arguments, including callback validation on empty collections.
+Aliases, imports/shadowing, defaults, composition, splices and native tail calls
+use the existing call behavior. Both numeric argument types are validated before
+numeric domain evaluation, and all source errors retain their call locations.
+
+Exact one has exact logarithm zero. Exact zero and exact base one are undefined
+and report errors. Negative arguments or bases require unsupported complex
+results and report an explicit error. Inexact positive or negative zero has
+logarithm negative infinity; positive infinity and NaN propagate through the
+host logarithm. An exact-one value retains exact zero with a supported base,
+including a NaN base. This subset validates the base's real domain even for that
+identity; complex bases are not supported.
+
+Inexact inputs use Rust `f64::ln`. Ordinary positive exact inputs first convert
+to binary64, so an exact value near one can round to one and produce inexact
+zero. If an exact positive input would instead convert to infinity or zero,
+the runtime derives a binary exponent from numerator/denominator bit lengths,
+scales to an exact mantissa between one half and two, and computes the float
+mantissa logarithm plus exponent times ln(2). This keeps logarithms of huge or
+tiny exact values finite without enumerating or narrowing their original value.
+Scaling uses the existing arbitrary-precision rational library and normal
+resource behavior; platform-sized shifts are checked.
+
+The two-argument operation deliberately uses floating division of the computed
+logarithms. For example, inexact base one yields a zero denominator, and
+`math.log(2, 1.0)` produces infinity; an inexact zero base can yield signed zero.
+General `/` behavior is unchanged: exact zero divisors still report errors,
+while inexact zero divisors retain floating behavior. Other
+supported bases whose logarithm rounds to zero likewise follow floating division.
+Neither this division nor the scaled path promises arbitrary precision or
+correctly rounded results. Rust's host-dependent transcendental precision and
+binary64 cancellation/rounding apply; tests of nontrivial reference results use
+tolerances and make no cross-host NaN-payload guarantee.
+
+`examples/logarithms.rhm` matches public Rhombus with empty stderr and is
+registered in the optional reference suite. It covers exactness, optional bases,
+near-one rounding, signed zero, infinities/NaN, 400-digit inputs, powers beyond
+float range, imports, callbacks, effects and 10,000 tail transfers. Runtime tests
+also cover float special-value pairs, scaling identities, invalid domains and
+source contracts; native error binaries run without compilers or runtimes on
+PATH. No dependency is added. Complex logarithms, keyword arguments,
+receiver-style numeric methods and numeric static specialization remain gaps.
+Public references: [Rhombus logarithms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [Rust natural logarithm](https://doc.rust-lang.org/std/primitive.f64.html#method.ln).

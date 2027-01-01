@@ -4778,3 +4778,62 @@ fn native_exponential_and_constant_errors_preserve_types_arity_and_effects() {
         assert!(!error.contains("panicked"));
     }
 }
+
+#[test]
+fn native_logarithms_support_exactness_extremes_imports_callbacks_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/logarithms.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native logarithm checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_logarithm_errors_preserve_domains_optional_arity_sources_and_order() {
+    for (source, expected, output) in [
+        (
+            "math.log()",
+            "case.rhm:1:1: expected 1 to 2 arguments; got 0",
+            "",
+        ),
+        ("math.log(0)", "undefined for exact zero", ""),
+        ("math.log(-1)", "complex results are not implemented", ""),
+        ("math.log(2, 1)", "undefined for exact base 1", ""),
+        ("math.log(2, -1)", "complex results are not implemented", ""),
+        ("math.log(1, print(\"base\"))", "expected a number", "base"),
+        (
+            "fun use(a,b): a\nuse(math.log(0), print(\"unreached\"))",
+            "undefined for exact zero",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"));
+    }
+}

@@ -398,6 +398,7 @@ impl Resolver<'_> {
                     | "abs"
                     | "sqrt"
                     | "exp"
+                    | "log"
                     | "pi"
                     | "asin"
                     | "acos"

@@ -6674,3 +6674,138 @@ fn native_math_exports_pi_as_a_number_and_exp_as_a_checked_unary_function() {
         assert!(error.to_string().starts_with("unit.rhm:3:7:"));
     }
 }
+
+#[test]
+fn real_logarithms_preserve_exact_identities_float_behavior_and_domain_errors() {
+    use number::Number;
+    assert!(Number::integer(1)
+        .logarithm(None)
+        .unwrap()
+        .equals(&Number::integer(0)));
+    for value in [
+        0.0,
+        -0.0,
+        0.5,
+        1.0,
+        2.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        let input = Number::Inexact(value);
+        let Number::Inexact(actual) = input.logarithm(None).unwrap() else {
+            panic!()
+        };
+        let expected = value.ln();
+        if expected.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+        for base in [0.0, -0.0, 0.5, 1.0, 2.0, f64::INFINITY, f64::NAN] {
+            let Number::Inexact(actual) = input.logarithm(Some(&Number::Inexact(base))).unwrap()
+            else {
+                panic!()
+            };
+            let expected = value.ln() / base.ln();
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+    for input in ["0", "-1", "-1/2", "#neginf"] {
+        assert!(Number::parse(input).unwrap().logarithm(None).is_err());
+    }
+    for base in ["0", "1", "-1", "#neginf"] {
+        assert!(Number::integer(2)
+            .logarithm(Some(&Number::parse(base).unwrap()))
+            .is_err());
+    }
+    assert!(Number::integer(1)
+        .logarithm(Some(&Number::Inexact(f64::NAN)))
+        .unwrap()
+        .equals(&Number::integer(0)));
+    assert!(binary("/", n("1.0"), n("0.0"), SITE)
+        .unwrap()
+        .equals(&n("#inf")));
+    assert!(binary("/", n("1"), n("0"), SITE).is_err());
+}
+
+#[test]
+fn exact_logarithms_scale_overflowing_and_underflowing_inputs_before_host_math() {
+    use number::Number;
+    let ten = num_bigint::BigInt::from(10u8).pow(400);
+    for (input, expected) in [
+        (
+            num_rational::BigRational::from_integer(ten.clone()),
+            400.0 * 10.0f64.ln(),
+        ),
+        (
+            num_rational::BigRational::new(num_bigint::BigInt::from(1), ten),
+            -400.0 * 10.0f64.ln(),
+        ),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(input).logarithm(None).unwrap() else {
+            panic!()
+        };
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let two = num_bigint::BigInt::from(1) << 4096usize;
+    let large = Number::Exact(num_rational::BigRational::from_integer(two.clone()));
+    let small = Number::Exact(num_rational::BigRational::new(
+        num_bigint::BigInt::from(1),
+        two,
+    ));
+    for (input, expected) in [
+        (large, 4096.0 * std::f64::consts::LN_2),
+        (small, -4096.0 * std::f64::consts::LN_2),
+    ] {
+        let Number::Inexact(actual) = input.logarithm(None).unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+    // Ordinary finite exact conversion retains its documented binary64 rounding.
+    let denominator = num_bigint::BigInt::from(1) << 100usize;
+    let near = Number::Exact(num_rational::BigRational::new(
+        &denominator + num_bigint::BigInt::from(1),
+        denominator,
+    ));
+    assert!(near.logarithm(None).unwrap().equals(&Number::Inexact(0.0)));
+}
+
+#[test]
+fn logarithm_callbacks_and_errors_preserve_optional_arity_and_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let log = rt.member(namespace, "log", SITE).unwrap();
+    assert!(rt
+        .call(log.clone(), vec![n("1")], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    rt.method(Value::list(vec![]), "map", vec![log.clone()], SITE)
+        .unwrap();
+    rt.method(Value::list(vec![]), "sort", vec![log.clone()], SITE)
+        .unwrap();
+    for args in [
+        vec![],
+        vec![n("1"), n("2"), n("3")],
+        vec![Value::string("1")],
+        vec![n("1"), Value::string("2")],
+        vec![n("0")],
+        vec![n("-1")],
+        vec![n("2"), n("1")],
+    ] {
+        assert!(rt
+            .call(log.clone(), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .starts_with("unit.rhm:3:7:"));
+    }
+}
