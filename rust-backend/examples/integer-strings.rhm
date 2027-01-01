@@ -1,0 +1,24 @@
+#lang rhombus
+import "integer-strings/support.rhm" as user
+check String.from_int(0) ~is "0"
+check String.from_int(-0) ~is "0"
+check String.from_int(0xff) ~is "255"
+check String.from_int(-0x100) ~is "-256"
+check String.from_int(6/3) ~is "2"
+check String.from_int(9007199254740993) ~is "9007199254740993"
+check user.format(-18446744073709551616) ~is "-18446744073709551616"
+check user.tail(10000) ~is "9007199254740993"
+check Function.map(user.format, [-2, 0, 3]) ~is ["-2", "0", "3"]
+check Function.map(user.format, []) ~is []
+check user.format(& [42]) ~is "42"
+fun apply(f, x): f(x)
+check apply(String.from_int, -42) ~is "-42"
+def collected = for List (n in -2 .. 3): user.format(n)
+check collected ~is ["-2", "-1", "0", "1", "2"]
+def mutable effects = 0
+fun once():
+  effects := effects + 1
+  7
+check String.from_int(once()) ~is "7"
+check effects ~is 1
+println("native integer string checks passed")

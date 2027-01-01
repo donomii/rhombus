@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+def result = String.grapheme_count("abc")
+export result

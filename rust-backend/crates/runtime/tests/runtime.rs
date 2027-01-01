@@ -5826,3 +5826,3305 @@ fn parameter_checks_preserve_storage_numbers_and_report_the_header_site() {
         .unwrap()
         .equals(&Value::Void));
 }
+
+const NORMALIZATION_FUNCTIONS: &[(&str, &str)] = &[
+    ("normalize_nfc", "String.normalize_nfc"),
+    ("normalize_nfd", "String.normalize_nfd"),
+    ("normalize_nfkc", "String.normalize_nfkc"),
+    ("normalize_nfkd", "String.normalize_nfkd"),
+];
+
+#[test]
+fn unicode_normalization_obeys_canonical_order_composition_and_compatibility() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    for (index, &(method, name)) in NORMALIZATION_FUNCTIONS.iter().enumerate() {
+        let function = rt.member(namespace.clone(), method, SITE).unwrap();
+        for (source, forms) in [
+            ("", ["", "", "", ""]),
+            ("e\u{301}", ["é", "e\u{301}", "é", "e\u{301}"]),
+            ("\u{212b}", ["Å", "A\u{30a}", "Å", "A\u{30a}"]),
+            (
+                "①ﬃＡ\u{3000}",
+                ["①ﬃＡ\u{3000}", "①ﬃＡ\u{3000}", "1ffiA ", "1ffiA "],
+            ),
+            (
+                "각",
+                [
+                    "각",
+                    "\u{1100}\u{1161}\u{11a8}",
+                    "각",
+                    "\u{1100}\u{1161}\u{11a8}",
+                ],
+            ),
+            (
+                "a\u{315}\u{300}",
+                ["à\u{315}", "a\u{300}\u{315}", "à\u{315}", "a\u{300}\u{315}"],
+            ),
+            (
+                "\u{344}",
+                [
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                    "\u{308}\u{301}",
+                ],
+            ),
+            (
+                "\u{1d15e}",
+                [
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                    "\u{1d157}\u{1d165}",
+                ],
+            ),
+            (
+                "😀\0\u{200d}\u{fe0f}",
+                [
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                    "😀\0\u{200d}\u{fe0f}",
+                ],
+            ),
+        ] {
+            let expected = Value::string(forms[index]);
+            let actual = rt
+                .call(function.clone(), vec![Value::string(source)], SITE)
+                .unwrap();
+            assert!(actual.equals(&expected), "{name}({source:?}): {actual}");
+            assert!(rt
+                .method(Value::string(source), method, vec![], SITE)
+                .unwrap()
+                .equals(&expected));
+            assert!(rt
+                .call(function.clone(), vec![actual], SITE)
+                .unwrap()
+                .equals(&expected));
+        }
+        // Ordinary UAX #15 normalization never inserts stream-safe joiners.
+        let run = Value::string(&"\u{301}".repeat(100));
+        assert!(rt
+            .call(function.clone(), vec![run.clone()], SITE)
+            .unwrap()
+            .equals(&run));
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let error = rt
+            .method(Value::list(vec![]), "sort", vec![function], SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("function accepting 2 arguments"));
+    }
+}
+
+#[test]
+fn normalization_checks_contracts_and_counts_normalized_utf8_bytes_against_the_budget() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for &(method, name) in NORMALIZATION_FUNCTIONS {
+        for args in [
+            vec![],
+            vec![Value::string(""), n("1")],
+            vec![n("1")],
+            vec![Value::Char('a')],
+        ] {
+            let error = rt.call(Value::Builtin(name), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt.method(n("1"), method, vec![], SITE).is_err());
+        assert!(rt
+            .method(Value::string(""), method, vec![n("1")], SITE)
+            .is_err());
+    }
+    let limit = 16 * 1024 * 1024;
+    let input = "a".repeat(limit);
+    let result = rt
+        .call(
+            Value::Builtin("String.normalize_nfc"),
+            vec![Value::string(&input)],
+            SITE,
+        )
+        .unwrap();
+    let Value::String(result) = result else {
+        panic!("expected a string")
+    };
+    assert_eq!(result.len(), limit);
+    for (name, input) in [
+        ("String.normalize_nfd", "é".repeat(limit / 3 + 1)),
+        ("String.normalize_nfkd", "㍿".repeat(limit / 12 + 1)),
+        ("String.normalize_nfkc", "a".repeat(limit + 1)),
+    ] {
+        let error = rt
+            .call(Value::Builtin(name), vec![Value::string(&input)], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: string construction exceeds the current limit (16777216 UTF-8 bytes)"
+        );
+    }
+}
+
+#[test]
+fn square_roots_preserve_exact_squares_and_handle_inexact_special_values() {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    use number::Number;
+    for (input, expected) in [
+        ("0", "0"),
+        ("1", "1"),
+        ("4", "2"),
+        ("9/16", "3/4"),
+        ("1/100", "1/10"),
+    ] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .square_root()
+            .unwrap()
+            .equals(&Number::parse(expected).unwrap()));
+    }
+    let root = BigRational::new(BigInt::from(10u8).pow(400), BigInt::from(3u8).pow(200));
+    let result = Number::Exact(&root * &root).square_root().unwrap();
+    assert!(matches!(&result, Number::Exact(_)));
+    assert!(result.equals(&Number::Exact(root)));
+    for input in [
+        0.0f64,
+        -0.0,
+        1.0,
+        4.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+    ] {
+        let Number::Inexact(actual) = Number::Inexact(input).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), input.sqrt().to_bits());
+    }
+    let Number::Inexact(nan) = Number::Inexact(f64::NAN).square_root().unwrap() else {
+        panic!()
+    };
+    assert!(nan.is_nan());
+    for input in ["-1", "-1/4", "-1.0", "#neginf"] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .square_root()
+            .unwrap_err()
+            .message
+            .contains("complex results are not implemented"));
+    }
+    for (input, expected) in [("2", std::f64::consts::SQRT_2), ("3/4", 0.75f64.sqrt())] {
+        let Number::Inexact(actual) = Number::parse(input).unwrap().square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn exact_irrational_roots_round_at_binary64_boundaries_without_premature_conversion() {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    use number::Number;
+    let two = BigRational::from_integer(BigInt::from(2));
+    let epsilon = BigRational::new(BigInt::from(1), BigInt::from(1) << 5000usize);
+    let binary = |bits| BigRational::from_float(f64::from_bits(bits)).unwrap();
+    for bits in [
+        0,
+        1,
+        2,
+        0x000f_ffff_ffff_ffff,
+        0x3fef_ffff_ffff_ffff,
+        0x3ff0_0000_0000_0000,
+        0x7fef_ffff_ffff_fffe,
+    ] {
+        let midpoint = (binary(bits) + binary(bits + 1)) / &two;
+        let boundary = &midpoint * &midpoint;
+        // The exactly rational root of the boundary remains exact, even when
+        // the root lies halfway between floats or below the smallest float.
+        assert!(Number::Exact(boundary.clone())
+            .square_root()
+            .unwrap()
+            .equals(&Number::Exact(midpoint)));
+        for (value, expected) in [
+            (&boundary - &epsilon, bits),
+            (&boundary + &epsilon, bits + 1),
+        ] {
+            let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+                panic!()
+            };
+            assert_eq!(actual.to_bits(), expected, "boundary {bits:x}");
+        }
+    }
+    let next_binade = BigRational::from_integer(BigInt::from(1) << 1024usize);
+    let overflow_midpoint = (binary(f64::MAX.to_bits()) + next_binade) / &two;
+    let boundary = &overflow_midpoint * &overflow_midpoint;
+    for (value, expected) in [
+        (&boundary - &epsilon, f64::MAX),
+        (&boundary + &epsilon, f64::INFINITY),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+    let huge = BigInt::from(10u8).pow(400) + BigInt::from(1);
+    for (value, expected) in [
+        (BigRational::from_integer(huge.clone()), 1e200f64),
+        (BigRational::new(BigInt::from(1), huge), 1e-200f64),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn square_root_native_contracts_and_callback_arity_are_source_located() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let function = rt.member(namespace, "sqrt", SITE).unwrap();
+    assert!(rt
+        .call(function.clone(), vec![n("9/16")], SITE)
+        .unwrap()
+        .equals(&n("3/4")));
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("function accepting 2 arguments"));
+    for args in [
+        vec![],
+        vec![n("4"), n("9")],
+        vec![Value::string("4")],
+        vec![Value::Bool(false)],
+        vec![n("-1")],
+        vec![n("#neginf")],
+    ] {
+        let error = rt.call(function.clone(), args, SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+}
+
+#[test]
+fn real_trigonometry_preserves_exact_zero_and_inexact_special_values() {
+    use number::Number;
+    for (name, operation) in [
+        ("sin", f64::sin as fn(f64) -> f64),
+        ("cos", f64::cos),
+        ("tan", f64::tan),
+    ] {
+        let exact = Number::parse("0").unwrap().trigonometric(name).unwrap();
+        assert!(exact.equals(&Number::integer(usize::from(name == "cos"))));
+        for input in [
+            0.0,
+            -0.0,
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            let Number::Inexact(actual) = Number::Inexact(input).trigonometric(name).unwrap()
+            else {
+                panic!()
+            };
+            let expected = operation(input);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{name}({input})");
+            }
+        }
+        for source in ["1/2", "-1/2", "1", "-1", "1e200"] {
+            let input = Number::parse(source).unwrap();
+            let Number::Inexact(actual) = input.trigonometric(name).unwrap() else {
+                panic!()
+            };
+            assert_eq!(actual.to_bits(), operation(input.as_f64()).to_bits());
+        }
+        let huge = Number::Exact(num_rational::BigRational::from_integer(
+            num_bigint::BigInt::from(10u8).pow(400),
+        ));
+        let Number::Inexact(actual) = huge.trigonometric(name).unwrap() else {
+            panic!()
+        };
+        assert!(actual.is_nan());
+        let tiny = Number::Exact(num_rational::BigRational::new(
+            num_bigint::BigInt::from(-1),
+            num_bigint::BigInt::from(10u8).pow(400),
+        ));
+        let Number::Inexact(actual) = tiny.trigonometric(name).unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), operation(-0.0).to_bits());
+    }
+    assert!(Number::integer(0).trigonometric("unknown").is_err());
+}
+
+#[test]
+fn trigonometric_native_functions_validate_unary_callbacks_and_source_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["sin", "cos", "tan"] {
+        let namespace = rt.get(env, "math", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        assert!(rt
+            .call(function.clone(), vec![n("0")], SITE)
+            .unwrap()
+            .equals(&n(if name == "cos" { "1" } else { "0" })));
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("function accepting 2 arguments"));
+        for args in [
+            vec![],
+            vec![n("0"), n("1")],
+            vec![Value::string("0")],
+            vec![Value::Bool(false)],
+            vec![Value::list(vec![])],
+        ] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+    }
+}
+
+#[test]
+fn range_intersections_preserve_bound_positions_inclusion_and_shared_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let intersect = rt.member(namespace, "intersect", SITE).unwrap();
+    for (left, right, expected) in [
+        (op("..", "1", "3"), op("..", "3", "5"), op("..", "3", "3")),
+        (op("..=", "1", "3"), op("..", "3", "5"), op("..=", "3", "3")),
+        (op("..", "1", "3"), op("..", "4", "5"), Value::Bool(false)),
+        (op("..", "3", "3"), op("..=", "1", "3"), op("..", "3", "3")),
+        (op("..", "3", "3"), op("..=", "3", "3"), op("..", "3", "3")),
+        (op("..", "3", "3"), op("..", "4", "4"), Value::Bool(false)),
+        (op("..=", "1", "3"), op("..", "1", "3"), op("..", "1", "3")),
+        (
+            op("..=", "1", "3"),
+            op("..=", "2", "3"),
+            op("..=", "2", "3"),
+        ),
+        (
+            op("..", "-5", "-1"),
+            op("..=", "-3", "0"),
+            op("..", "-3", "-1"),
+        ),
+    ] {
+        let saved = (left.to_string(), right.to_string());
+        assert!(rt
+            .call(intersect.clone(), vec![left.clone(), right.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert!(rt
+            .method(right.clone(), "intersect", vec![left.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert_eq!((left.to_string(), right.to_string()), saved);
+    }
+    let original = op("..=", "2", "4");
+    let only = rt
+        .call(intersect.clone(), vec![original.clone()], SITE)
+        .unwrap();
+    let receiver_only = rt
+        .method(original.clone(), "intersect", vec![], SITE)
+        .unwrap();
+    let (Value::Range(a), Value::Range(b), Value::Range(c)) = (&original, &only, &receiver_only)
+    else {
+        panic!()
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    assert!(std::rc::Rc::ptr_eq(a, c));
+    let from = |rt: &mut Runtime<'_>, value| {
+        rt.call(Value::Builtin("Range.from"), vec![n(value)], SITE)
+            .unwrap()
+    };
+    let lower = from(&mut rt, "1");
+    let upper = from(&mut rt, "5");
+    assert!(rt
+        .call(intersect.clone(), vec![lower.clone(), upper.clone()], SITE)
+        .unwrap()
+        .equals(&upper));
+    assert!(rt
+        .call(
+            intersect.clone(),
+            vec![upper.clone(), lower.clone(), op("..=", "-2", "5")],
+            SITE
+        )
+        .unwrap()
+        .equals(&op("..=", "5", "5")));
+    assert!(rt
+        .call(
+            intersect.clone(),
+            vec![op("..=", "-2", "5"), upper, lower],
+            SITE
+        )
+        .unwrap()
+        .equals(&op("..=", "5", "5")));
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let end = binary("+", huge.clone(), n("5"), SITE).unwrap();
+    let left = binary("..=", huge.clone(), end.clone(), SITE).unwrap();
+    let right = binary("..", huge.clone(), end.clone(), SITE).unwrap();
+    assert!(rt
+        .call(intersect, vec![left, right.clone()], SITE)
+        .unwrap()
+        .equals(&right));
+}
+
+#[test]
+fn range_intersection_validates_after_disjoint_results_and_accepts_variadic_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let intersect = Value::Builtin("Range.intersect");
+    for args in [
+        vec![n("1")],
+        vec![op("..", "1", "2"), op("..", "3", "4"), n("1")],
+        vec![op("..", "1", "2"), Value::Bool(false)],
+    ] {
+        let error = rt.call(intersect.clone(), args, SITE).err().unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a range");
+    }
+    assert!(rt
+        .call(intersect.clone(), vec![], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("at least 1 arguments"));
+    assert!(rt.method(n("1"), "intersect", vec![], SITE).is_err());
+    let sequence = rt
+        .method(op("..", "1", "3"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(rt.call(intersect.clone(), vec![sequence], SITE).is_err());
+    rt.method(Value::list(vec![]), "map", vec![intersect.clone()], SITE)
+        .unwrap();
+    rt.call(
+        Value::Builtin("Function.map"),
+        vec![intersect, Value::list(vec![]), Value::list(vec![])],
+        SITE,
+    )
+    .unwrap();
+}
+
+#[test]
+fn grapheme_counts_and_spans_use_extended_clusters_and_scalar_slice_bounds() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, count, span) in [
+        ("", 0, 0),
+        ("abc", 3, 1),
+        ("éx", 2, 2),
+        ("\r\nx", 2, 2),
+        ("🇯🇵🇺🇸", 2, 2),
+        ("👨‍👩‍👧‍👦!", 2, 7),
+        ("👍🏽a", 2, 2),
+        ("각a", 2, 3),
+        ("1️⃣x", 2, 3),
+        ("\0é", 2, 1),
+        ("́̀x", 2, 2),
+    ] {
+        for (name, expected) in [("grapheme_count", count), ("grapheme_span", span)] {
+            let text = Value::string(text);
+            assert!(rt
+                .method(text.clone(), name, vec![], SITE)
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+            let function = if name == "grapheme_count" {
+                Value::Builtin("String.grapheme_count")
+            } else {
+                Value::Builtin("String.grapheme_span")
+            };
+            assert!(rt
+                .call(function, vec![text], SITE)
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+        }
+    }
+    let text = Value::string("aé🇯🇵z");
+    for (start, end, count, span) in [
+        (0, 6, 4, 1),
+        (1, 6, 3, 2),
+        (1, 2, 1, 1),
+        (2, 3, 1, 1),
+        (3, 5, 1, 2),
+        (4, 6, 2, 1),
+        (6, 6, 0, 0),
+    ] {
+        for (name, expected) in [("grapheme_count", count), ("grapheme_span", span)] {
+            assert!(rt
+                .method(
+                    text.clone(),
+                    name,
+                    vec![n(&start.to_string()), n(&end.to_string())],
+                    SITE
+                )
+                .unwrap()
+                .equals(&n(&expected.to_string())));
+        }
+    }
+    // A long single cluster must be handled without a fixed look-behind limit.
+    let long = format!("a{}b", "́".repeat(10000));
+    assert!(rt
+        .method(Value::string(&long), "grapheme_count", vec![], SITE)
+        .unwrap()
+        .equals(&n("2")));
+    assert!(rt
+        .method(Value::string(&long), "grapheme_span", vec![], SITE)
+        .unwrap()
+        .equals(&n("10001")));
+}
+
+#[test]
+fn grapheme_functions_validate_bounds_types_sources_and_optional_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["grapheme_count", "grapheme_span"] {
+        let namespace = rt.get(env, "String", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for args in [
+            vec![],
+            vec![Value::string("a"), n("0"), n("1"), n("2")],
+            vec![n("1")],
+            vec![Value::string("a"), n("-1")],
+            vec![Value::string("a"), n("0.0")],
+            vec![Value::string("a"), n("1/2")],
+            vec![Value::string("a"), n("2")],
+            vec![Value::string("a"), n("1"), n("0")],
+            vec![Value::string("a"), n("0"), n("2")],
+            vec![Value::string("a"), n(&format!("1{}", "0".repeat(400)))],
+        ] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt.method(n("0"), name, vec![], SITE).is_err());
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![
+                function.clone(),
+                Value::list(vec![]),
+                Value::list(vec![]),
+                Value::list(vec![]),
+            ],
+            SITE,
+        )
+        .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![
+                    function,
+                    Value::list(vec![]),
+                    Value::list(vec![]),
+                    Value::list(vec![]),
+                    Value::list(vec![])
+                ],
+                SITE
+            )
+            .is_err());
+    }
+}
+
+#[test]
+fn inverse_trigonometry_checks_exact_domains_and_preserves_real_identities() {
+    use number::Number;
+    for (op, input) in [("asin", "0"), ("acos", "1"), ("atan", "0")] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .inverse_trigonometric(op)
+            .unwrap()
+            .equals(&Number::integer(0)));
+    }
+    for (op, function) in [
+        ("asin", f64::asin as fn(f64) -> f64),
+        ("acos", f64::acos),
+        ("atan", f64::atan),
+    ] {
+        for value in [-1.0, -0.5, -0.0, 0.0, 0.5, 1.0, f64::NAN] {
+            let Number::Inexact(actual) = Number::Inexact(value).inverse_trigonometric(op).unwrap()
+            else {
+                panic!()
+            };
+            let expected = function(value);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+    for op in ["asin", "acos"] {
+        let denominator = num_bigint::BigInt::from(10u8).pow(400);
+        let near_one =
+            num_rational::BigRational::new(&denominator + num_bigint::BigInt::from(1), denominator);
+        for input in [
+            Number::Exact(near_one.clone()),
+            Number::Exact(-near_one),
+            Number::Inexact(f64::INFINITY),
+            Number::Inexact(f64::NEG_INFINITY),
+        ] {
+            assert!(input
+                .inverse_trigonometric(op)
+                .unwrap_err()
+                .message
+                .contains("complex results"));
+        }
+    }
+    assert!(Number::integer(0).inverse_trigonometric("unknown").is_err());
+}
+
+#[test]
+fn two_argument_atan_scales_exact_coordinates_and_preserves_signed_axes() {
+    use number::Number;
+    let huge = num_bigint::BigInt::from(10u8).pow(400);
+    for scale in [
+        num_rational::BigRational::from_integer(huge.clone()),
+        num_rational::BigRational::new(num_bigint::BigInt::from(1), huge),
+    ] {
+        for (y, x) in [(1, 2), (-1, 2), (1, -2), (-1, -2), (1, 0), (-1, 0), (0, -1)] {
+            let a = Number::Exact(&scale * num_bigint::BigInt::from(y));
+            let b = Number::Exact(&scale * num_bigint::BigInt::from(x));
+            let Number::Inexact(actual) = a.arctangent2(&b).unwrap() else {
+                panic!()
+            };
+            assert!((actual - (y as f64).atan2(x as f64)).abs() < 1e-15);
+        }
+    }
+    assert!(Number::integer(0).arctangent2(&Number::integer(0)).is_err());
+    assert!(Number::integer(0)
+        .arctangent2(&Number::Inexact(0.0))
+        .unwrap()
+        .equals(&Number::integer(0)));
+    for y in [
+        -0.0,
+        0.0,
+        1.0,
+        -1.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        for x in [
+            -0.0,
+            0.0,
+            1.0,
+            -1.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            let Number::Inexact(actual) =
+                Number::Inexact(y).arctangent2(&Number::Inexact(x)).unwrap()
+            else {
+                panic!()
+            };
+            let expected = y.atan2(x);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+}
+
+#[test]
+fn inverse_trigonometry_checks_source_contracts_and_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["asin", "acos", "atan"] {
+        let namespace = rt.get(env, "math", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let sorted = rt.method(Value::list(vec![]), "sort", vec![function.clone()], SITE);
+        assert_eq!(sorted.is_ok(), name == "atan");
+        for args in [
+            vec![],
+            vec![n("0"), n("1"), n("2")],
+            vec![Value::string("0")],
+        ] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unit.rhm:3:7:"));
+        }
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("math.atan"),
+            vec![n("0"), Value::string("1")],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn exponential_preserves_exact_zero_and_float_special_values() {
+    use number::Number;
+    assert!(Number::integer(0).exponential().equals(&Number::integer(1)));
+    for value in [
+        0.0,
+        -0.0,
+        0.5,
+        -0.5,
+        1.0,
+        -1.0,
+        709.0,
+        710.0,
+        -745.0,
+        -746.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        let Number::Inexact(actual) = Number::Inexact(value).exponential() else {
+            panic!()
+        };
+        let expected = value.exp();
+        if expected.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+    }
+    let huge = num_bigint::BigInt::from(10u8).pow(400);
+    for (value, expected) in [
+        (
+            num_rational::BigRational::from_integer(huge.clone()),
+            f64::INFINITY,
+        ),
+        (num_rational::BigRational::from_integer(-huge.clone()), 0.0),
+        (
+            num_rational::BigRational::new(num_bigint::BigInt::from(1), huge),
+            1.0,
+        ),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).exponential() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn native_math_exports_pi_as_a_number_and_exp_as_a_checked_unary_function() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let pi = rt.member(namespace.clone(), "pi", SITE).unwrap();
+    let Value::Number(number::Number::Inexact(value)) = &pi else {
+        panic!("pi must be an inexact number")
+    };
+    assert_eq!(value.to_bits(), std::f64::consts::PI.to_bits());
+    assert!(pi.equals(&rt.member(namespace.clone(), "pi", SITE).unwrap()));
+    assert!(rt.call(pi.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .method(Value::list(vec![]), "map", vec![pi], SITE)
+        .is_err());
+    let function = rt.member(namespace, "exp", SITE).unwrap();
+    assert!(rt
+        .call(function.clone(), vec![n("0")], SITE)
+        .unwrap()
+        .equals(&n("1")));
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+        .is_err());
+    for args in [
+        vec![],
+        vec![n("0"), n("1")],
+        vec![Value::string("0")],
+        vec![Value::Bool(false)],
+    ] {
+        let error = rt.call(function.clone(), args, SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+}
+
+#[test]
+fn real_logarithms_preserve_exact_identities_float_behavior_and_domain_errors() {
+    use number::Number;
+    assert!(Number::integer(1)
+        .logarithm(None)
+        .unwrap()
+        .equals(&Number::integer(0)));
+    for value in [
+        0.0,
+        -0.0,
+        0.5,
+        1.0,
+        2.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        let input = Number::Inexact(value);
+        let Number::Inexact(actual) = input.logarithm(None).unwrap() else {
+            panic!()
+        };
+        let expected = value.ln();
+        if expected.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+        for base in [0.0, -0.0, 0.5, 1.0, 2.0, f64::INFINITY, f64::NAN] {
+            let Number::Inexact(actual) = input.logarithm(Some(&Number::Inexact(base))).unwrap()
+            else {
+                panic!()
+            };
+            let expected = value.ln() / base.ln();
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+    for input in ["0", "-1", "-1/2", "#neginf"] {
+        assert!(Number::parse(input).unwrap().logarithm(None).is_err());
+    }
+    for base in ["0", "1", "-1", "#neginf"] {
+        assert!(Number::integer(2)
+            .logarithm(Some(&Number::parse(base).unwrap()))
+            .is_err());
+    }
+    assert!(Number::integer(1)
+        .logarithm(Some(&Number::Inexact(f64::NAN)))
+        .unwrap()
+        .equals(&Number::integer(0)));
+    assert!(binary("/", n("1.0"), n("0.0"), SITE)
+        .unwrap()
+        .equals(&n("#inf")));
+    assert!(binary("/", n("1"), n("0"), SITE).is_err());
+}
+
+#[test]
+fn exact_logarithms_scale_overflowing_and_underflowing_inputs_before_host_math() {
+    use number::Number;
+    let ten = num_bigint::BigInt::from(10u8).pow(400);
+    for (input, expected) in [
+        (
+            num_rational::BigRational::from_integer(ten.clone()),
+            400.0 * 10.0f64.ln(),
+        ),
+        (
+            num_rational::BigRational::new(num_bigint::BigInt::from(1), ten),
+            -400.0 * 10.0f64.ln(),
+        ),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(input).logarithm(None).unwrap() else {
+            panic!()
+        };
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let two = num_bigint::BigInt::from(1) << 4096usize;
+    let large = Number::Exact(num_rational::BigRational::from_integer(two.clone()));
+    let small = Number::Exact(num_rational::BigRational::new(
+        num_bigint::BigInt::from(1),
+        two,
+    ));
+    for (input, expected) in [
+        (large, 4096.0 * std::f64::consts::LN_2),
+        (small, -4096.0 * std::f64::consts::LN_2),
+    ] {
+        let Number::Inexact(actual) = input.logarithm(None).unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+    // Ordinary finite exact conversion retains its documented binary64 rounding.
+    let denominator = num_bigint::BigInt::from(1) << 100usize;
+    let near = Number::Exact(num_rational::BigRational::new(
+        &denominator + num_bigint::BigInt::from(1),
+        denominator,
+    ));
+    assert!(near.logarithm(None).unwrap().equals(&Number::Inexact(0.0)));
+}
+
+#[test]
+fn logarithm_callbacks_and_errors_preserve_optional_arity_and_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let log = rt.member(namespace, "log", SITE).unwrap();
+    assert!(rt
+        .call(log.clone(), vec![n("1")], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    rt.method(Value::list(vec![]), "map", vec![log.clone()], SITE)
+        .unwrap();
+    rt.method(Value::list(vec![]), "sort", vec![log.clone()], SITE)
+        .unwrap();
+    for args in [
+        vec![],
+        vec![n("1"), n("2"), n("3")],
+        vec![Value::string("1")],
+        vec![n("1"), Value::string("2")],
+        vec![n("0")],
+        vec![n("-1")],
+        vec![n("2"), n("1")],
+    ] {
+        assert!(rt
+            .call(log.clone(), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .starts_with("unit.rhm:3:7:"));
+    }
+}
+
+#[test]
+fn finite_range_constructor_values_match_operators_and_keep_arbitrary_precision() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (name, op) in [("from_to", ".."), ("from_to_inclusive", "..=")] {
+        let namespace = rt.get(env, "Range", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for (start, end) in [("1", "3"), ("-5", "-1"), ("0", "0"), ("4/2", "6/2")] {
+            let a = n(start);
+            let b = n(end);
+            assert!(rt
+                .call(function.clone(), vec![a.clone(), b.clone()], SITE)
+                .unwrap()
+                .equals(&binary(op, a, b, SITE).unwrap()));
+        }
+        let huge = n(&format!("1{}", "0".repeat(400)));
+        let end = binary("+", huge.clone(), n("2"), SITE).unwrap();
+        let range = rt
+            .call(function, vec![huge.clone(), end.clone()], SITE)
+            .unwrap();
+        assert!(range.equals(&binary(op, huge, end, SITE).unwrap()));
+        let values = rt.method(range, "to_list", vec![], SITE).unwrap();
+        assert!(rt
+            .method(values, "length", vec![], SITE)
+            .unwrap()
+            .equals(&n(if op == ".." { "2" } else { "3" })));
+    }
+}
+
+#[test]
+fn finite_range_constructor_contracts_validate_bounds_and_two_argument_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["from_to", "from_to_inclusive"] {
+        let namespace = rt.get(env, "Range", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for args in [
+            vec![],
+            vec![n("1")],
+            vec![n("1"), n("2"), n("3")],
+            vec![n("3"), n("1")],
+            vec![n("1.0"), n("3")],
+            vec![n("1"), n("3/2")],
+            vec![n("1"), Value::string("3")],
+            vec![n("#inf"), n("3")],
+        ] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt
+            .method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .is_err());
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![function, Value::list(vec![]), Value::list(vec![])],
+            SITE,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn character_iso_control_classifies_every_unicode_scalar_in_both_call_forms() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..=0x10ffff {
+        let Some(c) = char::from_u32(scalar) else {
+            continue;
+        };
+        let expected = Value::Bool(scalar < 32 || (127..160).contains(&scalar));
+        let receiver = rt
+            .method(Value::Char(c), "is_iso_control", vec![], SITE)
+            .unwrap();
+        let function = rt
+            .call(
+                Value::Builtin("Char.is_iso_control"),
+                vec![Value::Char(c)],
+                SITE,
+            )
+            .unwrap();
+        assert!(receiver.equals(&expected), "U+{scalar:04X}");
+        assert!(function.equals(&expected), "U+{scalar:04X}");
+    }
+}
+
+#[test]
+fn character_iso_control_rejects_wrong_types_and_arity_with_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [
+        vec![],
+        vec![Value::Char('a'), Value::Char('b')],
+        vec![n("0")],
+        vec![Value::string("a")],
+    ] {
+        let error = rt
+            .call(Value::Builtin("Char.is_iso_control"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+    }
+    assert!(rt.method(n("0"), "is_iso_control", vec![], SITE).is_err());
+    assert!(rt
+        .method(Value::Char('a'), "is_iso_control", vec![n("0")], SITE)
+        .is_err());
+}
+
+#[test]
+fn real_components_preserve_exact_numbers_and_classify_huge_and_tiny_angles() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for text in [
+        "0".to_owned(),
+        "1".to_owned(),
+        "-1".to_owned(),
+        "2/3".to_owned(),
+        "-2/3".to_owned(),
+        format!("1{}", "0".repeat(400)),
+        format!("-1{}", "0".repeat(400)),
+        format!("1/1{}", "0".repeat(400)),
+        format!("-1/1{}", "0".repeat(400)),
+    ] {
+        let input = n(&text);
+        let real = rt
+            .call(Value::Builtin("math.real_part"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(real.equals(&input), "{text}");
+        let imaginary = rt
+            .call(Value::Builtin("math.imag_part"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(imaginary.equals(&n("0")));
+        let magnitude = rt
+            .call(Value::Builtin("math.magnitude"), vec![input.clone()], SITE)
+            .unwrap();
+        assert!(magnitude.equals(&n(text.trim_start_matches('-'))));
+        let angle = rt.call(Value::Builtin("math.angle"), vec![input], SITE);
+        if text == "0" {
+            assert_eq!(
+                angle.err().unwrap().to_string(),
+                "unit.rhm:3:7: math.angle is undefined for exact zero"
+            );
+        } else {
+            assert!(angle.unwrap().equals(&if text.starts_with('-') {
+                Value::Number(number::Number::Inexact(std::f64::consts::PI))
+            } else {
+                n("0")
+            }));
+        }
+    }
+}
+
+#[test]
+fn real_components_preserve_float_bits_and_signed_zero_phase() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for x in [
+        0.0_f64,
+        -0.0,
+        1.0,
+        -1.0,
+        f64::from_bits(1),
+        -f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        -f64::MAX,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0x7ff8000000000123),
+        f64::from_bits(0xfff8000000000456),
+    ] {
+        let input = Value::Number(number::Number::Inexact(x));
+        let real = rt
+            .call(Value::Builtin("math.real_part"), vec![input.clone()], SITE)
+            .unwrap();
+        let Value::Number(number::Number::Inexact(real)) = real else {
+            panic!("real part must stay inexact")
+        };
+        assert_eq!(real.to_bits(), x.to_bits());
+        assert!(rt
+            .call(Value::Builtin("math.imag_part"), vec![input.clone()], SITE)
+            .unwrap()
+            .equals(&n("0")));
+        let magnitude = rt
+            .call(Value::Builtin("math.magnitude"), vec![input.clone()], SITE)
+            .unwrap();
+        let Value::Number(number::Number::Inexact(magnitude)) = magnitude else {
+            panic!("magnitude must stay inexact")
+        };
+        assert_eq!(magnitude.to_bits(), x.abs().to_bits());
+        let angle = rt
+            .call(Value::Builtin("math.angle"), vec![input], SITE)
+            .unwrap();
+        if x.is_nan() {
+            assert!(matches!(angle, Value::Number(number::Number::Inexact(a)) if a.is_nan()));
+        } else if x.is_sign_negative() {
+            assert!(angle.equals(&Value::Number(number::Number::Inexact(
+                std::f64::consts::PI
+            ))));
+        } else {
+            assert!(angle.equals(&n("0")));
+        }
+    }
+}
+
+#[test]
+fn real_components_validate_unary_arity_and_number_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for name in [
+        "math.real_part",
+        "math.imag_part",
+        "math.magnitude",
+        "math.angle",
+    ] {
+        for args in [
+            vec![],
+            vec![n("1"), n("2")],
+            vec![Value::Bool(false)],
+            vec![Value::string("1")],
+            vec![Value::list(vec![])],
+        ] {
+            let error = rt
+                .call(Value::Builtin(name), args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn inline_type_check_helper_uses_primitive_predicates_and_returns_unit() {
+    for (value, annotation) in [
+        (Value::Void, "Any"),
+        (Value::Void, "True"),
+        (Value::Bool(false), "False"),
+        (n("1/2"), "Rational"),
+        (n("-0.0"), "Flonum"),
+        (n("#nan"), "Number"),
+        (Value::list(vec![n("1")]), "NonemptyList"),
+    ] {
+        check_type(value, annotation, SITE).unwrap();
+    }
+}
+
+#[test]
+fn inline_type_check_helper_reports_annotation_value_and_check_location() {
+    for (value, annotation, expected) in [
+        (n("1.0"), "Int", "check failed: expected Int; given 1.0"),
+        (
+            Value::string("wrong"),
+            "Number",
+            "check failed: expected Number; given \"wrong\"",
+        ),
+        (
+            Value::list(vec![]),
+            "NonemptyList",
+            "check failed: expected NonemptyList; given []",
+        ),
+        (
+            Value::Void,
+            "Never",
+            "check failed: expected Never; given #void",
+        ),
+        (
+            n("0"),
+            "Missing",
+            "unsupported primitive annotation Missing",
+        ),
+    ] {
+        let error = check_type(value, annotation, SITE).unwrap_err();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: {expected}"));
+    }
+}
+
+#[test]
+fn signed_numeric_annotations_match_exact_float_and_nonnumeric_boundaries() {
+    let names = [
+        "PosInt",
+        "NegInt",
+        "NonnegInt",
+        "PosReal",
+        "NegReal",
+        "NonnegReal",
+    ];
+    for (value, expected) in [
+        (n("0"), [false, false, true, false, false, true]),
+        (n("1"), [true, false, true, true, false, true]),
+        (n("-1"), [false, true, false, false, true, false]),
+        (n("1/2"), [false, false, false, true, false, true]),
+        (n("-1/2"), [false, false, false, false, true, false]),
+        (n("1.0"), [false, false, false, true, false, true]),
+        (n("-1.0"), [false, false, false, false, true, false]),
+        (n("0.0"), [false, false, false, false, false, true]),
+        (n("-0.0"), [false, false, false, false, false, true]),
+        (n("#inf"), [false, false, false, true, false, true]),
+        (n("#neginf"), [false, false, false, false, true, false]),
+        (n("#nan"), [false; 6]),
+        (Value::Bool(true), [false; 6]),
+        (Value::string("1"), [false; 6]),
+        (Value::Char('1'), [false; 6]),
+        (Value::list(vec![]), [false; 6]),
+        (Value::Void, [false; 6]),
+    ] {
+        for (name, expected) in names.into_iter().zip(expected) {
+            assert_eq!(
+                annotation_matches(&value, name).unwrap(),
+                expected,
+                "{name}: {value}"
+            );
+        }
+        assert_eq!(
+            annotation_matches(&value, "NonnegInt").unwrap(),
+            annotation_matches(&value, "Nat").unwrap()
+        );
+    }
+}
+
+#[test]
+fn signed_numeric_annotations_do_not_round_exact_extremes_or_float_subnormals() {
+    for (text, positive, integer) in [
+        (format!("1{}", "0".repeat(400)), true, true),
+        (format!("-1{}", "0".repeat(400)), false, true),
+        (format!("1/1{}", "0".repeat(400)), true, false),
+        (format!("-1/1{}", "0".repeat(400)), false, false),
+    ] {
+        let value = n(&text);
+        assert_eq!(annotation_matches(&value, "PosReal").unwrap(), positive);
+        assert_eq!(annotation_matches(&value, "NegReal").unwrap(), !positive);
+        assert_eq!(
+            annotation_matches(&value, "PosInt").unwrap(),
+            positive && integer
+        );
+        assert_eq!(
+            annotation_matches(&value, "NegInt").unwrap(),
+            !positive && integer
+        );
+        assert_eq!(annotation_matches(&value, "NonnegReal").unwrap(), positive);
+    }
+    for bits in [
+        1_u64,
+        0x8000000000000001,
+        0x7fefffffffffffff,
+        0xffefffffffffffff,
+    ] {
+        let x = f64::from_bits(bits);
+        let value = Value::Number(number::Number::Inexact(x));
+        let name = if x.is_sign_positive() {
+            "PosReal"
+        } else {
+            "NegReal"
+        };
+        let checked = check_annotation(value, name, SITE).unwrap();
+        let Value::Number(number::Number::Inexact(x)) = checked else {
+            panic!()
+        };
+        assert_eq!(x.to_bits(), bits);
+    }
+    let checked = check_annotation(n("-0.0"), "NonnegReal", SITE).unwrap();
+    assert!(checked.equals(&n("-0.0")));
+}
+
+#[test]
+fn checked_tail_transfers_run_on_a_small_rust_stack() {
+    fn countdown(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let step = if args[0].equals(&n("0")) {
+            Step::Return(n("1"))
+        } else {
+            Step::TailCall {
+                function: rt.get(env, "countdown", SITE)?,
+                args: vec![binary("-", args[0].clone(), n("1"), SITE)?],
+                site: SITE,
+            }
+        };
+        check_result_step(step, "PosInt", SITE)
+    }
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            let mut output = Vec::new();
+            let mut rt = Runtime::new(&mut output);
+            let env = rt.scope(None);
+            let function = Value::function(1, env, countdown);
+            rt.bind(env, "countdown", function.clone());
+            assert!(rt
+                .call(function, vec![n("20000")], SITE)
+                .unwrap()
+                .equals(&n("1")));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn checked_tail_results_include_builtins_compositions_and_inner_first_failure_sites() {
+    const INNER: Site = Site {
+        file: "inner.rhm",
+        line: 2,
+        column: 4,
+    };
+    const OUTER: Site = Site {
+        file: "outer.rhm",
+        line: 3,
+        column: 5,
+    };
+    fn inner_failure(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let step = Step::TailCall {
+            function: Value::Builtin("List"),
+            args: vec![],
+            site: SITE,
+        };
+        check_result_step(check_result_step(step, "String", INNER)?, "Int", OUTER)
+    }
+    fn outer_failure(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let step = Step::TailCall {
+            function: Value::Builtin("List"),
+            args: vec![],
+            site: SITE,
+        };
+        check_result_step(check_result_step(step, "List", INNER)?, "Int", OUTER)
+    }
+    fn composed(rt: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let function = rt.compose(Value::Builtin("List"), Value::Builtin("List"), SITE)?;
+        check_result_step(
+            Step::TailCall {
+                function,
+                args: vec![],
+                site: SITE,
+            },
+            "Int",
+            OUTER,
+        )
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (code, expected) in [
+        (
+            inner_failure as Code,
+            "inner.rhm:2:4: function result annotation failed: expected String; given []",
+        ),
+        (
+            outer_failure as Code,
+            "outer.rhm:3:5: function result annotation failed: expected Int; given []",
+        ),
+        (
+            composed as Code,
+            "outer.rhm:3:5: function result annotation failed: expected Int; given [[]]",
+        ),
+    ] {
+        let function = Value::function(0, env, code);
+        for _ in 0..300 {
+            assert_eq!(
+                rt.call(function.clone(), vec![], SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                expected
+            );
+            assert!(rt
+                .call(Value::Builtin("List"), vec![], SITE)
+                .unwrap()
+                .equals(&Value::list(vec![])));
+        }
+    }
+}
+
+#[test]
+fn checked_immediate_steps_preserve_values_and_report_direct_contract_failures() {
+    for value in [n("-0.0"), n("#nan"), Value::list(vec![n("1")])] {
+        let step = check_result_step(Step::Return(value.clone()), "Any", SITE).unwrap();
+        let Step::Return(checked) = step else {
+            panic!()
+        };
+        assert!(checked.equals(&value));
+    }
+    let error = check_result_step(Step::Return(n("1.0")), "Int", SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: function result annotation failed: expected Int; given 1.0"
+    );
+}
+
+#[test]
+fn list_sequence_wrappers_share_storage_keep_identity_and_fresh_fused_cursors() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let list = Value::list(vec![Value::string("λ"), n("2"), Value::list(vec![n("3")])]);
+    let Value::List(storage) = &list else {
+        panic!()
+    };
+    assert_eq!(Rc::strong_count(storage), 1);
+    let sequence = rt
+        .method(list.clone(), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert!(sequence.equals(&sequence.clone()));
+    assert!(!sequence.equals(
+        &rt.method(list.clone(), "to_sequence", vec![], SITE)
+            .unwrap()
+    ));
+    assert!(!sequence.equals(&list));
+    assert!(!annotation_matches(&sequence, "List").unwrap());
+    assert!(!annotation_matches(&sequence, "NonemptyList").unwrap());
+    let mut left = iteration_sequence(sequence.clone(), SITE).unwrap();
+    let mut right = iteration_sequence(sequence.clone(), SITE).unwrap();
+    assert_eq!(Rc::strong_count(storage), 4);
+    assert!(left.next().unwrap().equals(&storage[0]));
+    assert!(left.next().unwrap().equals(&storage[1]));
+    assert!(right.next().unwrap().equals(&storage[0]));
+    assert!(left.next().unwrap().equals(&storage[2]));
+    assert!(left.next().is_none());
+    assert!(left.next().is_none());
+    assert_eq!(right.count(), 2);
+    drop(left);
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert_eq!(
+        iteration_sequence(sequence.clone(), SITE).unwrap().count(),
+        3
+    );
+    assert_eq!(sequence.to_string(), "Sequence.make(...)");
+}
+
+#[test]
+fn list_sequence_empty_cursors_and_contracts_preserve_other_sequence_dispatch() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let empty = rt
+        .method(Value::list(vec![]), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(iteration_sequence(empty, SITE).unwrap().next().is_none());
+    let string = rt
+        .method(Value::string("λ😀"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(iteration_sequence(string, SITE).unwrap().count(), 2);
+    let range = binary("..", n("1"), n("4"), SITE).unwrap();
+    let range = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    assert_eq!(iteration_sequence(range, SITE).unwrap().count(), 3);
+    let error = rt
+        .method(n("1"), "to_sequence", vec![], SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: to_sequence expects a list, string or range"
+    );
+    assert!(rt
+        .method(Value::list(vec![]), "to_sequence", vec![n("1")], SITE)
+        .is_err());
+}
+
+#[test]
+fn sequence_annotations_match_iterable_values_without_instantiating_or_copying_them() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for source in [
+        Value::list(vec![]),
+        Value::list(vec![Value::Bool(false), Value::Void]),
+        Value::string(""),
+        Value::string("λ😀"),
+        binary("..", n("2"), n("2"), SITE).unwrap(),
+        binary("..", n("1"), n("4"), SITE).unwrap(),
+        rt.call(Value::Builtin("Range.from"), vec![n("0")], SITE)
+            .unwrap(),
+    ] {
+        let wrapper = rt
+            .method(source.clone(), "to_sequence", vec![], SITE)
+            .unwrap();
+        for original in [source, wrapper] {
+            assert!(annotation_matches(&original, "Sequence").unwrap());
+            for checked in [
+                check_annotation(original.clone(), "Sequence", SITE).unwrap(),
+                check_parameter_annotation(original.clone(), "Sequence", SITE).unwrap(),
+                check_result_annotation(original.clone(), "Sequence", SITE).unwrap(),
+            ] {
+                assert!(checked.equals(&original));
+                let shared = match (&original, &checked) {
+                    (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
+                    (Value::String(a), Value::String(b)) => Rc::ptr_eq(a, b),
+                    (Value::Range(a), Value::Range(b)) => Rc::ptr_eq(a, b),
+                    (Value::ListSequence(a), Value::ListSequence(b)) => Rc::ptr_eq(a, b),
+                    (Value::StringSequence(a), Value::StringSequence(b)) => Rc::ptr_eq(a, b),
+                    (Value::RangeSequence(a), Value::RangeSequence(b)) => Rc::ptr_eq(a, b),
+                    _ => false,
+                };
+                assert!(shared);
+                assert!(iteration_sequence(checked, SITE).is_ok());
+            }
+            check_type(original.clone(), "Sequence", SITE).unwrap();
+            let mut cursor = iteration_sequence(original.clone(), SITE).unwrap();
+            let first = cursor.next();
+            check_annotation(original.clone(), "Sequence", SITE).unwrap();
+            let again = iteration_sequence(original, SITE).unwrap().next();
+            assert!(match (first, again) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.equals(&b),
+                _ => false,
+            });
+        }
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn sequence_annotations_reject_noniterables_with_the_original_contract_context() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let function = Value::function(1, env, |_, _, _| Ok(Step::Return(Value::Void)));
+    let composed = rt
+        .compose(function.clone(), function.clone(), SITE)
+        .unwrap();
+    for value in [
+        n("0"),
+        n("1.0"),
+        Value::Bool(false),
+        Value::Bool(true),
+        Value::Void,
+        Value::Char('λ'),
+        Value::Symbol("s".into()),
+        Value::Keyword("k".into()),
+        Value::Builtin("List"),
+        function,
+        composed,
+        rt.get(env, "math", SITE).unwrap(),
+    ] {
+        assert!(!annotation_matches(&value, "Sequence").unwrap());
+        assert!(iteration_sequence(value.clone(), SITE).is_err());
+        for (result, context) in [
+            (
+                check_annotation(value.clone(), "Sequence", SITE),
+                "annotation check failed",
+            ),
+            (
+                check_parameter_annotation(value.clone(), "Sequence", SITE),
+                "function parameter annotation failed",
+            ),
+            (
+                check_result_annotation(value.clone(), "Sequence", SITE),
+                "function result annotation failed",
+            ),
+        ] {
+            let error = result.err().unwrap().to_string();
+            assert!(error.starts_with("unit.rhm:3:7: "), "{error}");
+            assert!(
+                error.contains(&format!("{context}: expected Sequence; given")),
+                "{error}"
+            );
+        }
+        assert!(check_type(value, "Sequence", SITE)
+            .unwrap_err()
+            .to_string()
+            .contains("check failed: expected Sequence"));
+    }
+    assert!(annotation_matches(&Value::list(vec![]), "Sequenceable").is_err());
+}
+
+#[test]
+fn integer_string_formatter_preserves_exact_precision_sign_and_unary_callback_metadata() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    let formatter = rt.member(namespace, "from_int", SITE).unwrap();
+    for (source, expected) in [
+        ("0", "0"),
+        ("-0", "0"),
+        ("-42", "-42"),
+        ("+42", "42"),
+        ("0xff", "255"),
+        ("-0x100", "-256"),
+        ("6/3", "2"),
+        ("9007199254740993", "9007199254740993"),
+        ("-18446744073709551616", "-18446744073709551616"),
+    ] {
+        let value = rt.call(formatter.clone(), vec![n(source)], SITE).unwrap();
+        assert!(matches!(value, Value::String(_)));
+        assert_eq!(value.to_string(), expected);
+    }
+    for expected in [
+        format!("1{}7", "0".repeat(400)),
+        format!("-9{}1", "0".repeat(400)),
+    ] {
+        assert_eq!(
+            rt.call(formatter.clone(), vec![n(&expected)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    let mapped = rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![formatter.clone(), Value::list(vec![n("1"), n("-2")])],
+            SITE,
+        )
+        .unwrap();
+    assert!(mapped.equals(&Value::list(vec![Value::string("1"), Value::string("-2")])));
+    // Callback arity validation occurs even when there are no elements.
+    for args in [
+        vec![formatter.clone(), Value::list(vec![]), Value::list(vec![])],
+        vec![formatter],
+    ] {
+        assert!(rt.call(Value::Builtin("Function.map"), args, SITE).is_err());
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn integer_string_formatter_rejects_inexact_numbers_nonintegers_and_wrong_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for value in [
+        n("1.0"),
+        n("-0.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::string("1"),
+        Value::Char('1'),
+        Value::Bool(false),
+        Value::Void,
+        Value::list(vec![]),
+        Value::Builtin("List"),
+    ] {
+        let error = rt
+            .call(Value::Builtin("String.from_int"), vec![value], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: String.from_int expected an exact integer"
+        );
+    }
+    for args in [vec![], vec![n("1"), n("2")]] {
+        let error = rt
+            .call(Value::Builtin("String.from_int"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.starts_with("unit.rhm:3:7: expected 1 arguments; got"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn mutable_boxes_share_identity_and_preserve_arbitrary_values_and_short_borrows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let box_value = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let alias = box_value.clone();
+    assert!(box_value.equals(&alias));
+    assert!(!box_value.equals(&rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap()));
+    for annotation in ["Box", "MutableBox"] {
+        assert!(check_annotation(box_value.clone(), annotation, SITE)
+            .unwrap()
+            .equals(&alias));
+    }
+    for annotation in ["List", "Sequence", "Function", "Number"] {
+        assert!(!annotation_matches(&box_value, annotation).unwrap());
+    }
+    let contents = Value::list(vec![Value::string("λ"), Value::Bool(false)]);
+    rt.assign_box(alias.clone(), contents.clone(), SITE)
+        .unwrap();
+    let retrieved = rt.member(box_value.clone(), "value", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (&contents, &retrieved) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, b));
+    // A property is a stored value, not a bound method; call dispatch returns
+    // the original callback and releases the borrow before it can mutate the box.
+    let callback = Value::Builtin("Box");
+    rt.assign_box(alias.clone(), callback.clone(), SITE)
+        .unwrap();
+    let target = rt.call_member(&box_value, "value", SITE).unwrap().unwrap();
+    assert!(target.equals(&callback));
+    let nested = rt.call(target, vec![alias.clone()], SITE).unwrap();
+    assert!(rt.member(nested, "value", SITE).unwrap().equals(&alias));
+    // Self-reference is valid, with identity comparison and an opaque printer.
+    rt.assign_box(alias.clone(), box_value.clone(), SITE)
+        .unwrap();
+    assert!(rt
+        .member(alias.clone(), "value", SITE)
+        .unwrap()
+        .equals(&box_value));
+    assert_eq!(alias.to_string(), "Box(...)");
+    assert_eq!(Value::list(vec![alias.clone()]).to_string(), "[Box(...)]");
+    // Break the cycle explicitly; this runtime has no cycle collector yet.
+    rt.assign_box(alias, Value::Void, SITE).unwrap();
+    assert!(output.is_empty());
+}
+
+#[test]
+fn mutable_box_arity_wrong_receivers_and_annotations_report_source_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [vec![], vec![n("1"), n("2")]] {
+        assert!(rt
+            .call(Value::Builtin("Box"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 1 arguments"));
+    }
+    for value in [
+        n("1"),
+        Value::Void,
+        Value::list(vec![]),
+        Value::Builtin("Box"),
+    ] {
+        assert_eq!(
+            rt.member(value.clone(), "value", SITE)
+                .err()
+                .unwrap()
+                .to_string(),
+            "unit.rhm:3:7: box property expected a box"
+        );
+        assert_eq!(
+            rt.assign_box(value.clone(), n("2"), SITE)
+                .unwrap_err()
+                .to_string(),
+            "unit.rhm:3:7: box property assignment expected a mutable box"
+        );
+        for annotation in ["Box", "MutableBox"] {
+            assert!(!annotation_matches(&value, annotation).unwrap());
+            assert!(check_parameter_annotation(value.clone(), annotation, SITE).is_err());
+            assert!(check_result_annotation(value.clone(), annotation, SITE).is_err());
+        }
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![
+                Value::Builtin("Box"),
+                Value::list(vec![]),
+                Value::list(vec![])
+            ],
+            SITE
+        )
+        .is_err());
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.bind(env, "value", n("42"));
+    assert!(rt.member(module, "value", SITE).unwrap().equals(&n("42")));
+}
+
+#[test]
+fn box_snapshots_reuse_immutable_identity_and_copies_are_fresh_mutable_shallow_cells() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let contents = Value::list(vec![Value::string("λ"), n("2")]);
+    let source = rt
+        .call(Value::Builtin("Box"), vec![contents.clone()], SITE)
+        .unwrap();
+    let frozen = rt.method(source.clone(), "snapshot", vec![], SITE).unwrap();
+    let again = rt.method(frozen.clone(), "snapshot", vec![], SITE).unwrap();
+    let copied = rt.method(frozen.clone(), "copy", vec![], SITE).unwrap();
+    let second_copy = rt.method(source.clone(), "copy", vec![], SITE).unwrap();
+    let (Value::Box(a), Value::Box(b), Value::Box(c), Value::Box(d)) =
+        (&source, &frozen, &again, &copied)
+    else {
+        panic!()
+    };
+    assert!(!Rc::ptr_eq(a, b));
+    assert!(Rc::ptr_eq(b, c));
+    assert!(!Rc::ptr_eq(b, d));
+    assert!(!copied.equals(&source));
+    assert!(!copied.equals(&second_copy));
+    for cell in [source.clone(), frozen.clone(), copied.clone()] {
+        let value = rt.member(cell, "value", SITE).unwrap();
+        let (Value::List(a), Value::List(b)) = (&contents, &value) else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(a, b));
+    }
+    for (value, mutable) in [
+        (source.clone(), true),
+        (frozen.clone(), false),
+        (copied.clone(), true),
+    ] {
+        assert!(annotation_matches(&value, "Box").unwrap());
+        assert_eq!(annotation_matches(&value, "MutableBox").unwrap(), mutable);
+        assert_eq!(
+            annotation_matches(&value, "ImmutableBox").unwrap(),
+            !mutable
+        );
+        let annotation = if mutable {
+            "MutableBox"
+        } else {
+            "ImmutableBox"
+        };
+        assert!(check_result_annotation(value.clone(), annotation, SITE)
+            .unwrap()
+            .equals(&value));
+    }
+    rt.assign_box(source.clone(), n("3"), SITE).unwrap();
+    rt.assign_box(copied.clone(), n("4"), SITE).unwrap();
+    assert!(rt
+        .member(frozen.clone(), "value", SITE)
+        .unwrap()
+        .equals(&contents));
+    assert!(rt.member(copied, "value", SITE).unwrap().equals(&n("4")));
+    assert_eq!(
+        rt.assign_box(frozen.clone(), n("9"), SITE)
+            .unwrap_err()
+            .to_string(),
+        "unit.rhm:3:7: cannot assign to an immutable box"
+    );
+    assert!(rt
+        .member(frozen.clone(), "value", SITE)
+        .unwrap()
+        .equals(&contents));
+    assert_eq!(frozen.to_string(), "Box(...)");
+    assert!(output.is_empty());
+}
+
+#[test]
+fn immutable_box_equality_checks_contents_and_stops_at_mutable_identity_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    fn freeze(rt: &mut Runtime<'_>, value: Value) -> Value {
+        let cell = rt.call(Value::Builtin("Box"), vec![value], SITE).unwrap();
+        rt.method(cell, "snapshot", vec![], SITE).unwrap()
+    }
+    let a = freeze(&mut rt, Value::list(vec![n("1"), Value::string("a")]));
+    let b = freeze(&mut rt, Value::list(vec![n("1"), Value::string("a")]));
+    assert!(a.equals(&b));
+    assert!(freeze(&mut rt, a).equals(&freeze(&mut rt, b)));
+    assert!(!freeze(&mut rt, n("1")).equals(&freeze(&mut rt, n("1.0"))));
+    let child = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let other = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    assert!(!freeze(&mut rt, child.clone()).equals(&freeze(&mut rt, other)));
+    // Snapshots preserve a mutable child by identity, even when the child
+    // points back to the containing immutable snapshot.
+    let left = freeze(&mut rt, child.clone());
+    rt.assign_box(child.clone(), left.clone(), SITE).unwrap();
+    let right = freeze(&mut rt, child.clone());
+    assert!(left.equals(&right));
+    assert!(rt.member(left, "value", SITE).unwrap().equals(&child));
+    rt.assign_box(child, Value::Void, SITE).unwrap();
+    for name in ["copy", "snapshot"] {
+        assert!(rt
+            .method(n("1"), name, vec![], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("box copy/snapshot expected a box"));
+        assert!(rt
+            .method(right.clone(), name, vec![n("1")], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 0 arguments; got 1"));
+    }
+    assert!(!annotation_matches(&Value::Void, "ImmutableBox").unwrap());
+}
+
+#[test]
+fn box_namespace_prefix_lookup_keeps_constructor_aliases_and_lexical_shadows_distinct() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let constructor = rt.get(env, "Box", SITE).unwrap();
+    assert!(constructor.equals(&Value::Builtin("Box")));
+    assert!(rt.member(constructor, "value", SITE).is_err());
+    let prefix = rt.get_member_prefix(env, "Box", SITE).unwrap();
+    let get = rt.member(prefix.clone(), "value", SITE).unwrap();
+    let copy = rt.member(prefix.clone(), "copy", SITE).unwrap();
+    let freeze = rt.member(prefix, "snapshot", SITE).unwrap();
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![Value::list(vec![n("1")])], SITE)
+        .unwrap();
+    assert!(rt
+        .call(get.clone(), vec![cell.clone()], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("1")])));
+    assert!(matches!(
+        rt.call(get.clone(), vec![cell.clone(), n("2")], SITE)
+            .unwrap(),
+        Value::Void
+    ));
+    assert!(rt
+        .member(cell.clone(), "value", SITE)
+        .unwrap()
+        .equals(&n("2")));
+    let frozen = rt.call(freeze, vec![cell.clone()], SITE).unwrap();
+    assert!(annotation_matches(&frozen, "ImmutableBox").unwrap());
+    let copied = rt.call(copy, vec![frozen.clone()], SITE).unwrap();
+    assert!(annotation_matches(&copied, "MutableBox").unwrap());
+    assert!(!copied.equals(&cell));
+    assert!(rt
+        .call(get, vec![frozen, n("3")], SITE)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("immutable box"));
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "Box", false);
+    assert!(rt.get_member_prefix(shadow, "Box", SITE).is_err());
+    rt.initialize(shadow, "Box", cell.clone());
+    assert!(rt
+        .get_member_prefix(shadow, "Box", SITE)
+        .unwrap()
+        .equals(&cell));
+    let child = rt.scope(Some(shadow));
+    assert!(rt
+        .get_member_prefix(child, "Box", SITE)
+        .unwrap()
+        .equals(&cell));
+    assert!(rt
+        .get(env, "Box", SITE)
+        .unwrap()
+        .equals(&Value::Builtin("Box")));
+}
+
+#[test]
+fn box_namespace_callback_arities_and_box_only_contracts_validate_empty_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.bind(env, "value", n("42"));
+    for name in ["Box.value", "Box.copy", "Box.snapshot"] {
+        assert!(rt
+            .call(Value::Builtin(name), vec![module.clone()], SITE)
+            .is_err());
+        assert!(rt.call(Value::Builtin(name), vec![], SITE).is_err());
+        assert!(rt
+            .call(Value::Builtin(name), vec![Value::Bool(false)], SITE)
+            .is_err());
+    }
+    for (name, count, valid) in [
+        ("Box.value", 1, true),
+        ("Box.value", 2, true),
+        ("Box.value", 3, false),
+        ("Box.copy", 1, true),
+        ("Box.copy", 2, false),
+        ("Box.snapshot", 1, true),
+        ("Box.snapshot", 2, false),
+    ] {
+        let mut args = vec![Value::Builtin(name)];
+        args.extend((0..count).map(|_| Value::list(vec![])));
+        assert_eq!(
+            rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+            valid,
+            "{name}/{count}"
+        );
+    }
+}
+
+#[test]
+fn list_accessors_preserve_elements_enforce_nonempty_lists_and_keep_constructor_scope() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let constructor = rt.get(env, "List", SITE).unwrap();
+    assert!(constructor.equals(&Value::Builtin("List")));
+    assert!(rt.member(constructor, "first", SITE).is_err());
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    for name in ["first", "last", "rest"] {
+        let f = rt.member(prefix.clone(), name, SITE).unwrap();
+        let result = rt
+            .call(f.clone(), vec![Value::list(vec![cell.clone()])], SITE)
+            .unwrap();
+        if name == "rest" {
+            assert!(result.equals(&Value::list(vec![])));
+        } else {
+            assert!(result.equals(&cell));
+        }
+        for value in [Value::list(vec![]), n("1"), prefix.clone()] {
+            assert!(rt
+                .call(f.clone(), vec![value], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("nonempty list"));
+        }
+        assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![f, Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+    }
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    assert!(rt.get_member_prefix(shadow, "List", SITE).is_err());
+    rt.initialize(shadow, "List", cell.clone());
+    let child = rt.scope(Some(shadow));
+    assert!(rt
+        .get_member_prefix(child, "List", SITE)
+        .unwrap()
+        .equals(&cell));
+}
+
+#[test]
+fn list_namespace_operations_reuse_list_semantics_and_reject_nonlist_receivers() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let xs = Value::list(vec![n("1"), n("2"), n("3")]);
+    for (name, args, expected) in [
+        ("length", vec![], "3"),
+        ("get", vec![n("1")], "2"),
+        ("set", vec![n("1"), n("9")], "[1, 9, 3]"),
+        ("add", vec![n("9")], "[1, 2, 3, 9]"),
+        ("insert", vec![n("3"), n("9")], "[1, 2, 3, 9]"),
+        ("delete", vec![n("1")], "[1, 3]"),
+        ("reverse", vec![], "[3, 2, 1]"),
+        ("take", vec![n("2")], "[1, 2]"),
+        ("take_last", vec![n("2")], "[2, 3]"),
+        ("drop", vec![n("2")], "[3]"),
+        ("drop_last", vec![n("2")], "[1]"),
+        ("sublist", vec![n("1"), n("3")], "[2, 3]"),
+        ("slice", vec![n("-2")], "[2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![xs.clone()];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        // Namespace receiver contracts precede generic string/module dispatch.
+        for invalid in [Value::string("abc"), n("1"), namespace.clone()] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+    }
+    assert_eq!(xs.to_string(), "[1, 2, 3]");
+    let append = rt.member(namespace.clone(), "append", SITE).unwrap();
+    assert_eq!(
+        rt.call(append.clone(), vec![], SITE).unwrap().to_string(),
+        "[]"
+    );
+    assert_eq!(
+        rt.call(append.clone(), vec![xs.clone(), xs.clone()], SITE)
+            .unwrap()
+            .to_string(),
+        "[1, 2, 3, 1, 2, 3]"
+    );
+    assert!(rt
+        .call(append, vec![xs, Value::string("bad")], SITE)
+        .is_err());
+    let to_sequence = rt.member(namespace.clone(), "to_sequence", SITE).unwrap();
+    assert!(matches!(
+        rt.call(to_sequence.clone(), vec![Value::list(vec![])], SITE)
+            .unwrap(),
+        Value::ListSequence(_)
+    ));
+    for invalid in [Value::string("abc"), namespace] {
+        assert!(rt.call(to_sequence.clone(), vec![invalid], SITE).is_err());
+    }
+}
+
+#[test]
+fn list_namespace_callback_arities_cover_empty_inputs_without_invoking_the_function() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("length", 1, 1),
+        ("reverse", 1, 1),
+        ("to_sequence", 1, 1),
+        ("get", 2, 2),
+        ("add", 2, 2),
+        ("delete", 2, 2),
+        ("take", 2, 2),
+        ("take_last", 2, 2),
+        ("drop", 2, 2),
+        ("drop_last", 2, 2),
+        ("set", 3, 3),
+        ("insert", 3, 3),
+        ("sublist", 2, 3),
+        ("slice", 2, 3),
+        ("append", 0, usize::MAX),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            let result = rt.call(Value::Builtin("Function.map"), args, SITE);
+            assert_eq!(
+                result.is_ok(),
+                count >= min && count <= max,
+                "{name}, {count}"
+            );
+        }
+        if min > 0 {
+            assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        }
+        if max != usize::MAX {
+            assert!(rt
+                .call(f, vec![Value::Void; max + 1], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("arguments"));
+        }
+    }
+}
+
+#[test]
+fn list_namespace_callbacks_validate_empty_inputs_and_keep_receiver_types_strict() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, args, expected) in [
+        ("map", vec![Value::Builtin("math.abs")], "[]"),
+        ("for_each", vec![Value::Builtin("math.abs")], "#void"),
+        ("find", vec![Value::Builtin("math.abs")], "#false"),
+        ("find_index", vec![Value::Builtin("math.abs")], "#false"),
+        ("sort", vec![Value::Builtin("math.less")], "[]"),
+        (
+            "contains",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        (
+            "index",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        ("remove", vec![n("1")], "[]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![])];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        for invalid in [
+            Value::string("abc"),
+            namespace.clone(),
+            Value::Builtin("List"),
+        ] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+        if name != "remove" {
+            let mut invalid = vec![Value::list(vec![])];
+            if matches!(name, "contains" | "index") {
+                invalid.push(n("1"));
+            }
+            invalid.push(n("1"));
+            assert!(rt
+                .call(f, invalid, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a function"));
+        }
+    }
+    for (name, args, expected) in [
+        ("contains", vec![n("2")], "#true"),
+        ("contains", vec![n("2.0")], "#false"),
+        ("index", vec![n("2.0"), Value::Builtin("math.equal")], "1"),
+        ("remove", vec![n("2")], "[1, 3, 2]"),
+        ("sort", vec![], "[1, 2, 2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![n("1"), n("2"), n("3"), n("2")])];
+        supplied.extend(args);
+        assert_eq!(rt.call(f, supplied, SITE).unwrap().to_string(), expected);
+    }
+}
+
+#[test]
+fn list_namespace_search_callback_arities_are_checked_even_without_elements() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("map", 2, 2),
+        ("for_each", 2, 2),
+        ("find", 2, 2),
+        ("find_index", 2, 2),
+        ("remove", 2, 2),
+        ("contains", 2, 3),
+        ("index", 2, 3),
+        ("sort", 1, 2),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            assert_eq!(
+                rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+                count >= min && count <= max,
+                "{name}: {count}"
+            );
+        }
+    }
+    for (name, mut args) in [
+        ("map", vec![]),
+        ("for_each", vec![]),
+        ("find", vec![]),
+        ("find_index", vec![]),
+        ("sort", vec![]),
+        ("contains", vec![n("1")]),
+        ("index", vec![n("1")]),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let wrong_arity = if matches!(name, "map" | "for_each" | "find" | "find_index") {
+            "math.expt"
+        } else {
+            "math.abs"
+        };
+        args.insert(0, Value::list(vec![]));
+        args.push(Value::Builtin(wrong_arity));
+        assert!(rt
+            .call(f, args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("function accepting"));
+    }
+}
+
+#[test]
+fn list_builders_preserve_element_handles_and_to_list_preserves_the_original_storage() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cons = rt.member(prefix.clone(), "cons", SITE).unwrap();
+    let same = rt.member(prefix.clone(), "to_list", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let source = Value::list(vec![cell.clone(), n("2")]);
+    let result = rt
+        .call(cons.clone(), vec![cell.clone(), source.clone()], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 3);
+    assert!(items[0].equals(&cell));
+    assert!(items[1].equals(&cell));
+    assert!(items[2].equals(&n("2")));
+    for result in [
+        rt.call(same.clone(), vec![source.clone()], SITE).unwrap(),
+        rt.method(source.clone(), "to_list", vec![], SITE).unwrap(),
+    ] {
+        let (Value::List(original), Value::List(result)) = (&source, result) else {
+            panic!()
+        };
+        assert_eq!(original.len(), 2);
+        assert!(Rc::ptr_eq(original, &result));
+    }
+    // Exported methods must not turn a module into a valid List receiver.
+    rt.declare(env, "insert", false);
+    rt.initialize(env, "insert", Value::Builtin("Function.pass"));
+    let module = Value::module(env, vec!["insert".to_owned()]);
+    for invalid in [Value::string("abc"), n("1"), module, prefix] {
+        assert!(rt
+            .call(cons.clone(), vec![cell.clone(), invalid.clone()], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected a list"));
+        assert!(rt.call(same.clone(), vec![invalid], SITE).is_err());
+    }
+    assert!(rt.call(cons.clone(), vec![], SITE).is_err());
+    assert!(rt.call(same.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![cons, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![same, Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn list_iota_checks_exact_naturals_and_the_eager_budget_before_enumerating() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (count, expected) in [("0", "[]"), ("1", "[0]"), ("6/2", "[0, 1, 2]")] {
+        assert_eq!(
+            rt.call(Value::Builtin("List.iota"), vec![n(count)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    let result = rt
+        .call(Value::Builtin("List.iota"), vec![n("1024")], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 1024);
+    for (i, item) in items.iter().enumerate() {
+        assert!(item.equals(&Value::Number(number::Number::integer(i))));
+    }
+    for invalid in [
+        n("-1"),
+        n("3.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::string("3"),
+    ] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![invalid], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("nonnegative exact integer"));
+    }
+    for count in [n("1000001"), n(&"9".repeat(4096))] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![count], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("1000000 elements"));
+    }
+    assert!(rt.call(Value::Builtin("List.iota"), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![
+                Value::Builtin("List.iota"),
+                Value::list(vec![]),
+                Value::list(vec![])
+            ],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn list_empty_namespace_constant_is_an_immutable_list_value_and_respects_shadows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let empty = rt.member(prefix.clone(), "empty", SITE).unwrap();
+    assert!(empty.equals(&Value::list(vec![])));
+    assert!(annotation_matches(&empty, "List").unwrap());
+    assert!(!annotation_matches(&empty, "NonemptyList").unwrap());
+    let again = rt.member(prefix, "empty", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (&empty, again) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    assert!(rt.call(empty.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![empty, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    rt.initialize(shadow, "List", Value::list(vec![n("9")]));
+    assert!(rt
+        .member(
+            rt.get_member_prefix(shadow, "List", SITE).unwrap(),
+            "empty",
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn box_destructuring_snapshots_both_cell_kinds_without_holding_a_borrow() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let child = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![child.clone()], SITE)
+        .unwrap();
+    let frozen = rt.method(cell.clone(), "snapshot", vec![], SITE).unwrap();
+    for candidate in [cell.clone(), frozen.clone()] {
+        assert!(try_destructure_box(&candidate).unwrap().equals(&child));
+        assert!(destructure_box(candidate, SITE).unwrap().equals(&child));
+    }
+    let extracted = try_destructure_box(&cell).unwrap();
+    rt.assign_box(cell.clone(), n("2"), SITE).unwrap();
+    assert!(extracted.equals(&child));
+    assert!(try_destructure_box(&cell).unwrap().equals(&n("2")));
+    assert!(try_destructure_box(&frozen).unwrap().equals(&child));
+    rt.assign_box(child.clone(), n("9"), SITE).unwrap();
+    assert!(try_destructure_box(&extracted).unwrap().equals(&n("9")));
+    // A finite nested pattern can follow a cyclic cell without retained borrows.
+    rt.assign_box(cell.clone(), cell.clone(), SITE).unwrap();
+    let inner = try_destructure_box(&cell).unwrap();
+    assert!(try_destructure_box(&inner).unwrap().equals(&cell));
+    rt.assign_box(cell, Value::Void, SITE).unwrap();
+}
+
+#[test]
+fn box_destructuring_rejects_other_values_and_preserves_field_storage_and_error_sites() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.declare(env, "value", false);
+    rt.initialize(env, "value", n("1"));
+    for invalid in [Value::Void, n("1"), Value::list(vec![]), module] {
+        assert!(try_destructure_box(&invalid).is_none());
+        assert_eq!(
+            destructure_box(invalid, SITE).err().unwrap().to_string(),
+            "unit.rhm:3:7: binding pattern expected a box"
+        );
+    }
+    let list = Value::list(vec![n("1")]);
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![list.clone()], SITE)
+        .unwrap();
+    let extracted = try_destructure_box(&cell).unwrap();
+    let (Value::List(a), Value::List(b)) = (&list, extracted) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    let empty_field = rt
+        .call(Value::Builtin("Box"), vec![Value::Void], SITE)
+        .unwrap();
+    assert!(matches!(
+        try_destructure_box(&empty_field),
+        Some(Value::Void)
+    ));
+}
+
+#[test]
+fn range_pattern_fields_preserve_exact_bounds_shapes_and_empty_positions_without_iteration() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let end = binary("+", huge.clone(), n("2"), SITE).unwrap();
+    for (operator, kind, other) in [
+        ("..", FromTo, FromToInclusive),
+        ("..=", FromToInclusive, FromTo),
+    ] {
+        for (a, b) in [
+            (huge.clone(), end.clone()),
+            (n("0"), huge.clone()),
+            (n("9"), n("9")),
+        ] {
+            let value = binary(operator, a.clone(), b.clone(), SITE).unwrap();
+            let fields = try_destructure_range(&value, kind).unwrap();
+            assert_eq!(fields.len(), 2);
+            assert!(fields[0].equals(&a) && fields[1].equals(&b));
+            assert!(try_destructure_range(&value, other).is_none());
+            assert!(try_destructure_range(&value, From).is_none());
+            assert_eq!(destructure_range(value, kind, SITE).unwrap().len(), 2);
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let value = rt
+        .call(Value::Builtin("Range.from"), vec![huge.clone()], SITE)
+        .unwrap();
+    let fields = try_destructure_range(&value, From).unwrap();
+    assert_eq!(fields.len(), 1);
+    assert!(fields[0].equals(&huge));
+    assert!(try_destructure_range(&value, FromTo).is_none());
+    assert!(try_destructure_range(&value, FromToInclusive).is_none());
+}
+
+#[test]
+fn range_pattern_mismatches_reject_nonranges_sequences_and_namespace_impostors_with_sites() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let range = binary("..", n("1"), n("3"), SITE).unwrap();
+    let sequence = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    for value in [
+        Value::Void,
+        n("1"),
+        Value::list(vec![n("1"), n("3")]),
+        namespace,
+        sequence,
+    ] {
+        for kind in [FromTo, FromToInclusive, From] {
+            assert!(try_destructure_range(&value, kind).is_none());
+            assert_eq!(
+                destructure_range(value.clone(), kind, SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "unit.rhm:3:7: binding pattern expected the matching range constructor shape"
+            );
+        }
+    }
+}
+
+#[test]
+fn immutable_string_snapshot_and_conversion_retain_storage_without_construction_limits() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for original in [
+        Value::string(""),
+        Value::string("λ🙂e\u{301}\0"),
+        Value::String("x".repeat(16 * 1024 * 1024 + 1).into()),
+    ] {
+        let Value::String(storage) = &original else {
+            panic!()
+        };
+        for (function, method) in [
+            ("String.snapshot", "snapshot"),
+            ("String.to_string", "to_string"),
+        ] {
+            let namespace_result = rt
+                .call(Value::Builtin(function), vec![original.clone()], SITE)
+                .unwrap();
+            let method_result = rt.method(original.clone(), method, vec![], SITE).unwrap();
+            for result in [namespace_result, method_result] {
+                let Value::String(result) = result else {
+                    panic!()
+                };
+                assert!(Rc::ptr_eq(storage, &result));
+            }
+        }
+    }
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let frozen = rt.method(cell.clone(), "snapshot", vec![], SITE).unwrap();
+    assert!(annotation_matches(&frozen, "ImmutableBox").unwrap());
+    rt.assign_box(cell, n("2"), SITE).unwrap();
+    assert!(try_destructure_box(&frozen).unwrap().equals(&n("1")));
+    let again = rt.method(frozen.clone(), "snapshot", vec![], SITE).unwrap();
+    let (Value::Box(a), Value::Box(b)) = (frozen, again) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(&a, &b));
+}
+
+#[test]
+fn immutable_string_snapshot_and_conversion_enforce_contracts_and_unary_callback_metadata() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["snapshot".into(), "to_string".into()]);
+    for name in ["snapshot", "to_string"] {
+        rt.declare(env, name, false);
+        rt.initialize(env, name, Value::Builtin("Function.pass"));
+    }
+    for function in ["String.snapshot", "String.to_string"] {
+        for invalid in [
+            n("1"),
+            Value::Bool(false),
+            Value::Char('a'),
+            Value::Void,
+            Value::list(vec![]),
+            module.clone(),
+        ] {
+            assert!(rt
+                .call(Value::Builtin(function), vec![invalid], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("unit.rhm:3:7: expected a string"));
+        }
+        for args in [vec![], vec![Value::string("a"), Value::string("b")]] {
+            assert!(rt.call(Value::Builtin(function), args, SITE).is_err());
+        }
+        assert!(rt
+            .method(
+                Value::Builtin(function),
+                "map",
+                vec![Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+        let empty = rt
+            .method(
+                Value::Builtin(function),
+                "map",
+                vec![Value::list(vec![])],
+                SITE,
+            )
+            .unwrap();
+        assert!(empty.equals(&Value::list(vec![])));
+    }
+    for method in ["snapshot", "to_string"] {
+        assert!(rt
+            .method(Value::string("a"), method, vec![n("1")], SITE)
+            .is_err());
+        assert!(matches!(
+            rt.method(module.clone(), method, vec![], SITE).unwrap(),
+            Value::Void
+        ));
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("Box.snapshot"),
+            vec![Value::string("a")],
+            SITE
+        )
+        .is_err());
+    let box_value = rt
+        .call(Value::Builtin("Box"), vec![Value::string("a")], SITE)
+        .unwrap();
+    assert!(rt
+        .call(Value::Builtin("String.snapshot"), vec![box_value], SITE)
+        .is_err());
+    assert!(rt
+        .call(Value::Builtin("to_string"), vec![n("7")], SITE)
+        .unwrap()
+        .equals(&Value::string("7")));
+}
+
+#[test]
+fn readable_and_no_null_text_contracts_distinguish_native_strings_and_preserve_checked_storage() {
+    use std::rc::Rc;
+    for text in ["", "abc", "λ🙂e\u{301}", "␀", "line\nend"] {
+        let value = Value::string(text);
+        let Value::String(original) = &value else {
+            panic!()
+        };
+        for annotation in ["ReadableString", "StringNoNull"] {
+            assert!(annotation_matches(&value, annotation).unwrap());
+            for checked in [
+                check_annotation(value.clone(), annotation, SITE).unwrap(),
+                check_parameter_annotation(value.clone(), annotation, SITE).unwrap(),
+                check_result_annotation(value.clone(), annotation, SITE).unwrap(),
+            ] {
+                let Value::String(storage) = checked else {
+                    panic!()
+                };
+                assert!(Rc::ptr_eq(original, &storage));
+            }
+        }
+    }
+    for text in ["\0", "a\0b", "λ\0", "\0🙂"] {
+        let value = Value::string(text);
+        assert!(annotation_matches(&value, "ReadableString").unwrap());
+        assert!(!annotation_matches(&value, "StringNoNull").unwrap());
+        assert!(check_annotation(value.clone(), "StringNoNull", SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("unit.rhm:3:7: annotation check failed: expected StringNoNull"));
+        assert!(check_type(value.clone(), "StringNoNull", SITE).is_err());
+        assert!(check_parameter_annotation(value.clone(), "ReadableString", SITE).is_ok());
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let boxed = rt
+        .call(Value::Builtin("Box"), vec![Value::string("a")], SITE)
+        .unwrap();
+    for value in [
+        n("0"),
+        Value::Bool(false),
+        Value::Void,
+        Value::Char('a'),
+        Value::symbol("a"),
+        Value::keyword("a"),
+        Value::list(vec![Value::Char('a')]),
+        boxed,
+    ] {
+        for annotation in ["ReadableString", "StringNoNull"] {
+            assert!(!annotation_matches(&value, annotation).unwrap());
+        }
+    }
+}
+
+#[test]
+fn readable_string_namespace_conversion_is_unary_strict_and_preserves_identity_and_shadows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "ReadableString", SITE).unwrap();
+    let convert = rt.member(namespace.clone(), "to_string", SITE).unwrap();
+    assert!(rt.member(namespace, "snapshot", SITE).is_err());
+    for text in ["", "λ🙂", "a\0b"] {
+        let value = Value::string(text);
+        let result = rt.call(convert.clone(), vec![value.clone()], SITE).unwrap();
+        let (Value::String(a), Value::String(b)) = (value, result) else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(&a, &b));
+    }
+    for invalid in [
+        n("1"),
+        Value::Bool(false),
+        Value::Char('a'),
+        Value::list(vec![]),
+    ] {
+        assert!(rt.call(convert.clone(), vec![invalid], SITE).is_err());
+    }
+    assert!(rt.call(convert.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .method(
+            convert.clone(),
+            "map",
+            vec![Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let result = rt
+        .method(convert, "map", vec![Value::list(vec![])], SITE)
+        .unwrap();
+    assert!(result.equals(&Value::list(vec![])));
+    rt.declare(env, "ReadableString", false);
+    assert!(rt.get(env, "ReadableString", SITE).is_err());
+    rt.initialize(env, "ReadableString", n("9"));
+    assert!(rt.get(env, "ReadableString", SITE).unwrap().equals(&n("9")));
+}
+
+#[test]
+fn character_categories_cover_every_representable_general_category_and_graphic_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    // Independent examples of all 29 scalar categories. Cs cannot be a Rust
+    // char or native Char; Unicode surrogates remain rejected by from_int.
+    for (c, category) in [
+        ('A', "lu"),
+        ('a', "ll"),
+        ('ǅ', "lt"),
+        ('ʰ', "lm"),
+        ('中', "lo"),
+        ('\u{301}', "mn"),
+        ('\u{903}', "mc"),
+        ('\u{20dd}', "me"),
+        ('0', "nd"),
+        ('Ⅷ', "nl"),
+        ('²', "no"),
+        ('(', "ps"),
+        (')', "pe"),
+        ('‘', "pi"),
+        ('’', "pf"),
+        ('—', "pd"),
+        ('_', "pc"),
+        ('!', "po"),
+        ('€', "sc"),
+        ('+', "sm"),
+        ('^', "sk"),
+        ('🙂', "so"),
+        (' ', "zs"),
+        ('\u{2029}', "zp"),
+        ('\u{2028}', "zl"),
+        ('\0', "cc"),
+        ('\u{200d}', "cf"),
+        ('\u{e000}', "co"),
+        ('\u{10ffff}', "cn"),
+    ] {
+        for (name, expected) in [
+            ("general_category", Value::symbol(category)),
+            ("is_titlecase", Value::Bool(category == "lt")),
+            (
+                "is_symbolic",
+                Value::Bool(["sc", "sm", "sk", "so"].contains(&category)),
+            ),
+            (
+                "is_punctuation",
+                Value::Bool(["ps", "pe", "pi", "pf", "pd", "pc", "po"].contains(&category)),
+            ),
+            (
+                "is_graphic",
+                Value::Bool(!["zs", "zp", "zl", "cc", "cf", "co", "cn"].contains(&category)),
+            ),
+        ] {
+            let function = rt
+                .member(rt.get(env, "Char", SITE).unwrap(), name, SITE)
+                .unwrap();
+            let actual = rt.call(function, vec![Value::Char(c)], SITE).unwrap();
+            assert!(actual.equals(&expected), "{c:?} {name}");
+            let actual = rt.method(Value::Char(c), name, vec![], SITE).unwrap();
+            assert!(actual.equals(&expected), "{c:?} .{name}");
+        }
+    }
+    // Assigned in Unicode 16. The category source is pinned independently of
+    // the Unicode release used by the host Rust toolchain's std::char tables.
+    assert!(rt
+        .method(Value::Char('\u{1c89}'), "general_category", vec![], SITE)
+        .unwrap()
+        .equals(&Value::symbol("lu")));
+    assert!(rt
+        .method(Value::Char('\u{1c8a}'), "general_category", vec![], SITE)
+        .unwrap()
+        .equals(&Value::symbol("ll")));
+}
+
+#[test]
+fn character_category_functions_enforce_unary_callbacks_types_and_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in [
+        "general_category",
+        "is_titlecase",
+        "is_symbolic",
+        "is_punctuation",
+        "is_graphic",
+    ] {
+        let namespace = rt.get(env, "Char", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![function.clone(), Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+        for bad in [
+            n("0"),
+            Value::string("a"),
+            Value::symbol("a"),
+            Value::Bool(false),
+            Value::list(vec![]),
+            Value::Void,
+        ] {
+            let error = rt
+                .call(function.clone(), vec![bad.clone()], SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+            assert!(error.contains("expected a character"), "{error}");
+            assert!(rt.method(bad, name, vec![], SITE).is_err());
+        }
+        for args in [vec![], vec![Value::Char('a'), Value::Char('b')]] {
+            assert!(rt.call(function.clone(), args, SITE).is_err());
+        }
+        assert!(rt
+            .method(Value::Char('a'), name, vec![Value::Void], SITE)
+            .is_err());
+    }
+}
+
+#[test]
+fn symbol_kinds_preserve_alias_identity_and_separate_name_equality_domains() {
+    for name in ["", "ready", "λ🙂", "e\u{301}", "é", "a\0b", "~name", "a b"] {
+        let interned = Value::symbol(name);
+        let unique = Value::uninterned_symbol(name);
+        let hidden = Value::unreadable_symbol(name);
+        assert!(interned.equals(&Value::symbol(name)));
+        assert!(hidden.equals(&Value::unreadable_symbol(name)));
+        assert!(!unique.equals(&Value::uninterned_symbol(name)));
+        for (index, value) in [&interned, &unique, &hidden].into_iter().enumerate() {
+            assert!(value.equals(&value.clone()));
+            assert!(annotation_matches(value, "Symbol").unwrap());
+            assert!(!annotation_matches(value, "Keyword").unwrap());
+            assert_eq!(value.to_string(), name);
+            assert!(!value.equals(&Value::keyword(name)));
+            for (other_index, other) in [&interned, &unique, &hidden].into_iter().enumerate() {
+                assert_eq!(value.equals(other), index == other_index);
+            }
+            let alias = check_annotation(value.clone(), "Symbol", SITE).unwrap();
+            let alias = check_result_annotation(alias, "Symbol", SITE).unwrap();
+            assert!(value.equals(&alias));
+            assert!(Value::list(vec![value.clone()]).equals(&Value::list(vec![alias])));
+        }
+        let distinct = Value::uninterned_symbol(name);
+        assert!(!Value::list(vec![unique.clone()]).equals(&Value::list(vec![distinct])));
+        assert!(!Value::unreadable_symbol("é").equals(&Value::unreadable_symbol("e\u{301}")));
+    }
+}
+
+#[test]
+fn symbol_kinds_compare_names_without_collapsing_identity_or_mixing_value_domains() {
+    for left in [
+        Value::symbol("λ"),
+        Value::uninterned_symbol("λ"),
+        Value::unreadable_symbol("λ"),
+    ] {
+        for right in [
+            Value::symbol("λ"),
+            Value::uninterned_symbol("λ"),
+            Value::unreadable_symbol("λ"),
+        ] {
+            for (operator, expected) in [
+                ("<", false),
+                (">", false),
+                ("<=", left.equals(&right)),
+                (">=", left.equals(&right)),
+            ] {
+                assert!(binary(operator, left.clone(), right.clone(), SITE)
+                    .unwrap()
+                    .equals(&Value::Bool(expected)));
+            }
+        }
+        for right in [
+            Value::symbol("🙂"),
+            Value::uninterned_symbol("🙂"),
+            Value::unreadable_symbol("🙂"),
+        ] {
+            assert!(binary("<", left.clone(), right.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+            assert!(binary(">", right, left.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+        }
+        for other in [
+            Value::keyword("λ"),
+            Value::string("λ"),
+            Value::Char('λ'),
+            n("1"),
+        ] {
+            for (a, b) in [(left.clone(), other.clone()), (other, left.clone())] {
+                assert!(binary("<", a, b, SITE).is_err());
+            }
+        }
+        assert!(binary(".=", left.clone(), left, SITE).is_err());
+    }
+}
+
+#[test]
+fn symbol_kind_constructors_are_strict_unary_callbacks_and_keywords_erase_symbol_kind() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (name, unique) in [
+        ("uninterned_from_string", true),
+        ("unreadable_from_string", false),
+    ] {
+        let namespace = rt.get(env, "Symbol", SITE).unwrap();
+        let constructor = rt.member(namespace, name, SITE).unwrap();
+        let a = rt
+            .call(constructor.clone(), vec![Value::string("ready")], SITE)
+            .unwrap();
+        let b = rt
+            .call(constructor.clone(), vec![Value::string("ready")], SITE)
+            .unwrap();
+        assert_eq!(a.equals(&b), !unique);
+        let key = rt
+            .call(Value::Builtin("Keyword.from_symbol"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(key.equals(&Value::keyword("ready")));
+        let opaque = rt
+            .call(Value::Builtin("Function.black_box"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(a.equals(&opaque));
+        rt.method(Value::list(vec![]), "map", vec![constructor.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![
+                    constructor.clone(),
+                    Value::list(vec![]),
+                    Value::list(vec![])
+                ],
+                SITE
+            )
+            .is_err());
+        for args in [
+            vec![],
+            vec![Value::string("a"), Value::string("b")],
+            vec![Value::symbol("a")],
+            vec![Value::keyword("a")],
+            vec![Value::Char('a')],
+            vec![n("1")],
+        ] {
+            let error = rt
+                .call(constructor.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+        assert!(rt.method(Value::string("a"), name, vec![], SITE).is_err());
+    }
+}
+
+#[test]
+fn generated_symbols_accept_optional_string_or_any_symbol_and_preserve_fresh_identity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Symbol", SITE).unwrap();
+    let make = rt.member(namespace, "gen", SITE).unwrap();
+    let mut labels = std::collections::HashSet::new();
+    for input in [
+        None,
+        Some(Value::string("")),
+        Some(Value::string("λ🙂\0")),
+        Some(Value::symbol("ordinary")),
+        Some(Value::uninterned_symbol("unique")),
+        Some(Value::unreadable_symbol("hidden")),
+    ] {
+        let expected_stem = input.as_ref().map_or("g".to_owned(), ToString::to_string);
+        let a = rt
+            .call(make.clone(), input.clone().into_iter().collect(), SITE)
+            .unwrap();
+        let b = rt
+            .call(make.clone(), input.into_iter().collect(), SITE)
+            .unwrap();
+        assert!(matches!(a, Value::UninternedSymbol(_)));
+        assert!(a.to_string().starts_with(&expected_stem));
+        assert!(!a.equals(&b));
+        assert!(a.equals(&a.clone()));
+        assert!(annotation_matches(&a, "Symbol").unwrap());
+        assert!(a.equals(&check_result_annotation(a.clone(), "Symbol", SITE).unwrap()));
+        assert!(!a.equals(&Value::symbol(&a.to_string())));
+        assert!(!a.equals(&Value::unreadable_symbol(&a.to_string())));
+        let key = rt
+            .call(Value::Builtin("Keyword.from_symbol"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(key.equals(&Value::keyword(&a.to_string())));
+        assert!(labels.insert(a.to_string()));
+        assert!(labels.insert(b.to_string()));
+    }
+    for _ in 0..1000 {
+        let value = rt.call(make.clone(), vec![], SITE).unwrap();
+        assert!(labels.insert(value.to_string()));
+    }
+    // Distinct Runtime instances may reuse debug labels, but never identities.
+    let mut first_output = Vec::new();
+    let mut first = Runtime::new(&mut first_output);
+    let a = first
+        .call(make.clone(), vec![Value::string("shared")], SITE)
+        .unwrap();
+    let mut other_output = Vec::new();
+    let mut other = Runtime::new(&mut other_output);
+    let b = other
+        .call(make, vec![Value::string("shared")], SITE)
+        .unwrap();
+    assert_eq!(a.to_string(), b.to_string());
+    assert!(!a.equals(&b));
+}
+
+#[test]
+fn generated_symbols_enforce_zero_or_one_argument_callback_metadata_and_recover_after_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let make = Value::Builtin("Symbol.gen");
+    for bad in [
+        Value::keyword("name"),
+        Value::Char('a'),
+        n("1"),
+        Value::Bool(false),
+        Value::Void,
+        Value::list(vec![]),
+    ] {
+        let error = rt
+            .call(make.clone(), vec![bad], SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("unit.rhm:3:7: Symbol.gen expected a string or symbol"),
+            "{error}"
+        );
+    }
+    let error = rt
+        .call(
+            make.clone(),
+            vec![Value::string("a"), Value::string("b")],
+            SITE,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("expected 0 to 1 arguments; got 2"),
+        "{error}"
+    );
+    rt.method(Value::list(vec![]), "map", vec![make.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![make.clone(), Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let result = rt.call(make, vec![], SITE).unwrap();
+    assert!(matches!(result, Value::UninternedSymbol(_)));
+}
+
+#[test]
+fn character_simple_foldcase_maps_scripts_without_expanding_scalars_or_applying_turkic_rules() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (original, folded) in [
+        ('A', 'a'),
+        ('Z', 'z'),
+        ('Σ', 'σ'),
+        ('ς', 'σ'),
+        ('K', 'k'),
+        ('ſ', 's'),
+        ('µ', 'μ'),
+        ('ẞ', 'ß'),
+        ('ß', 'ß'),
+        ('I', 'i'),
+        ('İ', 'İ'),
+        ('ı', 'ı'),
+        ('ﬃ', 'ﬃ'),
+        ('ǅ', 'ǆ'),
+        ('Ꭰ', 'Ꭰ'),
+        ('ꭰ', 'Ꭰ'),
+        ('\0', '\0'),
+        ('\u{301}', '\u{301}'),
+        ('🙂', '🙂'),
+        ('\u{10ffff}', '\u{10ffff}'),
+        ('\u{1c89}', '\u{1c8a}'),
+    ] {
+        let actual = rt
+            .call(
+                Value::Builtin("Char.foldcase"),
+                vec![Value::Char(original)],
+                SITE,
+            )
+            .unwrap();
+        assert!(actual.equals(&Value::Char(folded)), "{original:?}");
+        let actual = rt
+            .method(Value::Char(original), "foldcase", vec![], SITE)
+            .unwrap();
+        assert!(actual.equals(&Value::Char(folded)), "{original:?} receiver");
+    }
+}
+
+#[test]
+fn character_simple_foldcase_is_scalar_preserving_and_idempotent_for_every_unicode_scalar() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..=0x10ffff {
+        let Some(c) = char::from_u32(scalar) else {
+            continue;
+        };
+        let folded = rt
+            .call(Value::Builtin("Char.foldcase"), vec![Value::Char(c)], SITE)
+            .unwrap();
+        assert!(matches!(folded, Value::Char(_)), "U+{scalar:04X}");
+        let again = rt.method(folded.clone(), "foldcase", vec![], SITE).unwrap();
+        assert!(folded.equals(&again), "U+{scalar:04X}");
+    }
+}
+
+#[test]
+fn character_foldcase_enforces_strict_character_contracts_unary_callback_metadata_and_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Char", SITE).unwrap();
+    let function = rt.member(namespace, "foldcase", SITE).unwrap();
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![function.clone(), Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    for bad in [
+        Value::string("A"),
+        Value::symbol("A"),
+        Value::keyword("A"),
+        Value::Bool(false),
+        n("65"),
+        Value::list(vec![Value::Char('A')]),
+        Value::Void,
+    ] {
+        let error = rt
+            .call(function.clone(), vec![bad.clone()], SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("unit.rhm:3:7: foldcase expected a character"),
+            "{error}"
+        );
+        assert!(rt.method(bad, "foldcase", vec![], SITE).is_err());
+    }
+    for args in [vec![], vec![Value::Char('A'), Value::Char('B')]] {
+        assert!(rt.call(function.clone(), args, SITE).is_err());
+    }
+    assert!(rt
+        .method(Value::Char('A'), "foldcase", vec![Value::Void], SITE)
+        .is_err());
+}
