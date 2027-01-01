@@ -1,0 +1,6 @@
+#lang rhombus
+def property = Char.grapheme_break_property
+def pictographic = Char.is_extended_pictographic
+fun tail(n :: Nat, c :: Char) :: Symbol:
+  if n == 0 | property(c) | tail(n - 1, c)
+export property pictographic tail

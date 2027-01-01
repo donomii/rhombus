@@ -1,0 +1,36 @@
+#lang rhombus
+import "sequence-annotations/support.rhm" as user
+for (candidate in [[], [#false], "", "λ😀", 0 .. 2, 0 .., [].to_sequence(), [1].to_sequence(), "".to_sequence(), "λ😀".to_sequence(), (0 .. 2).to_sequence(), (0 ..).to_sequence()]):
+  check candidate is_a Sequence ~is #true
+  check candidate ~is_a Sequence
+  check (candidate :: Sequence) == candidate ~is #true
+for (candidate in [0, 1.0, #inf, #nan, #false, #true, #void, Char"λ", List, fun (x): x]):
+  check candidate !is_a Sequence ~is #true
+def saved :: Sequence = user.keep()
+let same :: (Sequence) = saved
+check same == user.seq ~is #true
+check user.tail(10000, saved) == saved ~is #true
+def first = for List (x in same): x
+def second = for List (x in same): x
+check first ~is [1, 2, 3]
+check second ~is first
+fun consume(x :: Sequence): for List (v in x): v
+check consume(user.tail(10000, "λ😀".to_sequence())) ~is [Char"λ", Char"😀"]
+check consume(0 ..= 2) ~is [0, 1, 2]
+check consume([9]) ~is [9]
+def shortened = for List (a in (user.keep(0 ..) :: Sequence), b in [4, 5]): [a, b]
+check shortened ~is [[0, 4], [1, 5]]
+def mutable effects = 0
+fun once():
+  effects := effects + 1
+  saved
+def checked :: Sequence = once()
+check checked == saved ~is #true
+check once() is_a Sequence ~is #true
+check once() ~is_a Sequence
+check (once() :: Sequence) == saved ~is #true
+check effects ~is 4
+fun choose(flag) :: Sequence: if flag | [] | ""
+check consume(choose(#true)) ~is []
+check consume(choose(#false)) ~is []
+println("native sequence annotation checks passed")

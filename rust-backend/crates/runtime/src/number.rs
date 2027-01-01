@@ -48,6 +48,30 @@ impl Number {
             .map(|n| Self::Exact(BigRational::from_integer(if negative { -n } else { n })))
             .ok_or_else(|| Error::new("invalid exact number"))
     }
+    /// Principal angle of a real value, without narrowing exact rationals.
+    /// Positive reals (including +0.0 and +infinity) give exact zero;
+    /// negative reals (including -0.0 and -infinity) give inexact pi.
+    pub fn angle(&self) -> Result<Self> {
+        let negative = match self {
+            Self::Exact(value) => {
+                if value.is_zero() {
+                    return Err(Error::new("math.angle is undefined for exact zero"));
+                }
+                value.is_negative()
+            }
+            Self::Inexact(value) => {
+                if value.is_nan() {
+                    return Ok(Self::Inexact(f64::NAN));
+                }
+                value.is_sign_negative()
+            }
+        };
+        Ok(if negative {
+            Self::Inexact(std::f64::consts::PI)
+        } else {
+            Self::integer(0)
+        })
+    }
     pub fn integer(n: usize) -> Self {
         Self::Exact(BigRational::from_integer(n.into()))
     }
@@ -139,6 +163,133 @@ impl Number {
             return Ok(Self::integer(usize::from(op == "cos")));
         }
         Ok(Self::Inexact(operation(self.as_f64())))
+    }
+
+    pub fn logarithm(&self, base: Option<&Self>) -> Result<Self> {
+        let numerator = self.natural_logarithm()?;
+        let Some(base) = base else {
+            return Ok(numerator);
+        };
+        if matches!(base, Self::Exact(value) if value.is_one()) {
+            return Err(Error::new("math.log is undefined for exact base 1"));
+        }
+        let denominator = base.natural_logarithm()?;
+        if matches!(&numerator, Self::Exact(value) if value.is_zero()) {
+            return Ok(numerator);
+        }
+        // Logarithmic division follows IEEE floating behavior, including an
+        // inexact base 1 whose logarithm is zero. General / stays unchanged.
+        Ok(Self::Inexact(numerator.as_f64() / denominator.as_f64()))
+    }
+
+    fn natural_logarithm(&self) -> Result<Self> {
+        let complex = || {
+            Error::new("math.log requires a nonnegative real; complex results are not implemented")
+        };
+        match self {
+            Self::Inexact(value) => {
+                if *value < 0.0 {
+                    return Err(complex());
+                }
+                Ok(Self::Inexact(value.ln()))
+            }
+            Self::Exact(value) => {
+                if value.is_negative() {
+                    return Err(complex());
+                }
+                if value.is_zero() {
+                    return Err(Error::new("math.log is undefined for exact zero"));
+                }
+                if value.is_one() {
+                    return Ok(Self::integer(0));
+                }
+                let approximate = self.as_f64();
+                if approximate.is_finite() && approximate > 0.0 {
+                    return Ok(Self::Inexact(approximate.ln()));
+                }
+                // Scale only when the original rational cannot be represented
+                // as a finite positive float. The mantissa lies in (1/2, 2).
+                let exponent = i128::from(value.numer().bits()) - i128::from(value.denom().bits());
+                let shift = usize::try_from(exponent.unsigned_abs()).map_err(|_| {
+                    Error::new("math.log exact input exceeds platform scaling limits")
+                })?;
+                let mantissa = if exponent >= 0 {
+                    BigRational::new(value.numer().clone(), value.denom() << shift)
+                } else {
+                    BigRational::new(value.numer() << shift, value.denom().clone())
+                };
+                Ok(Self::Inexact(
+                    Self::Exact(mantissa).as_f64().ln() + exponent as f64 * std::f64::consts::LN_2,
+                ))
+            }
+        }
+    }
+
+    /// The sole exact identity is exp(0) = 1; other inputs use binary64.
+    pub fn exponential(&self) -> Self {
+        if matches!(self, Self::Exact(value) if value.is_zero()) {
+            Self::integer(1)
+        } else {
+            Self::Inexact(self.as_f64().exp())
+        }
+    }
+
+    pub fn inverse_trigonometric(&self, op: &str) -> Result<Self> {
+        if !matches!(op, "asin" | "acos" | "atan") {
+            return Err(Error::new(format!(
+                "unknown inverse trigonometric operation {op}"
+            )));
+        }
+        if op != "atan" {
+            let outside = match self {
+                Self::Exact(value) => value.abs() > BigRational::from_integer(BigInt::from(1)),
+                Self::Inexact(value) => value.abs() > 1.0,
+            };
+            if outside {
+                return Err(Error::new(format!(
+                    "math.{op} requires a real in [-1, 1]; complex results are not implemented"
+                )));
+            }
+        }
+        if let Self::Exact(value) = self {
+            if (op == "acos" && value.is_one()) || (op != "acos" && value.is_zero()) {
+                return Ok(Self::integer(0));
+            }
+        }
+        let value = self.as_f64();
+        Ok(Self::Inexact(match op {
+            "asin" => value.asin(),
+            "acos" => value.acos(),
+            _ => value.atan(),
+        }))
+    }
+
+    /// Two exact coordinates are scaled before float conversion, keeping their
+    /// ratio even when both would independently overflow or underflow.
+    pub fn arctangent2(&self, x: &Self) -> Result<Self> {
+        if let (Self::Exact(y), Self::Exact(x)) = (self, x) {
+            if y.is_zero() && x.is_zero() {
+                return Err(Error::new("math.atan is undefined for two exact zeros"));
+            }
+            if y.is_zero() && x.is_positive() {
+                return Ok(Self::integer(0));
+            }
+            let scale = y.abs().max(x.abs());
+            let y = Self::Exact(y / &scale).as_f64();
+            let x = Self::Exact(x / scale).as_f64();
+            return Ok(Self::Inexact(y.atan2(x)));
+        }
+        let y = self.as_f64();
+        let x = x.as_f64();
+        // Public exact-zero identity also applies to a nonnegative inexact x,
+        // including positive zero, but not negative zero or an unordered NaN.
+        if matches!(self, Self::Exact(value) if value.is_zero())
+            && x >= 0.0
+            && !x.is_sign_negative()
+        {
+            return Ok(Self::integer(0));
+        }
+        Ok(Self::Inexact(y.atan2(x)))
     }
 
     /// Extract a reduced rational component without losing exact precision.

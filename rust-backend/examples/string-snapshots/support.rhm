@@ -1,0 +1,8 @@
+#lang rhombus
+export snap
+export convert
+export tail
+def snap = String.snapshot
+def convert = String.to_string
+fun tail(n, s) :: String:
+  if n == 0 | s.snapshot() | tail(n - 1, s.to_string())

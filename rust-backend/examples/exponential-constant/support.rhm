@@ -1,0 +1,7 @@
+#lang rhombus
+def circle = math.pi
+def exponential = math.exp
+def pi = 42
+fun exp(value): value + 1
+fun tail(n, value, operation = exponential): if n == 0 | operation(value) | tail(n - 1, value, operation)
+export circle exponential pi exp tail
