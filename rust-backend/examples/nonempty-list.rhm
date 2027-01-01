@@ -1,0 +1,43 @@
+#lang rhombus
+import "nonempty-list/support.rhm" as saved
+check [] is_a NonemptyList ~is #false
+check [#false] is_a NonemptyList ~is #true
+check [#void] is_a NonemptyList ~is #true
+check [[]] is_a NonemptyList ~is #true
+check [1, 2] !is_a NonemptyList ~is #false
+check [] ! is_a (NonemptyList) ~is #true
+for (value in [#false, #true, #void, 0, "abc", Char"a", #'x, #'~x, List, 1 .., "abc".to_sequence()]):
+  check value is_a NonemptyList ~is #false
+check [[], [#false], [[]], "abc"].map(saved.nonempty) ~is [#false, #true, #true, #false]
+check saved.keep([#false, #void, []]) ~is [#false, #void, []]
+check saved.make(& [#false]).first ~is #false
+check (saved.make compose saved.keep)([1]) ~is [[1]]
+fun nonempty_result() :: NonemptyList: [#false]
+check nonempty_result().first ~is #false
+fun head_or_false(value): if value is_a NonemptyList | value.first | #false
+check [[], [1], [#false], "abc"].map(head_or_false) ~is [#false, 1, #false, #false]
+check ([#false] :: ((NonemptyList))).first ~is #false
+check ([1] :: NonemptyList).rest is_a NonemptyList ~is #false
+check ([1, 2] :: NonemptyList).rest is_a NonemptyList ~is #true
+fun increment(n): n + 1
+check ([increment] :: NonemptyList).first(4) ~is 5
+def filtered = for List (value in [[], [#false], "abc", [[]], [1]]):
+  keep_when value is_a NonemptyList
+  value
+check filtered ~is [[#false], [[]], [1]]
+def mutable trace = ""
+fun observe(value):
+  trace := trace +& "x"
+  value
+check observe([1]) is_a NonemptyList ~is #true
+check trace ~is "x"
+check observe([2]) :: NonemptyList ~is [2]
+check trace ~is "xx"
+check #true || observe([]) is_a NonemptyList ~is #true
+check trace ~is "xx"
+fun tail(n): if n == 0 | [#void] is_a NonemptyList | tail(n - 1)
+check tail(10000) ~is #true
+fun relay(n): if n == 0 | [1] | relay(n - 1)
+fun wrap() :: NonemptyList: relay(10000)
+check wrap() ~is [1]
+println("native nonempty list checks passed")

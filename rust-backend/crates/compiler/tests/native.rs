@@ -3729,3 +3729,71 @@ fn native_list_properties_preserve_lookup_errors_call_order_and_non_callable_ele
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_nonempty_list_annotations_support_imports_callbacks_properties_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/nonempty-list.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native nonempty list checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_nonempty_list_annotations_preserve_errors_effects_and_result_call_limits() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\n[] :: NonemptyList\nprint(\"unreached\")",
+            "case.rhm:2:1: annotation check failed: expected NonemptyList; given []",
+            "before",
+        ),
+        (
+            "fun bad() :: NonemptyList:\n  print(\"inside\")\n  []\nbad()",
+            "case.rhm:1:14: function result annotation failed: expected NonemptyList; given []",
+            "inside",
+        ),
+        (
+            "fun fail():\n  error(\"inner failure\")\nfail() is_a NonemptyList",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "fun bad() :: NonemptyList: \"text\"\nfun use(a, b): a\nuse(bad(), print(\"unreached\"))",
+            "function result annotation failed: expected NonemptyList; given \"text\"",
+            "",
+        ),
+        (
+            "fun loop(n) :: NonemptyList: if n == 0 | [] | loop(n - 1)\nloop(10000)",
+            "native non-tail call depth limit",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

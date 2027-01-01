@@ -2932,3 +2932,36 @@ fn list_properties_on_exported_values_check_actual_exports_without_inventing_nes
         ]
     );
 }
+
+#[test]
+fn nonempty_list_annotation_scope_and_unsupported_forms_are_checked() {
+    for source in [
+        "[1] is_a NonemptyList",
+        "[] !is_a (NonemptyList)",
+        "[1] :: ((NonemptyList))",
+        "fun keep(x) :: NonemptyList: x",
+        "fun keep(NonemptyList) :: NonemptyList: NonemptyList",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "def NonemptyList = 1\n[1] is_a NonemptyList",
+        "[1] :: NonemptyList\ndef NonemptyList = 1",
+        "import \"support.rhm\" as NonemptyList\n[1] is_a NonemptyList",
+        "def NonemptyList = 1\nfun f() :: NonemptyList: [1]",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("NonemptyList is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "[1] is_a NonemptyList.of(Int)",
+        "[1] :: NonemptyList.of(Int)",
+        "fun f() :: NonemptyList.of(Int): [1]",
+        "NonemptyList",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

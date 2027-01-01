@@ -2,9 +2,29 @@ use crate::diagnostic::Span;
 
 /// Closed predicate-only annotation subset; annotation names are not values.
 pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
-    "Any", "Never", "Boolean", "True", "False", "Number", "Real", "Rational", "Exact", "Inexact",
-    "Int", "Nat", "Integral", "Flonum", "Char", "String", "Symbol", "Keyword", "List", "Function",
-    "Range", "Void",
+    "Any",
+    "Never",
+    "Boolean",
+    "True",
+    "False",
+    "Number",
+    "Real",
+    "Rational",
+    "Exact",
+    "Inexact",
+    "Int",
+    "Nat",
+    "Integral",
+    "Flonum",
+    "Char",
+    "String",
+    "Symbol",
+    "Keyword",
+    "List",
+    "NonemptyList",
+    "Function",
+    "Range",
+    "Void",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
