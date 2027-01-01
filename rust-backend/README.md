@@ -2178,3 +2178,35 @@ identity cases where the current native arithmetic returns an inexact result:
 otherwise follow the host's floating-point exponentiation implementation.
 The API reference is the public
 [Rhombus number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+### Unicode string case conversion
+
+```rhombus
+check "Straße ﬃ".upcase() ~is "STRASSE FFI"
+check "ΟΣ".downcase() ~is "ος"
+check ["Straße", "世界"].map(String.upcase) ~is ["STRASSE", "世界"]
+```
+
+`String.upcase(text)` and `String.downcase(text)` accept one immutable string
+and return a new immutable string. Receiver forms take no arguments. These
+are first-class functions, so aliases, exported values, callbacks, composition,
+splices, and tail calls work as for other native String functions.
+
+Conversions use Rust's locale-independent Unicode string mappings, including
+multi-scalar expansions and contextual Greek final sigma. They preserve
+combining marks and do not normalize text. Unicode data follows the compiling
+Rust toolchain, so mappings of newly assigned characters may differ between
+Rust versions and the public Racket implementation. The regression fixtures
+exercise established mappings on both supported Rust toolchains.
+
+Converted results are limited to 16 MiB of UTF-8. Scalar mappings preflight the
+result byte budget (contextual sigma variants have equal byte lengths), and the
+actual result length is checked again. Rust's standard-library conversion and
+the final reference-counted string allocation retain their normal allocation
+failure behavior; these are not fallible-allocation guarantees.
+
+This subset does not implement case folding, title casing, locale-sensitive
+conversion, normalization, mutable strings, or the general ReadableString
+protocol. See `examples/string-case.rhm` and the public
+[Rhombus String documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+and [Rust Unicode string conversion documentation](https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase).

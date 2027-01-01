@@ -2719,7 +2719,7 @@ fn string_namespace_operations_resolve_calls_saved_values_and_callbacks() {
     }
     check("String.append(& [], \"a\", & [])\nFunction.map(String.get, [], [])\nString.substring(\"aλ\", 0..=1)").unwrap();
     assert!(check("String.unknown(\"a\")").is_err());
-    assert!(check("String.upcase(\"a\")").is_err());
+    assert!(check("String.foldcase(\"a\")").is_err());
 }
 
 #[test]
@@ -2757,4 +2757,28 @@ fn expt_resolves_function_values_splices_and_lexically_shadowed_namespaces() {
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.expt"]);
+}
+
+#[test]
+fn string_case_conversions_resolve_function_values_receivers_and_shadowed_imports() {
+    check("def upper = String.upcase\ndef lower = String.downcase\nupper(& [\"a\"])\n[].map(lower)\n\"a\".upcase()\n\"B\".downcase()\nfun shadow(String): String(\"a\")").unwrap();
+    assert!(check("String.upcase(missing)").is_err());
+    assert!(check("\"a\".downcase(missing)").is_err());
+    for source in [
+        "String.foldcase(\"a\")",
+        "String.titlecase(\"a\")",
+        "String.locale_upcase(\"a\")",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program =
+        check("import \"user.rhm\" as String\nString.upcase(\"a\")\nString.downcase(\"B\")")
+            .unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.upcase", "String.downcase"]);
 }

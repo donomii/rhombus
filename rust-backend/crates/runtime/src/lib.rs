@@ -221,6 +221,8 @@ impl Value {
                 | "String.length"
                 | "String.to_list"
                 | "String.to_sequence"
+                | "String.upcase"
+                | "String.downcase"
                 | "math.abs"
                 | "math.floor"
                 | "math.ceiling"
@@ -417,6 +419,8 @@ impl<'a> Runtime<'a> {
                 ("length", "String.length"),
                 ("get", "String.get"),
                 ("append", "String.append"),
+                ("upcase", "String.upcase"),
+                ("downcase", "String.downcase"),
                 ("substring", "String.substring"),
                 ("slice", "String.slice"),
                 ("find", "String.find"),
@@ -740,7 +744,9 @@ impl<'a> Runtime<'a> {
             | "String.split" | "String.trim" | "String.length" | "String.get" | "String.append"
             | "String.substring" | "String.slice" | "String.find" | "String.contains"
             | "String.starts_with" | "String.ends_with" | "String.utf8_length"
-            | "String.to_list" | "String.to_sequence" => string::native(name, &args),
+            | "String.to_list" | "String.to_sequence" | "String.upcase" | "String.downcase" => {
+                string::native(name, &args)
+            }
             "Char.to_int" | "Char.utf8_length" | "Char.is_alphabetic" | "Char.is_lowercase"
             | "Char.is_uppercase" | "Char.is_numeric" | "Char.is_whitespace" | "Char.is_blank" => {
                 character::native(name, &args)
