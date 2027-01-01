@@ -1347,7 +1347,8 @@ transfer in tail position through its other branches.
 `examples/type-predicates.rhm` covers all supported annotations, numeric boundaries,
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
-qualified, parameterized and combined annotations are rejected. Checked mutable
+qualified, parameterized and combined annotations are rejected except for the
+literal `Function.of_arity` subset described below. Checked mutable
 binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
@@ -1378,7 +1379,7 @@ been consumed, another expression operator or another `::` may follow. To use
 those operators immediately following an annotation belong to the annotation
 grammar, whose combinations are not implemented. Bare annotation names and
 parenthesized primitive names are supported; lexical expression bindings that
-shadow those names are diagnosed. Qualified/parameterized annotations and calls
+shadow those names are diagnosed. Other qualified/parameterized annotations and calls
 immediately following the annotation are rejected by this bounded parser; group
 a checked function before calling it, as in `(f :: Function)(arg)`.
 
@@ -3374,8 +3375,8 @@ framework's failure reporting and continuation behavior or exception capture.
 
 Only the existing primitive annotations are supported, with their existing
 shadowing rules: binding a primitive name in the expression space prevents its
-use as an annotation. User-defined, qualified, parameterized and combined
-annotations remain unsupported. Check blocks, `~eval`, repeated expected-result
+use as an annotation. User-defined and combined annotations remain unsupported; the literal
+`Function.of_arity` subset below is the supported qualified/parameterized exception. Check blocks, `~eval`, repeated expected-result
 clauses, `~is_a:` blocks, other check modes and expression-position checks are
 also unsupported. Existing `~is` equality checks keep their behavior.
 
@@ -3946,7 +3947,7 @@ later default changes the original box. Checks add no Scheme/Racket dependency.
 
 The closed primitive annotation set and existing shadowing restrictions apply.
 A checked subpattern containing any mutable binding is rejected; an unrelated
-mutable sibling remains allowed. Converting annotations, parameterized
+mutable sibling remains allowed. Converting annotations, other parameterized
 annotations, `:~`, general annotation combinations and static information remain
 unsupported. Existing 128-level syntax limits and duplicate-name rules apply.
 This increment adds no runtime representation or dependency. Public references:
@@ -4595,3 +4596,34 @@ and [Rust f64 formatting](https://doc.rust-lang.org/std/primitive.f64.html).
 The Rhombus component is MIT/Apache-2.0 dual licensed. No implementation source
 was copied, no dependencies were added, and no Racket build/runtime path was
 introduced.
+
+
+### Function arity annotation predicates
+
+`Function.of_arity(count, ..., ~keyword, ...)` supports unsigned decimal integer
+literals (including digit separators) and distinct keyword names, with at least
+one argument. Every listed positional count must be accepted; this is an
+intersection of requirements, not a union of cases. Counts have arbitrary
+precision and are compared to metadata without constructing an arity bitmask.
+All listed keywords must be accepted. Currently supported keyword parameters are
+optional, so there are no required keyword obligations in the native subset.
+
+The predicate works with ordinary/optional/rest functions, supported native
+functions and compositions. Compositions retain the pre-function's keyword
+metadata. No code, default expression, callback or sequence cursor is run while
+testing. Annotations work in `is_a`/`!is_a`, `check ~is_a`, checked expressions,
+immutable bindings and nested patterns, parameter checks and single-value result
+checks, including deferred checks on native tail transfers. Successful checks
+preserve the original function identity. Lexical/import shadows of `Function`
+are diagnosed consistently with other primitive annotations.
+
+Computed count expressions, signed/radix literals, required/user-defined keyword
+parameters, multi-case functions, annotation exports/conversions and static arity
+propagation remain gaps. Empty argument lists and duplicate keywords are errors.
+Shared fixture: `examples/function-arity.rhm`, verified against the public
+reference with representable counts. Native-only tests cover counts beyond a
+machine word without the reference implementation's bitmask allocation.
+
+Public reference: [Rhombus Function annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function-annot.scrbl),
+MIT/Apache-2.0 dual licensed. No source copied, no dependencies added, and no
+Scheme/Racket build or runtime execution path introduced.

@@ -4471,3 +4471,34 @@ fn string_from_number_resolves_first_class_exports_and_lexical_shadows() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.from_number"]);
 }
+
+#[test]
+fn function_arity_annotations_parse_all_checked_positions_and_reject_computed_forms() {
+    check("check math.abs ~is_a Function.of_arity(1)\ndef f :: (Function.of_arity(1, 2, ~radix,)) = math.abs\nfun use(f :: Function.of_arity(0, 1)) :: Function.of_arity(1): f\nfun accept(x :: Function.of_arity(1)): x\nmatch math.abs\n| (x :: Function.of_arity(1)): x\n| _: #false").unwrap();
+    for source in [
+        "math.abs is_a Function.of_arity()",
+        "math.abs is_a Function.of_arity(-1)",
+        "math.abs is_a Function.of_arity(1.0)",
+        "math.abs is_a Function.of_arity(0x10)",
+        "math.abs is_a Function.of_arity(n)",
+        "math.abs is_a Function.of_arity(1 + 1)",
+        "math.abs is_a Function.of_arity(~radix, ~radix)",
+        "math.abs is_a Function.of_arity(~is, ~is)",
+        "math.abs is_a Function.of_arity(~radix: 1)",
+        "math.abs is_a Function.unknown(1)",
+        "math.abs is_a Function.of_arity[1]",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    check("math.abs is_a Function.of_arity(1_000, 0001, ~is)").unwrap();
+    for source in [
+        "def Function = 1\nmath.abs is_a Function.of_arity(1)",
+        "import \"user.rhm\" as Function\nmath.abs is_a Function.of_arity(1)",
+        "fun f(Function): math.abs is_a Function.of_arity(1)",
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains("shadowed"),
+            "{source}"
+        );
+    }
+}

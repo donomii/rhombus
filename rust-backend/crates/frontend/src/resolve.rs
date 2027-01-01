@@ -678,6 +678,11 @@ impl Resolver<'_> {
         Ok(())
     }
     fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        let name = if name.starts_with("Function.of_arity(") {
+            "Function"
+        } else {
+            name
+        };
         if !PRIMITIVE_ANNOTATIONS.contains(&name) {
             return Err(Diagnostic::new(span, "unsupported primitive annotation"));
         }

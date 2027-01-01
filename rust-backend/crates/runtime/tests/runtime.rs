@@ -10302,3 +10302,105 @@ fn string_from_number_checks_contracts_positional_arity_and_keywords() {
         )
         .is_err());
 }
+
+#[test]
+fn function_arity_predicates_use_all_counts_defaults_rest_and_keyword_metadata_without_calls() {
+    fn never_call(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        panic!("arity predicates must not invoke code");
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let unary = Value::function(1, env, never_call);
+    let optional = Value::function_with_defaults(1, 3, env, never_call);
+    let rest = Value::function_with_rest(1, env, never_call);
+    for (value, annotation, expected) in [
+        (unary.clone(), "Function.of_arity(1)", true),
+        (unary.clone(), "Function.of_arity(0,1)", false),
+        (unary.clone(), "Function.of_arity(~radix)", false),
+        (optional, "Function.of_arity(1,2,3)", true),
+        (
+            rest,
+            "Function.of_arity(999999999999999999999999999999999999)",
+            true,
+        ),
+        (
+            unary.clone(),
+            "Function.of_arity(999999999999999999999999999999999999)",
+            false,
+        ),
+        (
+            Value::Builtin("String.from_int"),
+            "Function.of_arity(1,~radix)",
+            true,
+        ),
+        (
+            Value::Builtin("String.from_int"),
+            "Function.of_arity(1,~all)",
+            false,
+        ),
+        (
+            Value::Builtin("List.filter"),
+            "Function.of_arity(~skip,1,~keep)",
+            true,
+        ),
+        (
+            Value::Builtin("String.split"),
+            "Function.of_arity(1,2,~trim,~repeat)",
+            true,
+        ),
+        (
+            Value::Builtin("String.join"),
+            "Function.of_arity(1,2,~before_last)",
+            true,
+        ),
+        (
+            Value::Builtin("String.trim"),
+            "Function.of_arity(1,2,~start,~end,~repeat)",
+            true,
+        ),
+        (
+            Value::Builtin("String.replace"),
+            "Function.of_arity(3,~all)",
+            true,
+        ),
+        (n("1"), "Function.of_arity(1)", false),
+    ] {
+        assert_eq!(
+            annotation_matches(&value, annotation).unwrap(),
+            expected,
+            "{annotation}"
+        );
+    }
+    let pre = rt
+        .compose(unary.clone(), Value::Builtin("String.from_int"), SITE)
+        .unwrap();
+    let composed = rt.compose(unary, pre, SITE).unwrap();
+    drop(rt);
+    assert!(annotation_matches(&composed, "Function.of_arity(1,~radix)").unwrap());
+    assert!(!annotation_matches(&composed, "Function.of_arity(1,~all)").unwrap());
+}
+
+#[test]
+fn malformed_function_arity_descriptors_are_errors_even_for_nonfunctions() {
+    for name in [
+        "Function.of_arity()",
+        "Function.of_arity(-1)",
+        "Function.of_arity(1.0)",
+        "Function.of_arity(1,)",
+        "Function.of_arity(~)",
+        "Function.of_arity(~radix,~radix)",
+        "Function.of_arity(~1bad)",
+        "Function.of_arity(n)",
+    ] {
+        assert!(annotation_matches(&n("1"), name).is_err(), "{name}");
+    }
+    let value = Value::Builtin("math.abs");
+    assert!(
+        check_annotation(value.clone(), "Function.of_arity(1)", SITE)
+            .unwrap()
+            .equals(&value)
+    );
+    assert!(check_parameter_annotation(value.clone(), "Function.of_arity(2)", SITE).is_err());
+    assert!(check_result_annotation(value, "Function.of_arity(2)", SITE).is_err());
+}

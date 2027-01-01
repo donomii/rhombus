@@ -7591,3 +7591,52 @@ fn native_string_from_number_rejects_bad_contracts_arities_and_retains_argument_
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_function_arity_annotations_preserve_imports_keywords_checked_patterns_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/function-arity.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native function arity annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_function_arity_annotations_reject_mismatches_before_later_effects() {
+    for (source, expected, output) in [
+        ("def f :: Function.of_arity(2) = math.abs\nprint(\"after\")", "Function.of_arity(2)", ""),
+        ("fun use(f :: Function.of_arity(2)): print(\"body\")\nuse(math.abs)", "parameter annotation", ""),
+        ("fun make() :: Function.of_arity(2): math.abs\nmake()", "result annotation", ""),
+        ("fun make() :: Function.of_arity(1):\n  print(\"inside\")\n  error(\"inner failed\")\nmake()", "inner failed", "inside"),
+        ("def f = print(\"operand\") :: Function.of_arity(0)", "Function.of_arity(0)", "operand"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

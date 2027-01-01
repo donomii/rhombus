@@ -140,6 +140,7 @@ enum Export {
 // operands. The runtime arena owns those operands, like closure environments.
 pub struct ComposedFunction {
     index: usize,
+    keywords: &'static [&'static str],
     required: usize,
     arity: Option<usize>,
 }
@@ -410,6 +411,20 @@ impl Value {
                 _ => None,
             },
             _ => None,
+        }
+    }
+    // Positional metadata and this static slice survive without consulting the
+    // composition arena. Compositions inherit the pre-function's keyword set.
+    fn keyword_parameters(&self) -> &'static [&'static str] {
+        match self {
+            Self::Composed(function) => function.keywords,
+            Self::Builtin("String.from_int") => &["radix"],
+            Self::Builtin("String.join") => &["before_last"],
+            Self::Builtin("String.replace") => &["all"],
+            Self::Builtin("String.trim") => &["start", "end", "repeat"],
+            Self::Builtin("String.split") => &["trim", "repeat"],
+            Self::Builtin("List.filter") => &["keep", "skip"],
+            _ => &[],
         }
     }
     // Callback contracts are checked even when no element is visited.
@@ -904,11 +919,13 @@ impl<'a> Runtime<'a> {
             .ok_or_else(|| Error::new("compose expected a pre function").at(site))?;
         post.callback_arity(1).map_err(|error| error.at(site))?;
         let index = self.compositions.len();
+        let keywords = pre.keyword_parameters();
         self.compositions.push(Composition { post, pre });
         Ok(Value::Composed(Rc::new(ComposedFunction {
             index,
             required,
             arity,
+            keywords,
         })))
     }
     pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
@@ -1961,9 +1978,58 @@ pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Resu
     Ok(())
 }
 
+// Validate the complete descriptor before looking at the value, so malformed
+// runtime descriptors are errors even when the value is not a function.
+fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
+    let invalid = || Error::new("invalid Function.of_arity literal descriptor");
+    let mut counts = Vec::new();
+    let mut keywords = std::collections::HashSet::new();
+    for argument in arguments.split(',') {
+        let argument = argument.trim();
+        if let Some(keyword) = argument.strip_prefix('~') {
+            let mut chars = keyword.chars();
+            if !chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
+                || !chars.all(|c| c == '_' || c.is_alphanumeric())
+                || !keywords.insert(keyword)
+            {
+                return Err(invalid());
+            }
+        } else {
+            if argument.is_empty() || !argument.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            counts.push(
+                num_bigint::BigInt::parse_bytes(argument.as_bytes(), 10).ok_or_else(invalid)?,
+            );
+        }
+    }
+    let Some((required, maximum)) = value.positional_arity() else {
+        return Ok(false);
+    };
+    let required = num_bigint::BigInt::from(required);
+    let maximum = maximum.map(num_bigint::BigInt::from);
+    if !counts
+        .iter()
+        .all(|n| n >= &required && maximum.as_ref().is_none_or(|max| n <= max))
+    {
+        return Ok(false);
+    }
+    // All currently supported keyword parameters are optional. User keyword
+    // declarations/required keywords are outside the native language subset.
+    Ok(keywords
+        .iter()
+        .all(|keyword| value.keyword_parameters().contains(keyword)))
+}
+
 /// Predicate-only primitive annotations. No conversion or static information
 /// is attached to a value; unknown names are errors instead of false matches.
 pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+    if let Some(arguments) = annotation
+        .strip_prefix("Function.of_arity(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return function_arity_matches(value, arguments);
+    }
     Ok(match annotation {
         "Any" => true,
         "Never" => false,

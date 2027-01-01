@@ -849,6 +849,59 @@ impl Parser {
         let token = self.bump();
         match token.kind {
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
+                if name == "Function" && self.at(&Kind::Dot) {
+                    self.bump();
+                    let member = self.bump();
+                    if member.kind != Kind::Ident("of_arity".into()) {
+                        return Err(Diagnostic::new(member.span, "only Function.of_arity is supported as a qualified function annotation"));
+                    }
+                    self.expect(Kind::Left('('), "expected ( after Function.of_arity")?;
+                    let mut arguments = Vec::new();
+                    let mut keywords = std::collections::HashSet::new();
+                    if self.at(&Kind::Right(')')) {
+                        return Err(self.error(
+                            "Function.of_arity requires at least one literal count or keyword",
+                        ));
+                    }
+                    loop {
+                        let argument = self.bump();
+                        let value = match argument.kind {
+                            Kind::Number(text) if text.chars().all(|c| c.is_ascii_digit() || c == '_') => {
+                                let digits = text.replace('_', "");
+                                if digits.is_empty() {
+                                    return Err(Diagnostic::new(argument.span, "expected an unsigned decimal integer literal"));
+                                }
+                                digits
+                            }
+                            Kind::Keyword(name) => {
+                                if !keywords.insert(name.clone()) {
+                                    return Err(Diagnostic::new(argument.span, format!("duplicate Function.of_arity keyword ~{name}")));
+                                }
+                                format!("~{name}")
+                            }
+                            Kind::Op(op) if op == "~is" => {
+                                if !keywords.insert("is".to_owned()) {
+                                    return Err(Diagnostic::new(argument.span, "duplicate Function.of_arity keyword ~is"));
+                                }
+                                "~is".to_owned()
+                            }
+                            _ => return Err(Diagnostic::new(argument.span, "Function.of_arity currently supports unsigned decimal integer literals and keyword names")),
+                        };
+                        arguments.push(value);
+                        if !self.at(&Kind::Comma) {
+                            break;
+                        }
+                        self.bump();
+                        if self.at(&Kind::Right(')')) {
+                            break;
+                        }
+                    }
+                    self.expect(Kind::Right(')'), "expected ) after Function.of_arity arguments; computed counts are not implemented")?;
+                    return Ok((
+                        format!("Function.of_arity({})", arguments.join(",")),
+                        token.span.through(self.previous_span()),
+                    ));
+                }
                 if matches!(self.token().kind, Kind::Dot | Kind::Left('(' | '[')) {
                     return Err(self.error("parameterized and qualified annotations are not implemented; use a primitive annotation name"));
                 }
