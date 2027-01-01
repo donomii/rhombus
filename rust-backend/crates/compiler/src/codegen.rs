@@ -156,6 +156,27 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::Annotated {
+                pattern,
+                annotation,
+            } => {
+                if probe {
+                    let checked = self.temp();
+                    writeln!(out, "let {checked} = {value};").unwrap();
+                    writeln!(out, "if !annotation_matches(&{checked}, {:?}).map_err(|e| e.at({}))? {{ return Ok(None); }}", annotation.name, self.site(annotation.span)).unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                } else {
+                    let checked = self.temp();
+                    writeln!(
+                        out,
+                        "let {checked} = check_annotation({value}, {:?}, {})?;",
+                        annotation.name,
+                        self.site(annotation.span)
+                    )
+                    .unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                }
+            }
             PatternKind::Box(inner_pattern) => {
                 let inner = self.temp();
                 if probe {

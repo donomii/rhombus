@@ -310,11 +310,28 @@ impl Parser {
         self.depth -= 1;
         result
     }
+    // Only delimited subpatterns consume :: here. Top-level definitions and
+    // parameters retain their existing whole-value annotation representation.
+    fn nested_pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        let pattern = self.pattern()?;
+        if !self.op("::") {
+            return Ok(pattern);
+        }
+        self.bump();
+        let (name, span) = self.primitive_annotation()?;
+        Ok(Pattern {
+            span: pattern.span.through(span),
+            kind: PatternKind::Annotated {
+                pattern: Box::new(pattern),
+                annotation: PrimitiveAnnotation { name, span },
+            },
+        })
+    }
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
         if self.at(&Kind::Left('(')) {
             self.bump();
-            let mut pattern = self.pattern()?;
+            let mut pattern = self.nested_pattern()?;
             let end = self.expect(Kind::Right(')'), "expected ) after binding pattern")?;
             pattern.span = start.through(end.span);
             return Ok(pattern);
@@ -327,7 +344,7 @@ impl Parser {
         {
             self.bump();
             self.bump();
-            let inner = self.pattern()?;
+            let inner = self.nested_pattern()?;
             if self.at(&Kind::Comma) {
                 self.bump();
             }
@@ -357,12 +374,12 @@ impl Parser {
                     },
                     "cons" => {
                         self.expect(Kind::Left('('), "expected ( after List.cons binding prefix")?;
-                        let head = self.pattern()?;
+                        let head = self.nested_pattern()?;
                         self.expect(
                             Kind::Comma,
                             "List.cons binding pattern requires head and tail patterns",
                         )?;
-                        let tail = self.pattern()?;
+                        let tail = self.nested_pattern()?;
                         if self.at(&Kind::Comma) {
                             self.bump();
                         }
@@ -430,7 +447,7 @@ impl Parser {
                 loop {
                     if self.op("&") {
                         self.bump();
-                        rest = Some(Box::new(self.pattern()?));
+                        rest = Some(Box::new(self.nested_pattern()?));
                         if self.at(&Kind::Comma) {
                             self.bump();
                         }
@@ -441,7 +458,7 @@ impl Parser {
                         }
                         break;
                     }
-                    elements.push(self.pattern()?);
+                    elements.push(self.nested_pattern()?);
                     if !self.at(&Kind::Comma) {
                         break;
                     }

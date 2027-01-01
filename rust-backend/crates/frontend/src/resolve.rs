@@ -569,6 +569,13 @@ impl Resolver<'_> {
         let mut pending = vec![pattern];
         while let Some(pattern) = pending.pop() {
             match &pattern.kind {
+                PatternKind::Annotated {
+                    pattern: inner,
+                    annotation,
+                } => {
+                    self.binding_annotation(inner, &Some(annotation.clone()))?;
+                    pending.push(inner);
+                }
                 PatternKind::Box(inner) => {
                     if self
                         .scopes
