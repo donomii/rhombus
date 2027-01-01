@@ -3588,3 +3588,65 @@ fn native_numeric_comparisons_validate_singletons_late_arguments_and_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_numeric_operators_support_precision_imports_callbacks_effects_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/numeric-operators.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native numeric operator checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_operators_validate_numeric_types_and_evaluate_both_operands() {
+    for (source, expected, output) in [
+        ("\"a\" .< \"b\"", "case.rhm:1:1: expected a number", ""),
+        (
+            "Char\"a\" .<= Char\"b\"",
+            "case.rhm:1:1: expected a number",
+            "",
+        ),
+        ("#false .= #false", "case.rhm:1:1: expected a number", ""),
+        (
+            "1 .!= print(\"right\")",
+            "case.rhm:1:1: expected a number",
+            "right",
+        ),
+        (
+            "print(\"left\") .>= print(\"right\")",
+            "case.rhm:1:1: expected a number",
+            "leftright",
+        ),
+        ("(1..3) .= (1..3)", "case.rhm:1:1: expected a number", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -1316,6 +1316,20 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
             };
             Ok(Value::Bool(if op == "!in" { !found } else { found }))
         }
+        ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>=" => {
+            // Numeric-only operators use exact mixed-number ordering, rather
+            // than structural equality or the general comparable protocol.
+            let order = left.as_number()?.compare(right.as_number()?);
+            use std::cmp::Ordering::{Equal, Greater, Less};
+            Ok(Value::Bool(match op {
+                ".=" => order == Some(Equal),
+                ".!=" => order != Some(Equal),
+                ".<" => order == Some(Less),
+                ".<=" => matches!(order, Some(Less | Equal)),
+                ".>" => order == Some(Greater),
+                _ => matches!(order, Some(Greater | Equal)),
+            }))
+        }
         "==" => Ok(Value::Bool(left.equals(&right))),
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {

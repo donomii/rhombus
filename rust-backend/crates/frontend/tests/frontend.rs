@@ -2839,3 +2839,60 @@ fn numeric_comparison_functions_resolve_saved_values_splices_and_shadowed_import
         ]
     );
 }
+
+#[test]
+fn numeric_comparison_operators_lex_longest_forms_without_consuming_decimal_or_member_dots() {
+    for op in [".=", ".!=", ".<", ".<=", ".>", ".>="] {
+        let source = format!("1{op}2");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(tokens[0].kind, Kind::Number("1".into()));
+        assert_eq!(tokens[1].kind, Kind::Op(op.into()));
+        assert_eq!(tokens[1].span.column, 2);
+        assert_eq!(&source[tokens[1].span.start..tokens[1].span.end], op);
+        assert_eq!(tokens[2].kind, Kind::Number("2".into()));
+        let source = format!("1.25{op}2.5");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(tokens[0].kind, Kind::Number("1.25".into()));
+        assert_eq!(tokens[1].kind, Kind::Op(op.into()));
+        assert_eq!(tokens[2].kind, Kind::Number("2.5".into()));
+    }
+    check("\"a\".length()\n(1..=3).start()\n1/2.<=0.5\n1e2.>=100").unwrap();
+    for source in ["1 .== 2", "1 .!== 2", "1 .<> 2", "1 .>== 2", "1.=", "1.e2"] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn numeric_comparison_operators_keep_arithmetic_precedence_non_associativity_and_range_grouping() {
+    let expr = expression("1 + 2 .= 3 * 1");
+    let ExprKind::Binary { op, left, right } = expr.kind else {
+        panic!("expected numeric comparison")
+    };
+    assert_eq!(op, ".=");
+    assert!(matches!(left.kind, ExprKind::Binary { ref op, .. } if op == "+"));
+    assert!(matches!(right.kind, ExprKind::Binary { ref op, .. } if op == "*"));
+    for source in [
+        "(1 .< 2) && (3 .>= 3)",
+        "(1 .= 1.0) == #true",
+        "1 .= 1.0 :: Boolean",
+        "fun compare(a, b): a .!= b",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "1 .< 2 .< 3",
+        "1 .= 1 == #true",
+        "1 .>= 0 != #false",
+        "1 .. 3 .= 2",
+        "1 .= 2 .. 3",
+        "1 .< 2 .. 3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    assert!(check("missing .= 1")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    // Explicit grouping resolves syntax even though ranges are not numbers.
+    check("(1..3) .= (1..3)").unwrap();
+}

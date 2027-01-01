@@ -779,7 +779,10 @@ impl Parser {
         // Enumeration binds before equivalence, but has no precedence relation
         // with ordering comparisons. A numeric Pratt level alone cannot express
         // that distinction, so retain the public explicit-grouping requirement.
-        if matches!(op, "<" | "<=" | ">" | ">=") {
+        if matches!(
+            op,
+            "<" | "<=" | ">" | ">=" | ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>="
+        ) {
             for operand in [left, right] {
                 let range = match &operand.kind {
                     ExprKind::Binary { op, .. } => matches!(op.as_str(), ".." | "..="),
@@ -1348,7 +1351,7 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "||" => (10, false, false),
         "&&" => (20, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" | "matches"
-        | "!matches" => (30, false, true),
+        | "!matches" | ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>=" => (30, false, true),
         ".." | "..=" => (35, false, true),
         "++" | "+&" => (25, false, false),
         "+" | "-" => (40, false, false),

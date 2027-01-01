@@ -256,7 +256,7 @@ impl Lexer<'_> {
                 '.' if self.starts("...") => {
                     return Err(Diagnostic::new(span, "unsupported character \".\" in the Rust frontend; repetitions are not implemented"));
                 }
-                '.' if !self.starts("..") => {
+                '.' if !self.starts("..") && !self.numeric_comparison() => {
                     self.advance();
                     self.emit(Kind::Dot, span);
                 }
@@ -346,8 +346,9 @@ impl Lexer<'_> {
                 }
                 _ => {
                     let Some(op) = [
-                        "..=", "..", "++", "+&", ":=", "::", "==", "!=", "<=", ">=", "**", "&&",
-                        "||", "+", "-", "*", "/", "!", "<", ">", "=", "&",
+                        ".!=", ".<=", ".>=", ".=", ".<", ".>", "..=", "..", "++", "+&", ":=", "::",
+                        "==", "!=", "<=", ">=", "**", "&&", "||", "+", "-", "*", "/", "!", "<",
+                        ">", "=", "&",
                     ]
                     .into_iter()
                     .find(|op| self.starts(op)) else {
@@ -382,6 +383,10 @@ impl Lexer<'_> {
         Ok(self.tokens)
     }
 
+    fn numeric_comparison(&self) -> bool {
+        [".=", ".!=", ".<", ".>"].iter().any(|op| self.starts(op))
+    }
+
     fn number(&mut self) -> Result<(), Diagnostic> {
         let start = self.span();
         if matches!(self.peek(), Some('+' | '-')) {
@@ -401,7 +406,11 @@ impl Lexer<'_> {
             self.advance();
         }
         self.digits(radix, start)?;
-        if radix == 10 && self.peek() == Some('.') && !self.starts("..") {
+        if radix == 10
+            && self.peek() == Some('.')
+            && !self.starts("..")
+            && !self.numeric_comparison()
+        {
             self.advance();
             self.digits(10, start)?;
         }

@@ -1,0 +1,39 @@
+#lang rhombus
+import "numeric-operators/support.rhm" as saved
+check (1 .= 1.0) ~is #true
+check (1 == 1.0) ~is #false
+check (0 .!= -0.0) ~is #false
+check (1/10 .!= 0.1) ~is #true
+check (#nan .= #nan) ~is #false
+check (#nan .!= #nan) ~is #true
+check (#nan .< 0) ~is #false
+check (#nan .<= #nan) ~is #false
+check (#nan .> 0) ~is #false
+check (#nan .>= #nan) ~is #false
+check (1 .< 2) ~is #true
+check (2 .<= 2.0) ~is #true
+check (3 .> 2) ~is #true
+check (3 .>= 3.0) ~is #true
+check (9007199254740993 .> 9007199254740992.0) ~is #true
+check (1.0.=1) ~is #true
+check (1.<2) ~is #true
+check (1/2.<=0.5) ~is #true
+check (1 + 2 .= 3 * 1) ~is #true
+check ((1 .< 2) && (3 .>= 3)) ~is #true
+def huge = 10 ** 400
+check (huge .< #inf) ~is #true
+check (huge .= #inf) ~is #false
+check (-huge .> #neginf) ~is #true
+check [3, 1, 2].sort(saved.less) ~is [1, 2, 3]
+check Function.map(saved.equal, [1, 0], [1.0, -0.0]) ~is [#true, #true]
+check "abc".length() ~is 3
+check (1..3).start() ~is 1
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check (record("left ", 1) .= record("right ", 1.0)) ~is #true
+check trace ~is "left right "
+fun tail(n): if n == 0 | 1 .= 1.0 | tail(n - 1)
+check tail(10000) ~is #true
+println("native numeric operator checks passed")

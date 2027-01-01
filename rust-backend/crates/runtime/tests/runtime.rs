@@ -5109,3 +5109,60 @@ fn numeric_comparison_functions_validate_all_inputs_and_accept_variadic_callback
         .unwrap();
     }
 }
+
+#[test]
+fn numeric_comparison_operators_preserve_exact_precision_signed_zeros_and_nan_rules() {
+    for (operator, left, right, expected) in [
+        (".=", "1", "1.0", true),
+        (".=", "0", "-0.0", true),
+        (".=", "1/10", "0.1", false),
+        (".=", "#nan", "#nan", false),
+        (".!=", "#nan", "#nan", true),
+        (".!=", "0.0", "-0.0", false),
+        (".<", "9007199254740992.0", "9007199254740993", true),
+        (".<=", "1", "1.0", true),
+        (".>", "3", "2", true),
+        (".>=", "3", "3.0", true),
+        (".<", "#neginf", "0", true),
+        (".>", "#inf", "0", true),
+        (".=", "#inf", "#inf", true),
+    ] {
+        assert!(
+            op(operator, left, right).equals(&Value::Bool(expected)),
+            "{left} {operator} {right}"
+        );
+    }
+    for operator in [".<", ".<=", ".>", ".>="] {
+        assert!(op(operator, "#nan", "0").equals(&Value::Bool(false)));
+        assert!(op(operator, "0", "#nan").equals(&Value::Bool(false)));
+    }
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    assert!(binary(".<", huge.clone(), n("#inf"), SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(binary(".=", huge, n("#inf"), SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+}
+
+#[test]
+fn numeric_comparison_operators_require_numbers_even_for_structurally_comparable_values() {
+    for operator in [".=", ".!=", ".<", ".<=", ".>", ".>="] {
+        for (left, right) in [
+            (Value::string("a"), Value::string("b")),
+            (Value::Char('a'), Value::Char('b')),
+            (Value::Bool(false), Value::Bool(false)),
+            (n("1"), Value::string("1")),
+            (Value::list(vec![]), Value::list(vec![])),
+        ] {
+            let error = binary(operator, left, right, SITE).err().unwrap();
+            assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+        }
+    }
+    assert!(binary("<", Value::string("a"), Value::string("b"), SITE)
+        .unwrap()
+        .equals(&Value::Bool(true)));
+    assert!(binary("==", n("1"), n("1.0"), SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+}

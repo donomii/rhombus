@@ -2321,7 +2321,35 @@ ordering implementation; existing equality and ordering operators are unchanged.
 
 The functions support aliases, exported values, callbacks, composition, splices,
 and tail calls. They accept the current real-number subset, not strings,
-characters, or other comparable values. Complex numbers and the separate
-numeric-specific dotted comparison operators remain unsupported. See
+characters, or other comparable values. Complex numbers remain unsupported. See
 `examples/numeric-comparisons.rhm` and the public
 [Rhombus number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+
+### Numeric comparison operators
+
+```rhombus
+check (1 .= 1.0) ~is #true
+check (#nan .!= #nan) ~is #true
+check (9007199254740993 .> 9007199254740992.0) ~is #true
+```
+
+The numeric-only operators `.=`, `.!=`, `.<`, `.<=`, `.>`, and `.>=` use the
+same exact mixed-number ordering as the numeric comparison functions. Equality
+ignores exactness and zero signs; NaN is numerically unequal to every value,
+including itself. Ordering involving NaN returns false. Both operands must be
+numbers; strings, characters, booleans, lists, and ranges are rejected. Existing
+structural equality and generic ordering operators retain their behavior.
+
+The lexer distinguishes these operators from decimal points, range operators,
+and member-access dots, including adjacent forms such as `1.0.=1`. Arithmetic
+binds more tightly and logical conjunction/disjunction less tightly. This follows
+the current frontend's non-associative comparison subset: parenthesize comparisons
+when mixing or chaining them, and parenthesize range operands explicitly. The
+complete public operator-order lattice is still not implemented. There are no
+Flonum-specific code-generation optimizations in this dynamic Rust backend.
+
+Both operands are evaluated in source order before runtime numeric validation.
+See `examples/numeric-operators.rhm` and the public
+[Rhombus equality documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/equal.scrbl)
+and [number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
