@@ -12,6 +12,41 @@ pub struct Range {
     inclusive: bool,
 }
 
+/// Constructor shapes supported by the closed native range binding forms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
+}
+
+/// Match represented bounds, without canonicalizing endpoints or iterating.
+pub fn try_destructure_range(value: &Value, kind: RangePatternKind) -> Option<Vec<Value>> {
+    let Value::Range(range) = value else {
+        return None;
+    };
+    let matches = match kind {
+        RangePatternKind::FromTo => range.end.is_some() && !range.inclusive,
+        RangePatternKind::FromToInclusive => range.end.is_some() && range.inclusive,
+        RangePatternKind::From => range.end.is_none(),
+    };
+    if !matches {
+        return None;
+    }
+    let exact = |n: &BigInt| Value::Number(Number::Exact(BigRational::from_integer(n.clone())));
+    let mut fields = vec![exact(&range.start)];
+    if let Some(end) = &range.end {
+        fields.push(exact(end));
+    }
+    Some(fields)
+}
+
+pub fn destructure_range(value: Value, kind: RangePatternKind, site: Site) -> Result<Vec<Value>> {
+    try_destructure_range(&value, kind).ok_or_else(|| {
+        Error::new("binding pattern expected the matching range constructor shape").at(site)
+    })
+}
+
 fn integer(value: &Value) -> Result<BigInt> {
     match value {
         Value::Number(Number::Exact(n)) if n.is_integer() => Ok(n.to_integer()),
@@ -267,6 +302,15 @@ pub(crate) fn string_sequence(text: Rc<str>) -> Value {
     Value::StringSequence(Rc::new(StringSequence { text }))
 }
 
+/// Identity-bearing reusable wrapper retaining immutable list storage.
+pub struct ListSequence {
+    values: Rc<Vec<Value>>,
+}
+
+pub(crate) fn list_sequence(values: Rc<Vec<Value>>) -> Value {
+    Value::ListSequence(Rc::new(ListSequence { values }))
+}
+
 pub struct Sequence {
     state: State,
 }
@@ -292,6 +336,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
             Value::List(values) => State::List { values, index: 0 },
+            Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },
             Value::StringSequence(sequence) => State::String { text: sequence.text.clone(), byte: 0 },
             Value::Range(range) => State::Range {

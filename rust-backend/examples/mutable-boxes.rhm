@@ -1,0 +1,54 @@
+#lang rhombus
+import "mutable-boxes/support.rhm" as user
+def b :: Box = user.shared
+def alias :: MutableBox = b
+check b == alias ~is #true
+check b == Box(1) ~is #false
+check b is_a Sequence ~is #false
+check b ~is_a Box
+check b ~is_a MutableBox
+b.value := 2
+check alias.value ~is 2
+check user.shared.value ~is 2
+user.shared.value := [Char"λ", "😀", #false]
+check b.value ~is [Char"λ", "😀", #false]
+check user.replace(b, #void) == alias ~is #true
+check b.value ~is #void
+check user.tail(10000, b) == alias ~is #true
+def from_callback = Function.map(Box, [1, 2, 3])
+check from_callback.first.value ~is 1
+check from_callback.last.value ~is 3
+def make = Box
+check make(& [42]).value ~is 42
+def cell = Box(fun (x): x + 1)
+check cell.value(4) ~is 5
+check cell.value(& [8]) ~is 9
+fun call_tail(n): if n == 0 | cell.value(3) | call_tail(n - 1)
+check call_tail(10000) ~is 4
+cell.value := fun (x):
+  cell.value := #false
+  x + 10
+check cell.value(5) ~is 15
+check cell.value ~is #false
+def nested = Box(Box(1))
+nested.value.value := 9
+check nested.value.value ~is 9
+def mutable effects = 0
+fun receiver():
+  effects := effects + 1
+  b
+fun replacement():
+  effects := effects * 10 + 2
+  7
+receiver().value := replacement()
+check effects ~is 12
+check alias.value ~is 7
+def other = Box(0)
+def mutable selected = b
+fun switch():
+  selected := other
+  99
+selected.value := switch()
+check b.value ~is 99
+check other.value ~is 0
+println("native mutable box checks passed")

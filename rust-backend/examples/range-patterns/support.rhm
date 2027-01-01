@@ -1,0 +1,8 @@
+#lang rhombus
+export bounds
+fun bounds(v):
+  match v
+  | Range.from_to(a, b): [a, b]
+  | Range.from_to_inclusive(a, b): [a, b]
+  | Range.from(a): [a]
+  | ~else: []

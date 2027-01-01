@@ -1,0 +1,46 @@
+#lang rhombus
+import "result-tailcalls/support.rhm" as user
+fun direct(n :: NonnegInt) :: PosInt:
+  if n == 0 | 1 | direct(n - 1)
+check direct(10000) ~is 1
+fun even(n) :: Boolean: if n == 0 | #true | odd(n - 1)
+fun odd(n) :: Boolean: if n == 0 | #false | even(n - 1)
+check even(10000) ~is #true
+check user.loop() ~is 1
+check user.loop(& [10000, "rest"]) ~is 1
+fun via_member(n) :: PosInt: user.loop(& [n])
+check via_member(10000) ~is 1
+fun list_end(n) :: NonemptyList: if n == 0 | List(1) | list_end(n - 1)
+check list_end(10000) ~is [1]
+fun preserve(x) :: Flonum: Function.black_box(x)
+check preserve(-0.0) ~is -0.0
+check preserve(#nan) ~is #nan
+fun disjunction(n) :: True: n == 0 || disjunction(n - 1)
+fun conjunction(n) :: Boolean: n > 0 && conjunction(n - 1)
+check disjunction(10000) ~is #true
+check conjunction(10000) ~is #false
+fun blocked(n) :: Int:
+  block:
+    if n == 0 | 1 | blocked(n - 1)
+check blocked(10000) ~is 1
+fun matched(n) :: PosInt:
+  match n
+  | 0: 1
+  | _: matched(n - 1)
+check matched(10000) ~is 1
+fun choice(n) :: PosInt:
+  cond
+  | n == 0: 1
+  | ~else: choice(n - 1)
+check choice(10000) ~is 1
+fun post(n) :: PosInt: user.loop(n)
+def pipeline = post compose math.abs
+check pipeline(-10000) ~is 1
+check [0, 10000].map(post) ~is [1, 1]
+def mutable effects = 0
+fun traced(n) :: PosInt:
+  effects := effects + 1
+  if n == 0 | 1 | traced(n - 1)
+check traced(10000) ~is 1
+check effects ~is 10001
+println("native result tail-call checks passed")
