@@ -1,0 +1,69 @@
+#lang rhombus
+import "parameter-annotations/support.rhm" as saved
+fun identity(value :: Any): value
+fun natural(value :: Nat): value
+fun rational(value :: Rational): value
+fun integral(value :: Integral): value
+fun flonum(value :: Flonum): value
+fun character(value :: Char): value
+fun text(value :: String): value
+fun symbol(value :: Symbol): value
+fun keyword(value :: Keyword): value
+fun truthy(value :: True): value
+fun falsey(value :: False): value
+fun boolean(value :: Boolean): value
+fun exact(value :: Exact): value
+fun inexact(value :: Inexact): value
+fun real(value :: Real): value
+fun number(value :: Number): value
+fun items(value :: NonemptyList): value
+fun range(value :: Range): value
+fun nothing(value :: Void): value
+fun apply(operation :: Function, value): operation(value)
+check identity(#void) ~is #void
+check natural(10 ** 400) ~is (10 ** 400)
+check rational(1/3) ~is 1/3
+check integral(-0.0) ~is -0.0
+check flonum(#nan) ~is #nan
+check character(Char"λ") ~is Char"λ"
+check text("λ😀") ~is "λ😀"
+check symbol(#'ready) ~is (#'ready)
+check keyword(#'~ready) ~is (#'~ready)
+check truthy([]) ~is []
+check falsey(#false) ~is #false
+check boolean(#true) ~is #true
+check exact(1/3) ~is 1/3
+check inexact(-0.0) ~is -0.0
+check real(#neginf) ~is #neginf
+check number(#inf) ~is #inf
+check items([1]) ~is [1]
+check range(1 ..).start() ~is 1
+check nothing(#void) ~is #void
+check apply(saved.add, 3) ~is 5
+check saved.add(& [3, 4]) ~is 7
+check saved.make(2)(3) ~is 5
+check [1, 2].map(saved.add) ~is [3, 4]
+check (to_string compose saved.add)(5) ~is "7"
+fun destructure([a, b] :: List, [c] :: NonemptyList = [a + b], &rest): c + rest.length()
+check destructure([2, 3]) ~is 5
+check destructure([2, 3], [4], 99) ~is 5
+fun discarded(_ :: Int): #void
+check discarded(1) ~is #void
+fun literal(1 :: Int): #true
+check literal(1) ~is #true
+def mutable count = 0
+fun next() :: Int:
+  count := count + 1
+  count
+fun ordered(a :: Int = next(), b :: Int = a + next()): [a, b]
+check ordered() ~is [1, 3]
+check count ~is 2
+check ordered(9, 10) ~is [9, 10]
+check count ~is 2
+fun prior(a :: Int, later :: Function = fun(): a): later()
+check prior(7) ~is 7
+check saved.tail(10000, #false) ~is #false
+fun left(n :: Nat, value :: Any = #void) :: Any: if n == 0 | value | right(n - 1, value)
+fun right(n :: Nat, value :: Any) :: Any: left(n, value)
+check left(10000) ~is #void
+println("native parameter annotation checks passed")

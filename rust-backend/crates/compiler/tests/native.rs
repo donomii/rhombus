@@ -4112,3 +4112,94 @@ fn native_bitwise_shifts_and_tests_validate_operands_positions_growth_and_source
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_parameter_annotations_support_defaults_patterns_imports_callbacks_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/parameter-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native parameter annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_parameter_annotations_check_before_patterns_later_defaults_and_body_effects() {
+    for (source, expected, output) in [
+        (
+            "fun f(x :: Int, y): print(\"body\")\nf(1.0, print(\"argument\"))",
+            "function parameter annotation failed: expected Int", "argument",
+        ),
+        (
+            "fun f(x :: Int, y = print(\"later\")): print(\"body\")\nf(1.0)\nprint(\"unreached\")",
+            "case.rhm:1:12: function parameter annotation failed: expected Int; given 1.0",
+            "",
+        ),
+        (
+            "fun bad():\n  print(\"default\")\n  1.0\nfun f(x :: Int = bad()): print(\"body\")\nf()",
+            "function parameter annotation failed: expected Int",
+            "default",
+        ),
+        (
+            "fun f([x] :: NonemptyList): x\nf([])",
+            "function parameter annotation failed: expected NonemptyList",
+            "",
+        ),
+        (
+            "fun f([x] :: List): x\nf([])",
+            "binding pattern expected exactly 1 list element, got 0",
+            "",
+        ),
+        (
+            "fun f(x :: Int = error(\"default failure\")): x\nf()",
+            "default failure",
+            "",
+        ),
+        (
+            "fun f(x :: Int): print(\"body\")\nf(print(\"argument\"))",
+            "function parameter annotation failed: expected Int",
+            "argument",
+        ),
+        (
+            "fun loop(n :: Nat): loop(n - 1)\nloop(1000)",
+            "function parameter annotation failed: expected Nat; given -1",
+            "",
+        ),
+        (
+            "fun f(x :: Never): #void\nf(#void)",
+            "function parameter annotation failed: expected Never",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

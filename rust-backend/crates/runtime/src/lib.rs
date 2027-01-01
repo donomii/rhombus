@@ -1326,6 +1326,16 @@ pub fn check_result_annotation(value: Value, annotation: &str, site: Site) -> Re
     check_annotation_context(value, annotation, site, "function result annotation failed")
 }
 
+/// Parameter checks run before pattern binding and preserve the incoming value.
+pub fn check_parameter_annotation(value: Value, annotation: &str, site: Site) -> Result<Value> {
+    check_annotation_context(
+        value,
+        annotation,
+        site,
+        "function parameter annotation failed",
+    )
+}
+
 fn check_annotation_context(
     value: Value,
     annotation: &str,

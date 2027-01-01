@@ -765,6 +765,15 @@ impl Generator {
                     } else {
                         format!("args[{i}].clone()")
                     };
+                    let value = if let Some(annotation) = &param.annotation {
+                        format!(
+                            "check_parameter_annotation({value}, {:?}, {})?",
+                            annotation.name,
+                            self.site(annotation.span)
+                        )
+                    } else {
+                        value
+                    };
                     self.bind_parameter(&param.pattern, value, &mut code, optional);
                 }
                 if let Some(pattern) = rest {

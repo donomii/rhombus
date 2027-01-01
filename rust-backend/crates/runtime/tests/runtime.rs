@@ -5781,3 +5781,48 @@ fn bitwise_shifts_and_tests_validate_exact_integer_operands_and_natural_position
         assert!(error.contains("must be nonnegative"), "{error}");
     }
 }
+
+#[test]
+fn parameter_checks_preserve_storage_numbers_and_report_the_header_site() {
+    use std::rc::Rc;
+    for (value, annotation) in [
+        (Value::string("λ😀"), "String"),
+        (Value::list(vec![n("1")]), "NonemptyList"),
+    ] {
+        let checked = check_parameter_annotation(value.clone(), annotation, SITE).unwrap();
+        match (&value, &checked) {
+            (Value::String(a), Value::String(b)) => assert!(Rc::ptr_eq(a, b)),
+            (Value::List(a), Value::List(b)) => assert!(Rc::ptr_eq(a, b)),
+            _ => panic!(),
+        }
+    }
+    for bits in [
+        (-0.0f64).to_bits(),
+        0x7ff8_0000_0000_0042,
+        f64::INFINITY.to_bits(),
+    ] {
+        let value = Value::Number(number::Number::Inexact(f64::from_bits(bits)));
+        let checked = check_parameter_annotation(value, "Flonum", SITE).unwrap();
+        let Value::Number(number::Number::Inexact(value)) = checked else {
+            panic!()
+        };
+        assert_eq!(value.to_bits(), bits);
+    }
+    for (value, annotation) in [
+        (n("1.0"), "Int"),
+        (Value::Void, "Never"),
+        (Value::list(vec![]), "NonemptyList"),
+    ] {
+        let shown = value.to_string();
+        let error = check_parameter_annotation(value, annotation, SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: function parameter annotation failed: expected {annotation}; given {shown}"));
+    }
+    assert!(check_parameter_annotation(n("1/3"), "Rational", SITE)
+        .unwrap()
+        .equals(&n("1/3")));
+    assert!(check_parameter_annotation(Value::Void, "Any", SITE)
+        .unwrap()
+        .equals(&Value::Void));
+}

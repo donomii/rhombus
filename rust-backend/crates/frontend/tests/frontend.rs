@@ -2331,7 +2331,6 @@ fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
         "1 :: (Int).length()",
         "1 :~ Int",
         "def x :: Int = 1",
-        "fun f(x :: Int): x",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -3165,4 +3164,86 @@ fn symbolic_bitwise_operators_diagnose_malformed_mixed_and_shadowed_forms() {
             .message
             .contains("bits is shadowed"));
     }
+}
+
+#[test]
+fn parameter_annotations_keep_header_spans_patterns_defaults_and_result_checks() {
+    let source = "fun f([x] :: List, y :: (Int) = x, &rest) :: Int: y";
+    let program = check(source).unwrap();
+    let StmtKind::Define { value, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let ExprKind::Function {
+        params,
+        rest,
+        result,
+        ..
+    } = &value.kind
+    else {
+        panic!()
+    };
+    assert_eq!(params.len(), 2);
+    assert!(rest.is_some());
+    assert_eq!(result.as_ref().unwrap().name, "Int");
+    for (param, expected) in params.iter().zip(["List", "(Int)"]) {
+        let annotation = param.annotation.as_ref().unwrap();
+        assert_eq!(
+            &source[annotation.span.start..annotation.span.end],
+            expected
+        );
+    }
+    assert!(params[1].default.is_some());
+    for annotation in PRIMITIVE_ANNOTATIONS {
+        check(&format!("fun f(x :: {annotation}): x")).unwrap();
+        check(&format!("def f = fun(x :: ({annotation}) = #void): x")).unwrap();
+    }
+    check("fun f(x, y :: Int): x + y").unwrap();
+}
+
+#[test]
+fn parameter_annotations_resolve_before_parameter_scope_and_preserve_default_scopes() {
+    check("fun f(Int, x :: Int): x\nfun g(x :: Int):\n  def Int = 1\n  x").unwrap();
+    check("fun f(x :: Int, y :: Int = x): y").unwrap();
+    for source in [
+        "def Int = 0\nfun f(x :: Int): x",
+        "fun f(x :: Int): x\ndef Int = 0",
+        "fun Int(x :: Int): x",
+        "fun outer(Int): fun(x :: Int): x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("Int is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "fun f(x :: Int = y, y = 1): x",
+        "fun f(x :: Int = x): x",
+        "fun f(x :: Int, x :: Nat): x",
+        "fun f(x :: Int = 1, y :: Int): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
+    for source in [
+        "fun f(x :: Missing): x",
+        "fun f(x :: List.of(Int)): x",
+        "fun f(x :: Int && Real): x",
+        "fun f(x :: Int :: Real): x",
+        "fun f(x :: (Int, Nat)): x",
+        "fun f(x :~ Int): x",
+        "fun f(&rest :: List): rest",
+        "fun f([x :: Int]): x",
+        "fun f((x :: Int)): x",
+        "fun f(mutable x :: Int): x",
+        "fun f([mutable x] :: List): x",
+    ] {
+        let error = check(source).unwrap_err();
+        assert_eq!(error.span.line, 1, "{source}: {error}");
+    }
+    let source = format!("fun f(x :: {}Int{}): x", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
 }

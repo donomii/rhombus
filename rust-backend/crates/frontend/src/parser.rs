@@ -387,6 +387,13 @@ impl Parser {
                     break;
                 }
                 let pattern = self.pattern()?;
+                let annotation = if self.op("::") {
+                    self.bump();
+                    let (name, span) = self.primitive_annotation()?;
+                    Some(PrimitiveAnnotation { name, span })
+                } else {
+                    None
+                };
                 let default = if self.op("=") {
                     self.bump();
                     optional = true;
@@ -400,7 +407,11 @@ impl Parser {
                     }
                     None
                 };
-                params.push(Parameter { pattern, default });
+                params.push(Parameter {
+                    pattern,
+                    annotation,
+                    default,
+                });
                 if !self.at(&Kind::Comma) {
                     break;
                 }
@@ -420,7 +431,7 @@ impl Parser {
             if !self.at(&Kind::Colon) {
                 return Err(self.error("expected : after a single primitive result annotation; annotation combinations and multiple values are not implemented"));
             }
-            Some(Box::new(ResultAnnotation { name, span }))
+            Some(Box::new(PrimitiveAnnotation { name, span }))
         } else {
             None
         };
