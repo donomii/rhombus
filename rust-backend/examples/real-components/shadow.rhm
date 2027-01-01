@@ -1,0 +1,7 @@
+#lang rhombus
+import "support.rhm" as saved
+fun real_part(x): x + 100
+export real_part
+import "support.rhm" as math
+def observed = [math.real(-3), math.angle(-1)]
+export observed

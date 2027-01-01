@@ -1,0 +1,10 @@
+#lang rhombus
+import "list-cons-patterns/support.rhm" as user
+import "list-cons-patterns/shadow.rhm" as List
+check List.empty ~is [9]
+check user.empty ~is []
+check user.classify([]) ~is "empty"
+check user.classify([1, 2]) ~is [1, [2]]
+check user.total([1, 2, 3]) ~is 6
+check user.tail(10000, [7]) ~is 7
+println("native list cons pattern checks passed")

@@ -1,0 +1,7 @@
+#lang rhombus
+import "shadow.rhm" as Box
+check Box.value(1) ~is 2
+check Box.copy(1) ~is 3
+check Box.snapshot(1) ~is 4
+def ok = #true
+export ok

@@ -1,0 +1,7 @@
+#lang rhombus
+def seq :: Sequence = [1, 2, 3].to_sequence()
+fun keep(x :: Sequence = seq) :: Sequence: x
+fun tail(n, x :: Sequence) :: Sequence: if n == 0 | keep(x) | tail(n - 1, x)
+export seq
+export keep
+export tail

@@ -33,10 +33,13 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             };
         }
         "String.length"
+        | "String.to_string"
+        | "String.snapshot"
         | "String.to_list"
         | "String.to_sequence"
         | "String.upcase"
         | "String.downcase"
+        | "String.foldcase"
         | "String.normalize_nfc"
         | "String.normalize_nfd"
         | "String.normalize_nfkc"
@@ -56,6 +59,10 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
         "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
             arity_range(args, 1, 3)?;
             return call(&args[0], &name[7..], &args[1..]);
+        }
+        "String.from_int" => {
+            arity(args, 1)?;
+            integer_string(&args[0], 10)?
         }
         "String.make" => {
             arity(args, 2)?;
@@ -93,39 +100,14 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             }
             text
         }
-        "String.join" => {
-            arity_range(args, 1, 2)?;
-            let Value::List(parts) = &args[0] else {
-                return Err(Error::new("String.join expected a list of strings"));
-            };
-            // Validate all elements even for an empty separator or a singleton.
-            for part in parts.iter() {
-                if !matches!(part, Value::String(_)) {
-                    return Err(Error::new("String.join expected a list of strings"));
-                }
-            }
-            let separator = args.get(1).map_or(Ok(" "), Value::as_string)?;
-            let mut bytes =
-                construction_length(separator.len().checked_mul(parts.len().saturating_sub(1)))?;
-            for part in parts.iter() {
-                bytes = construction_length(bytes.checked_add(part.as_string()?.len()))?;
-            }
-            let mut text = construction_storage(bytes)?;
-            for (index, part) in parts.iter().enumerate() {
-                if index != 0 {
-                    text.push_str(separator);
-                }
-                text.push_str(part.as_string()?);
-            }
-            text
-        }
+        "String.join" => return join(args, None),
         "String.split" | "String.trim" => {
             arity_range(args, 1, 2)?;
             return segment(args[0].as_string()?, name == "String.split", &args[1..]);
         }
         "String.replace" => {
             arity(args, 3)?;
-            return replace_first(args[0].as_string()?, &args[1..]);
+            return replace(args[0].as_string()?, &args[1..], false);
         }
         _ => unreachable!(),
     };
@@ -137,10 +119,11 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
-        | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
-        | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
+        | "trim" | "upcase" | "downcase" | "foldcase" | "normalize_nfc" | "normalize_nfd"
+        | "normalize_nfkc" | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
-        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
+        "to_string" => true,
+        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" | "snapshot" => {
             matches!(receiver, Value::String(_))
         }
         _ => false,
@@ -154,6 +137,11 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     };
     let text = storage.as_ref();
     match name {
+        "snapshot" | "to_string" => {
+            arity(args, 0)?;
+            // All native strings are immutable: retain the original Rc storage.
+            Ok(receiver.clone())
+        }
         "length" => {
             arity(args, 0)?;
             Ok(Value::Number(Number::integer(text.chars().count())))
@@ -161,6 +149,10 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "get" => {
             arity(args, 1)?;
             scalar_get(text, args[0].index()?)
+        }
+        "foldcase" => {
+            arity(args, 0)?;
+            fold_case(text).map(|text| Value::String(text.into()))
         }
         "upcase" | "downcase" => {
             arity(args, 0)?;
@@ -170,7 +162,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             arity(args, 0)?;
             normalize(text, name).map(|text| Value::String(text.into()))
         }
-        "replace" => replace_first(text, args),
+        "replace" => replace(text, args, false),
         "split" | "trim" => segment(text, name == "split", args),
         "to_list" => {
             arity(args, 0)?;
@@ -272,27 +264,117 @@ fn byte_bounds(text: &str, start: usize, end: usize) -> Result<Range<usize>> {
     Ok(start..end)
 }
 
-/// Literal replacement inserts the replacement verbatim. `find` returns UTF-8
-/// boundaries, including byte zero for an empty pattern, so slicing never splits
-/// a Unicode scalar and the non-overlapping first match is replaced only once.
-fn replace_first(text: &str, args: &[Value]) -> Result<Value> {
+/// Literal replacements are non-overlapping and insert replacement text verbatim.
+/// Empty patterns match scalar boundaries (including both ends), never UTF-8 bytes.
+fn replace(text: &str, args: &[Value], all: bool) -> Result<Value> {
     arity(args, 2)?;
     let from = args[0].as_string()?;
     let to = args[1].as_string()?;
-    let found = text.find(from);
-    let bytes = construction_length(match found {
-        Some(_) => (text.len() - from.len()).checked_add(to.len()),
-        None => Some(text.len()),
-    })?;
+    let matches = text
+        .match_indices(from)
+        .take(if all { usize::MAX } else { 1 });
+    let count = matches.clone().count();
+    // Check the final result only: a large input can shrink below the budget.
+    let bytes = construction_length(
+        from.len()
+            .checked_mul(count)
+            .and_then(|removed| text.len().checked_sub(removed))
+            .and_then(|remaining| {
+                to.len()
+                    .checked_mul(count)
+                    .and_then(|added| remaining.checked_add(added))
+            }),
+    )?;
     let mut result = construction_storage(bytes)?;
-    if let Some(start) = found {
-        result.push_str(&text[..start]);
+    let mut end = 0;
+    for (start, matched) in matches {
+        result.push_str(&text[end..start]);
         result.push_str(to);
-        result.push_str(&text[start + from.len()..]);
-    } else {
-        result.push_str(text);
+        end = start + matched.len();
     }
+    result.push_str(&text[end..]);
     Ok(Value::String(result.into()))
+}
+
+fn join(args: &[Value], before_last: Option<&Value>) -> Result<Value> {
+    arity_range(args, 1, 2)?;
+    let Value::List(parts) = &args[0] else {
+        return Err(Error::new("String.join expected a list of strings"));
+    };
+    // Validate every contract even when a separator/element is unused.
+    for part in parts.iter() {
+        if !matches!(part, Value::String(_)) {
+            return Err(Error::new("String.join expected a list of strings"));
+        }
+    }
+    let separator = args.get(1).map_or(Ok(" "), Value::as_string)?;
+    let before_last = before_last.map_or(Ok(separator), Value::as_string)?;
+    let mut bytes =
+        construction_length(separator.len().checked_mul(parts.len().saturating_sub(2)))?;
+    if parts.len() > 1 {
+        bytes = construction_length(bytes.checked_add(before_last.len()))?;
+    }
+    for part in parts.iter() {
+        bytes = construction_length(bytes.checked_add(part.as_string()?.len()))?;
+    }
+    let mut text = construction_storage(bytes)?;
+    for (index, part) in parts.iter().enumerate() {
+        if index != 0 {
+            text.push_str(if index + 1 == parts.len() {
+                before_last
+            } else {
+                separator
+            });
+        }
+        text.push_str(part.as_string()?);
+    }
+    Ok(Value::String(text.into()))
+}
+
+/// The caller rejects duplicate labels before selecting a native implementation.
+fn keyword_value<'a>(
+    keywords: &'a [(&str, Value)],
+    label: &str,
+    operation: &str,
+) -> Result<Option<&'a Value>> {
+    for (name, _) in keywords {
+        if *name != label {
+            return Err(Error::new(format!(
+                "{operation} does not accept keyword ~{name}"
+            )));
+        }
+    }
+    Ok(keywords.first().map(|(_, value)| value))
+}
+
+pub(crate) fn native_keywords(
+    name: &str,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    match name {
+        "String.from_int" => from_int_keywords(args, keywords),
+        "String.join" => join(args, keyword_value(keywords, "before_last", name)?),
+        "String.replace" => {
+            arity(args, 3)?;
+            replace_keywords(&args[0], &args[1..], keywords)
+        }
+        "String.trim" => {
+            arity_range(args, 1, 2)?;
+            trim_keywords(&args[0], &args[1..], keywords)
+        }
+        _ => unreachable!(),
+    }
+}
+
+pub(crate) fn replace_keywords(
+    receiver: &Value,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    let text = receiver.as_string()?;
+    let all = keyword_value(keywords, "all", "String.replace")?.is_some_and(Value::truthy);
+    replace(text, args, all)
 }
 
 // Match the public default string methods, not Rust's Unicode whitespace set.
@@ -304,42 +386,109 @@ fn trim_space(c: char) -> bool {
     split_space(c) || c == '\x0b'
 }
 
-fn literal_trim_bounds(text: &str, separator: &str) -> Range<usize> {
-    // Find both matches on the original text, remove at most one per end,
-    // and collapse overlapping matches to an empty result.
-    let start = if text.starts_with(separator) {
-        separator.len()
-    } else {
-        0
-    };
-    let end = if text.ends_with(separator) {
-        text.len() - separator.len()
-    } else {
-        text.len()
-    };
+fn literal_trim_bounds(
+    text: &str,
+    separator: &str,
+    start_enabled: bool,
+    end_enabled: bool,
+    repeat: bool,
+) -> Range<usize> {
+    // Both ends match against the original text. Empty matches make no progress;
+    // handle them before the repetition loops, then collapse overlapping bounds.
+    if separator.is_empty() {
+        return 0..text.len();
+    }
+    let mut start = 0;
+    if start_enabled {
+        while text[start..].starts_with(separator) {
+            start += separator.len();
+            if !repeat {
+                break;
+            }
+        }
+    }
+    let mut end = text.len();
+    if end_enabled {
+        while text[..end].ends_with(separator) {
+            end -= separator.len();
+            if !repeat {
+                break;
+            }
+        }
+    }
     start..end.max(start)
 }
 
-fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
-    arity_range(args, 0, 1)?;
-    let separator = args.first().map(Value::as_string).transpose()?;
-    if split {
-        if let Some(separator) = separator {
-            let trimmed = &text[literal_trim_bounds(text, separator)];
-            collect_fields(trimmed.split(separator))
-        } else {
-            collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
+pub(crate) fn trim_keywords(
+    receiver: &Value,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    let text = receiver.as_string()?;
+    let (mut start, mut end, mut repeat) = (true, true, false);
+    for (name, value) in keywords {
+        match *name {
+            "start" => start = value.truthy(),
+            "end" => end = value.truthy(),
+            "repeat" => repeat = value.truthy(),
+            _ => {
+                return Err(Error::new(format!(
+                    "String.trim does not accept keyword ~{name}"
+                )))
+            }
         }
+    }
+    trim(text, args, start, end, repeat)
+}
+
+fn trim(
+    text: &str,
+    args: &[Value],
+    start_enabled: bool,
+    end_enabled: bool,
+    repeat: bool,
+) -> Result<Value> {
+    arity_range(args, 0, 1)?;
+    // Validate the separator even when both ends are disabled.
+    let bounds = if let Some(separator) = args.first() {
+        let separator = separator.as_string()?;
+        if repeat && separator.is_empty() {
+            return Err(Error::new("String.trim cannot repeat an empty separator"));
+        }
+        literal_trim_bounds(text, separator, start_enabled, end_enabled, repeat)
     } else {
-        let trimmed = if let Some(separator) = separator {
-            &text[literal_trim_bounds(text, separator)]
+        // The public default is already a whitespace repetition pattern, so
+        // ~repeat does not change it. Preserve the existing ASCII whitespace set.
+        let start = if start_enabled {
+            text.len() - text.trim_start_matches(trim_space).len()
         } else {
-            text.trim_matches(trim_space)
+            0
         };
-        let bytes = construction_length(Some(trimmed.len()))?;
-        let mut output = construction_storage(bytes)?;
-        output.push_str(trimmed);
-        Ok(Value::String(output.into()))
+        let end = if end_enabled {
+            text.trim_end_matches(trim_space).len()
+        } else {
+            text.len()
+        };
+        start..end.max(start)
+    };
+    let trimmed = &text[bounds];
+    let bytes = construction_length(Some(trimmed.len()))?;
+    let mut output = construction_storage(bytes)?;
+    output.push_str(trimmed);
+    Ok(Value::String(output.into()))
+}
+
+fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
+    if !split {
+        return trim(text, args, true, true, false);
+    }
+    arity_range(args, 0, 1)?;
+    if let Some(separator) = args.first() {
+        let separator = separator.as_string()?;
+        let trimmed = &text[literal_trim_bounds(text, separator, true, true, false)];
+        collect_fields(trimmed.split(separator))
+    } else {
+        collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
     }
 }
 
@@ -416,4 +565,74 @@ fn normalized_storage(scalars: impl Iterator<Item = char> + Clone) -> Result<Str
     let mut result = construction_storage(bytes)?;
     result.extend(scalars);
     Ok(result)
+}
+
+// The pinned crate provides Unicode 16 C+S mappings. Every S entry has an F
+// override in the generated table, so F first and C+S fallback gives exactly
+// Unicode default full folding (C+F), without the locale-sensitive T mappings.
+fn fold_mapping(c: char) -> Result<([char; 3], usize)> {
+    if c.is_ascii() {
+        return Ok(([c.to_ascii_lowercase(), '\0', '\0'], 1));
+    }
+    let table = crate::fold_data::FULL_FOLD_EXPANSIONS;
+    if let Ok(index) = table.binary_search_by_key(&(c as u32), |entry| entry.0) {
+        return Ok((table[index].1, table[index].2));
+    }
+    let folded = match unicode_case_mapping::case_folded(c) {
+        Some(code) => char::from_u32(code.get())
+            .ok_or_else(|| Error::new("invalid Unicode case-fold table result"))?,
+        None => c,
+    };
+    Ok(([folded, '\0', '\0'], 1))
+}
+
+fn fold_case(text: &str) -> Result<String> {
+    // Count the result before allocating it. A source can exceed the budget
+    // when folding shrinks it, so the input byte length is not the limit.
+    let mut bytes = 0usize;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        for c in mapping.into_iter().take(length) {
+            bytes = construction_length(bytes.checked_add(c.len_utf8()))?;
+        }
+    }
+    let mut result = construction_storage(bytes)?;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        result.extend(mapping.into_iter().take(length));
+    }
+    Ok(result)
+}
+
+pub(crate) fn from_int_keywords(args: &[Value], keywords: &[(&str, Value)]) -> Result<Value> {
+    arity(args, 1)?;
+    let mut radix = 10;
+    for (keyword, value) in keywords {
+        if *keyword != "radix" {
+            return Err(Error::new(format!(
+                "String.from_int does not accept keyword ~{keyword}"
+            )));
+        }
+        radix = value
+            .index()
+            .ok()
+            .filter(|n| (2..=16).contains(n))
+            .ok_or_else(|| {
+                Error::new("String.from_int ~radix expected an exact integer in 2..=16")
+            })? as u32;
+    }
+    Ok(Value::string(&integer_string(&args[0], radix)?))
+}
+
+fn integer_string(value: &Value, radix: u32) -> Result<String> {
+    let Value::Number(Number::Exact(n)) = value else {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    };
+    if !n.is_integer() {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    }
+    // Format the arbitrary-precision numerator directly without narrowing.
+    let text = n.numer().to_str_radix(radix);
+    construction_length(Some(text.len()))?;
+    Ok(text)
 }
