@@ -72,6 +72,7 @@ fn native_output_matches_the_public_reference() {
         "expt-identities",
         "range-span",
         "range-intersection",
+        "range-constructors",
         "numeric-comparisons",
         "numeric-operators",
         "list-properties",

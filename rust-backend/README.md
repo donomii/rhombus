@@ -732,7 +732,8 @@ parentheses because those operator orders are unrelated. Use parentheses around
 a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
 descending ranges and range binding patterns,
-constructors other than `Range.from` and range set operations other than the
+constructors other than `Range.from`, `Range.from_to` and
+`Range.from_to_inclusive`, and range set operations other than the
 covered span/intersection forms are not implemented. The
 general public `Listable` protocol remains a gap. Finite range overloads for
 `substring` and `sublist` are supported as described below; ordinary string/list
@@ -3145,3 +3146,47 @@ PATH. No dependency is added. Complex logarithms, keyword arguments,
 receiver-style numeric methods and numeric static specialization remain gaps.
 Public references: [Rhombus logarithms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust natural logarithm](https://doc.rust-lang.org/std/primitive.f64.html#method.ln).
+
+
+## Finite range constructor functions
+
+```rhombus
+check Range.from_to(1, 4) ~is (1..4)
+check Range.from_to_inclusive(1, 4) ~is (1..=4)
+check Function.map(Range.from_to, [1, 2], [3, 4]) ~is [1..3, 2..4]
+```
+
+`Range.from_to(start, end)` and `Range.from_to_inclusive(start, end)` are
+first-class binary native functions corresponding to the existing finite range
+operators. Both include the starting endpoint; the former excludes the ending
+endpoint and the latter includes it. They share the operator implementation and
+require exact integer bounds with start no greater than end. Integer-valued
+exact rationals are accepted. Equal bounds produce an empty exclusive range or
+an inclusive singleton. Inexact integers and reversed bounds report errors.
+
+Construction compares arbitrary-precision endpoints without enumerating members
+or converting them to floats/machine indices. The result is an ordinary immutable
+range usable with inspection, iteration, set operations, canonicalization,
+collection slicing and list/call splices already covered by this backend.
+Eager conversion retains its separate list-size limit.
+
+The function values can be aliased, imported/exported, captured, supplied as
+defaults, composed, called through positional splices or used in native tail
+transfers. Their two-argument callback metadata is validated even when a
+collection is empty. Imported and lexical `Range` names retain precedence over
+the native namespace. Arguments evaluate once in existing call order; errors
+retain source locations. No new dependency is required.
+
+These are namespace constructor functions, not receiver methods. Other range
+constructors, exclusive/omitted lower endpoints, descending ranges, constructor
+binding patterns and the public static range subclass protocol remain gaps.
+The existing `Range.from(start)` still creates a start-only range.
+
+`examples/range-constructors.rhm` matches public Rhombus with empty stderr and is
+registered in the optional reference suite. It covers endpoint inclusion,
+empty/singleton ranges, exact rational and 400-digit endpoints, slicing,
+iteration, imports/shadowing, callbacks, composition, effects and 10,000 tail
+transfers. Runtime and native error tests cover arity, invalid bounds, unary
+callback rejection and argument order. Native executables run without compilers
+or runtimes on PATH. Public reference:
+[Rhombus range constructors](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).

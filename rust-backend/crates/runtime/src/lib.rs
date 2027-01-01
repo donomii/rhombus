@@ -274,9 +274,16 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "String.make" | "String.get" | "String.find" | "String.contains"
-                | "String.starts_with" | "String.ends_with" | "math.expt"
-                | "Range.is_connected" => Some((2, Some(2))),
+                "String.make"
+                | "String.get"
+                | "String.find"
+                | "String.contains"
+                | "String.starts_with"
+                | "String.ends_with"
+                | "math.expt"
+                | "Range.is_connected"
+                | "Range.from_to"
+                | "Range.from_to_inclusive" => Some((2, Some(2))),
                 "math.atan" | "math.log" => Some((1, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
@@ -475,6 +482,8 @@ impl<'a> Runtime<'a> {
             ]),
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
+                ("from_to", "Range.from_to"),
+                ("from_to_inclusive", "Range.from_to_inclusive"),
                 ("encloses", "Range.encloses"),
                 ("span", "Range.span"),
                 ("intersect", "Range.intersect"),
@@ -927,6 +936,11 @@ impl<'a> Runtime<'a> {
             }
             "Range.encloses" | "Range.is_connected" | "Range.span" | "Range.intersect" => {
                 range::native(name, &args)
+            }
+            "Range.from_to" | "Range.from_to_inclusive" => {
+                arity(&args, 2)?;
+                range::Range::new(&args[0], &args[1], name == "Range.from_to_inclusive")
+                    .map(|range| Value::Range(Rc::new(range)))
             }
             "Range.from" => {
                 arity(&args, 1)?;

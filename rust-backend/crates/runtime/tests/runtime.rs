@@ -6809,3 +6809,70 @@ fn logarithm_callbacks_and_errors_preserve_optional_arity_and_source_sites() {
             .starts_with("unit.rhm:3:7:"));
     }
 }
+
+#[test]
+fn finite_range_constructor_values_match_operators_and_keep_arbitrary_precision() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (name, op) in [("from_to", ".."), ("from_to_inclusive", "..=")] {
+        let namespace = rt.get(env, "Range", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for (start, end) in [("1", "3"), ("-5", "-1"), ("0", "0"), ("4/2", "6/2")] {
+            let a = n(start);
+            let b = n(end);
+            assert!(rt
+                .call(function.clone(), vec![a.clone(), b.clone()], SITE)
+                .unwrap()
+                .equals(&binary(op, a, b, SITE).unwrap()));
+        }
+        let huge = n(&format!("1{}", "0".repeat(400)));
+        let end = binary("+", huge.clone(), n("2"), SITE).unwrap();
+        let range = rt
+            .call(function, vec![huge.clone(), end.clone()], SITE)
+            .unwrap();
+        assert!(range.equals(&binary(op, huge, end, SITE).unwrap()));
+        let values = rt.method(range, "to_list", vec![], SITE).unwrap();
+        assert!(rt
+            .method(values, "length", vec![], SITE)
+            .unwrap()
+            .equals(&n(if op == ".." { "2" } else { "3" })));
+    }
+}
+
+#[test]
+fn finite_range_constructor_contracts_validate_bounds_and_two_argument_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["from_to", "from_to_inclusive"] {
+        let namespace = rt.get(env, "Range", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        for args in [
+            vec![],
+            vec![n("1")],
+            vec![n("1"), n("2"), n("3")],
+            vec![n("3"), n("1")],
+            vec![n("1.0"), n("3")],
+            vec![n("1"), n("3/2")],
+            vec![n("1"), Value::string("3")],
+            vec![n("#inf"), n("3")],
+        ] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unit.rhm:3:7:"));
+        }
+        assert!(rt
+            .method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .is_err());
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![function, Value::list(vec![]), Value::list(vec![])],
+            SITE,
+        )
+        .unwrap();
+    }
+}

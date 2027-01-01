@@ -3480,3 +3480,24 @@ fn logarithms_resolve_optional_bases_aliases_and_shadowed_imports() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["math.log"]);
 }
+
+#[test]
+fn finite_range_constructors_resolve_values_splices_and_import_shadowing() {
+    check(
+        "def make = Range.from_to\nmake(& [1], 3)\nFunction.map(Range.from_to_inclusive, [], [])",
+    )
+    .unwrap();
+    for name in ["from_to", "from_to_inclusive"] {
+        assert!(check(&format!("Range.{name}(missing, 3)")).is_err());
+        assert!(check(&format!("Range.{name}(1, ~end: 3)")).is_err());
+        assert!(check(&format!("(1..3).{name}(1, 3)")).is_err());
+        let program = check(&format!("import \"user.rhm\" as Range\nRange.{name}(1, 3)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("Range.{name}")]);
+    }
+}
