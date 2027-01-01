@@ -5304,3 +5304,135 @@ fn nonempty_list_annotations_preserve_storage_and_reject_empty_values() {
             .contains("function result annotation failed: expected NonemptyList"));
     }
 }
+
+#[test]
+fn function_utilities_handle_positional_values_and_preserve_black_box_identity() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Function", SITE).unwrap();
+    let pass = rt.member(namespace.clone(), "pass", SITE).unwrap();
+    let count = rt.member(namespace.clone(), "count", SITE).unwrap();
+    let opaque = rt.member(namespace, "black_box", SITE).unwrap();
+    let closure = Value::function(1, env, |_, _, mut args| Ok(Step::Return(args.remove(0))));
+    let composed = rt.compose(opaque.clone(), closure.clone(), SITE).unwrap();
+    let range = binary("..", n("1"), n("3"), SITE).unwrap();
+    let sequence = rt
+        .method(range.clone(), "to_sequence", vec![], SITE)
+        .unwrap();
+    let mut items = vec![
+        n("1/3"),
+        n("-0.0"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::Void,
+        Value::string("λ😀"),
+        Value::Char('λ'),
+        Value::symbol("name"),
+        Value::keyword("name"),
+        Value::list(vec![Value::Bool(false)]),
+        closure,
+        composed,
+        range,
+        sequence,
+        Value::module(env, vec![]),
+        Value::Builtin("Function.count"),
+    ];
+    for bits in [
+        0x8000000000000000,
+        0x7ff8000000001234,
+        0xfff0000000000000,
+        1,
+    ] {
+        items.push(Value::Number(
+            rhombus_rust_runtime::number::Number::Inexact(f64::from_bits(bits)),
+        ));
+    }
+    for original in &items {
+        let result = rt
+            .call(opaque.clone(), vec![original.clone()], SITE)
+            .unwrap();
+        assert!(result.equals(original));
+        match (original, &result) {
+            (Value::String(a), Value::String(b))
+            | (Value::Symbol(a), Value::Symbol(b))
+            | (Value::Keyword(a), Value::Keyword(b)) => assert!(Rc::ptr_eq(a, b)),
+            (Value::List(a), Value::List(b)) => assert!(Rc::ptr_eq(a, b)),
+            (
+                Value::Number(rhombus_rust_runtime::number::Number::Inexact(a)),
+                Value::Number(rhombus_rust_runtime::number::Number::Inexact(b)),
+            ) => assert_eq!(a.to_bits(), b.to_bits()),
+            _ => {}
+        }
+    }
+    for args in [
+        vec![],
+        vec![Value::Void],
+        items,
+        vec![Value::Bool(false); 1000],
+    ] {
+        assert!(rt
+            .call(count.clone(), args.clone(), SITE)
+            .unwrap()
+            .equals(&Value::Number(
+                rhombus_rust_runtime::number::Number::integer(args.len())
+            )));
+        assert!(matches!(
+            rt.call(pass.clone(), args, SITE).unwrap(),
+            Value::Void
+        ));
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn function_utility_arities_drive_callbacks_composition_and_located_failures() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let empty = Value::list(vec![]);
+    for name in ["Function.pass", "Function.count", "Function.black_box"] {
+        for lists in 1..=3 {
+            let args = std::iter::once(Value::Builtin(name))
+                .chain(std::iter::repeat_n(empty.clone(), lists))
+                .collect();
+            let result = rt.call(Value::Builtin("Function.map"), args, SITE);
+            assert_eq!(result.is_ok(), name != "Function.black_box" || lists == 1);
+        }
+    }
+    let composed = rt
+        .compose(
+            Value::Builtin("Function.black_box"),
+            Value::Builtin("Function.count"),
+            SITE,
+        )
+        .unwrap();
+    assert!(rt
+        .call(composed.clone(), vec![], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    assert!(rt
+        .call(composed, vec![n("1"), n("2")], SITE)
+        .unwrap()
+        .equals(&n("2")));
+    let composed = rt
+        .compose(
+            Value::Builtin("Function.count"),
+            Value::Builtin("Function.pass"),
+            SITE,
+        )
+        .unwrap();
+    assert!(rt
+        .call(composed, vec![n("1"), n("2")], SITE)
+        .unwrap()
+        .equals(&n("1")));
+    for args in [vec![], vec![n("1"), n("2")]] {
+        let error = rt
+            .call(Value::Builtin("Function.black_box"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert!(error.contains("expected 1 arguments"), "{error}");
+    }
+}

@@ -1,0 +1,5 @@
+#lang rhombus
+fun pass(x): x + 1
+fun count(x): x + 2
+fun black_box(x): x + 3
+export pass count black_box

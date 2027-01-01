@@ -415,7 +415,7 @@ impl Resolver<'_> {
                     | "to_sequence"
             ),
             "Range" => matches!(member, "from" | "encloses" | "is_connected" | "span"),
-            "Function" => matches!(member, "map" | "for_each"),
+            "Function" => matches!(member, "map" | "for_each" | "pass" | "count" | "black_box"),
             _ => return Ok(false),
         };
         if supported {

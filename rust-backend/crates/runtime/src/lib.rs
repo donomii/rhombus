@@ -206,6 +206,8 @@ impl Value {
                 "print"
                 | "println"
                 | "List"
+                | "Function.pass"
+                | "Function.count"
                 | "math.sum"
                 | "math.product"
                 | "math.gcd"
@@ -219,6 +221,7 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "error"
+                | "Function.black_box"
                 | "Char.from_int"
                 | "Char.to_int"
                 | "Char.utf8_length"
@@ -457,6 +460,9 @@ impl<'a> Runtime<'a> {
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
                 ("for_each", "Function.for_each"),
+                ("pass", "Function.pass"),
+                ("count", "Function.count"),
+                ("black_box", "Function.black_box"),
             ]),
             output,
             call_depth: 0,
@@ -688,6 +694,14 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "Function.pass" => Ok(Value::Void),
+            "Function.count" => Ok(Value::Number(Number::integer(args.len()))),
+            "Function.black_box" => {
+                arity(&args, 1)?;
+                // Move the original value through Rust's best-effort optimizer
+                // barrier, preserving shared storage and floating-point bits.
+                Ok(std::hint::black_box(args.into_iter().next().unwrap()))
+            }
             "math.sum" | "math.product" => {
                 let sum = name == "math.sum";
                 let mut result = Number::integer(if sum { 0 } else { 1 });

@@ -75,6 +75,7 @@ fn native_output_matches_the_public_reference() {
         "numeric-operators",
         "list-properties",
         "nonempty-list",
+        "function-utilities",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
