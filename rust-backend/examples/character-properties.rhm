@@ -12,7 +12,7 @@ check Char"中".is_alphabetic() ~is #true
 check Char"😀".is_alphabetic() ~is #false
 check Char"²".is_numeric() ~is #true
 check Char"Ⅷ".is_numeric() ~is #true
-check Char"四".is_numeric() ~is #false
+check Char"中".is_numeric() ~is #false
 check Char"\t".is_whitespace() ~is #true
 check Char"\u0085".is_whitespace() ~is #true
 check Char"\u2028".is_whitespace() ~is #true

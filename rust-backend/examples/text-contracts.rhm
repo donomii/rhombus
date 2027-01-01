@@ -1,0 +1,33 @@
+#lang rhombus
+import "text-contracts/support.rhm" as user
+import "text-contracts/shadow.rhm" as shadow
+check shadow.result ~is "custom conversion"
+for (s in ["", "abc", "λ🙂é", "␀"]):
+  check s ~is_a ReadableString
+  check s ~is_a StringNoNull
+  check user.clean(s) ~is s
+  check ReadableString.to_string(s) ~is s
+  check user.convert(s) ~is s
+for (s in ["\0", "a\0b", "λ\0", "\0🙂"]):
+  check s ~is_a ReadableString
+  check s is_a StringNoNull ~is #false
+  check s matches (_ :: StringNoNull) ~is #false
+  check user.classify(s) ~is #false
+  check ReadableString.to_string(s) ~is s
+check 1 is_a ReadableString ~is #false
+check [#'a, Char"a", [Char"a"], Box("a")] matches [_ :: ReadableString, & _] ~is #false
+def first :: ReadableString = "λ"
+def second :: StringNoNull = "🙂"
+check [first, second] ~is ["λ", "🙂"]
+def Box(inner :: StringNoNull) = Box("ok")
+check inner ~is "ok"
+fun local(s):
+  let v :: StringNoNull = s
+  v
+check local("ok") ~is "ok"
+check Function.map(ReadableString.to_string, ["a", "λ"]) ~is ["a", "λ"]
+check Function.map(ReadableString.to_string, []) ~is []
+check (String.length compose ReadableString.to_string)("λ🙂") ~is 2
+check ReadableString.to_string(& ["abc"]) ~is "abc"
+check user.tail(10000, "λ🙂") ~is "λ🙂"
+println("native text contract checks passed")

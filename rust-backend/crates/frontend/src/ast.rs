@@ -9,19 +9,31 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "False",
     "Number",
     "Real",
+    "PosReal",
+    "NegReal",
+    "NonnegReal",
     "Rational",
     "Exact",
     "Inexact",
     "Int",
+    "PosInt",
+    "NegInt",
+    "NonnegInt",
     "Nat",
     "Integral",
     "Flonum",
     "Char",
     "String",
+    "ReadableString",
+    "StringNoNull",
     "Symbol",
     "Keyword",
     "List",
     "NonemptyList",
+    "Sequence",
+    "Box",
+    "MutableBox",
+    "ImmutableBox",
     "Function",
     "Range",
     "Void",
@@ -58,6 +70,14 @@ pub enum StmtKind {
         name: String,
         value: Expr,
     },
+    AssignBox {
+        receiver: Expr,
+        value: Expr,
+    },
+    CheckType {
+        actual: Expr,
+        annotation: PrimitiveAnnotation,
+    },
     Check {
         actual: Expr,
         expected: Expr,
@@ -73,6 +93,19 @@ pub struct Pattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
+    Range {
+        /// Qualified constructor syntax requires an unshadowed Range prefix.
+        qualified: bool,
+        kind: RangePatternKind,
+        elements: Vec<Pattern>,
+    },
+    Annotated {
+        pattern: Box<Pattern>,
+        annotation: PrimitiveAnnotation,
+    },
+    Box(Box<Pattern>),
+    /// Closed List.cons/List.empty syntax retains its prefix for scope validation.
+    QualifiedList(Box<Pattern>),
     Name {
         name: String,
         mutable: bool,
@@ -83,6 +116,13 @@ pub enum PatternKind {
         elements: Vec<Pattern>,
         rest: Option<Box<Pattern>>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,7 +146,13 @@ impl Pattern {
                 PatternKind::Name { name, mutable } => {
                     bindings.push((name.as_str(), *mutable, pattern.span));
                 }
+                PatternKind::Box(pattern)
+                | PatternKind::QualifiedList(pattern)
+                | PatternKind::Annotated { pattern, .. } => pending.push(pattern),
                 PatternKind::Discard | PatternKind::Literal(_) => {}
+                PatternKind::Range { elements, .. } => {
+                    pending.extend(elements.iter().rev());
+                }
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {
                         pending.push(rest);

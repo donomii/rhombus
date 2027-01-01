@@ -1,0 +1,5 @@
+#lang rhombus
+fun map(xs, f): [9]
+fun sort(xs): [8]
+export map
+export sort

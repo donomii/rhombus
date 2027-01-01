@@ -1,0 +1,5 @@
+#lang rhombus
+def logarithm = math.log
+fun log(value): value + 10
+fun tail(n, value, operation = logarithm): if n == 0 | operation(value) | tail(n - 1, value, operation)
+export logarithm log tail

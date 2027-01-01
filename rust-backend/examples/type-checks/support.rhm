@@ -1,0 +1,7 @@
+#lang rhombus
+def number = 7
+fun checked(x):
+  check x ~is_a Int
+  x + 1
+export number
+export checked
