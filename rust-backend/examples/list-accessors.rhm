@@ -1,0 +1,11 @@
+#lang rhombus
+import "list-accessors/support.rhm" as user
+import "list-accessors/shadow.rhm" as List
+check List.first([1, 2]) ~is 12
+check List.rest([1]) ~is [9]
+check user.first([1, 2]) ~is 1
+check user.last([1, 2]) ~is 2
+check user.rest([1, 2]) ~is [2]
+check user.rest([1]) ~is []
+check user.tail(10000, [1, 2]) ~is 2
+println("native list accessor checks passed")

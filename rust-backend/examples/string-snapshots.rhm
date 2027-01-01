@@ -1,0 +1,30 @@
+#lang rhombus
+import "string-snapshots/support.rhm" as user
+import "string-snapshots/shadow.rhm" as shadow
+check shadow.result ~is ["user snapshot", "user conversion"]
+for (s in ["", "hello", "λ🙂é"]):
+  check s.snapshot() ~is s
+  check s.to_string() ~is s
+  check String.snapshot(s) ~is s
+  check String.to_string(s) ~is s
+  check user.snap(s) ~is s
+  check user.convert(s) ~is s
+check "é".snapshot().length() ~is 2
+check "é".to_string().utf8_length() ~is 3
+check "é".snapshot().grapheme_count() ~is 1
+check String.snapshot(& ["abc"]) ~is "abc"
+check String.to_string(& [], "abc") ~is "abc"
+check Function.map(String.snapshot, ["a", "λ"]) ~is ["a", "λ"]
+check Function.map(String.to_string, []) ~is []
+check (String.length compose String.snapshot)("λ🙂") ~is 2
+check (String.to_string compose String.snapshot)("λ") ~is "λ"
+fun defaulted(s = "abc", operation = String.snapshot): operation(s)
+check defaulted() ~is "abc"
+check defaulted("λ", String.to_string) ~is "λ"
+check user.tail(10000, "λ🙂") ~is "λ🙂"
+def cell = Box("old")
+def frozen = cell.snapshot()
+cell.value := "new"
+check frozen.value ~is "old"
+check Box.snapshot(frozen) ~is frozen
+println("native immutable string snapshot checks passed")
