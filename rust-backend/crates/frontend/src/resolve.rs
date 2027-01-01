@@ -3,6 +3,7 @@ use crate::diagnostic::{Diagnostic, Span};
 use std::collections::{HashMap, HashSet};
 
 pub const BUILTINS: &[&str] = &["print", "println", "to_string", "List", "error"];
+pub const LIST_PROPERTIES: &[&str] = &["first", "last", "rest"];
 pub const METHODS: &[&str] = &[
     "length",
     "get",
@@ -339,6 +340,9 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
+        if prefix == "List" && LIST_PROPERTIES.contains(&member) {
+            return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member} on a nonempty list value")));
+        }
         if prefix == "List" && matches!(member, "contains" | "index" | "remove") {
             return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member}(...) on a list value")));
         }
@@ -424,6 +428,12 @@ impl Resolver<'_> {
         }
     }
     fn imported_member(&self, receiver: &Expr, name: &str, span: Span) -> Result<bool, Diagnostic> {
+        // A property on an exported value is a dynamic value selection, not a
+        // longer module-export path. Resolving its receiver still checks the
+        // actual export (including missing/private exports in dead branches).
+        if LIST_PROPERTIES.contains(&name) && matches!(receiver.kind, ExprKind::Member { .. }) {
+            return Ok(false);
+        }
         let Some(mut path) = self.module_path(receiver) else {
             return Ok(false);
         };
@@ -458,10 +468,12 @@ impl Resolver<'_> {
         match &expr.kind {
             ExprKind::Member { receiver, name } => {
                 if !self.native_member(receiver, name, expr.span)? {
-                    if !self.imported_member(receiver, name, expr.span)? {
+                    if !self.imported_member(receiver, name, expr.span)?
+                        && !LIST_PROPERTIES.contains(&name.as_str())
+                    {
                         return Err(Diagnostic::new(
                             expr.span,
-                            "field access is currently supported only on imported module prefixes",
+                            "field access supports imported module prefixes and first/last/rest list properties",
                         ));
                     }
                     self.expr(receiver)?;
@@ -511,6 +523,7 @@ impl Resolver<'_> {
                 if !self.native_member(receiver, name, expr.span)? {
                     if !self.imported_member(receiver, name, expr.span)?
                         && !METHODS.contains(&name.as_str())
+                        && !LIST_PROPERTIES.contains(&name.as_str())
                     {
                         return Err(Diagnostic::new(
                             expr.span,

@@ -2896,3 +2896,39 @@ fn numeric_comparison_operators_keep_arithmetic_precedence_non_associativity_and
     // Explicit grouping resolves syntax even though ranges are not numbers.
     check("(1..3) .= (1..3)").unwrap();
 }
+
+#[test]
+fn list_properties_resolve_nested_fields_calls_and_lexically_shadowed_list_prefixes() {
+    check("[1, 2].first\n[1, 2].last\n[1, 2].rest\n[[1]].first.first\nfun f(xs): xs.first(1)\nfun shadow(List): List.first\ndef List = [1, 2]\nList.rest").unwrap();
+    assert!(check("missing.first")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    assert!(check("[1].unknown").is_err());
+    for source in ["List.first([1])", "List.last", "List.rest([1])"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("namespace form"));
+    }
+}
+
+#[test]
+fn list_properties_on_exported_values_check_actual_exports_without_inventing_nested_module_paths() {
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program = check("import \"user.rhm\" as saved\nsaved.items.first\nsaved.items.rest.first\nsaved.functions.first(1)\nsaved.first").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        [
+            "saved.items",
+            "saved.items",
+            "saved.functions",
+            "saved.first"
+        ]
+    );
+}

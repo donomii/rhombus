@@ -5166,3 +5166,74 @@ fn numeric_comparison_operators_require_numbers_even_for_structurally_comparable
         .unwrap()
         .equals(&Value::Bool(false)));
 }
+
+#[test]
+fn list_properties_return_elements_and_an_immutable_tail_without_losing_value_kinds() {
+    let mut output = Vec::new();
+    let rt = Runtime::new(&mut output);
+    let original = Value::list(vec![Value::Bool(false), n("2"), Value::Void]);
+    assert!(rt
+        .member(original.clone(), "first", SITE)
+        .unwrap()
+        .equals(&Value::Bool(false)));
+    assert!(rt
+        .member(original.clone(), "last", SITE)
+        .unwrap()
+        .equals(&Value::Void));
+    assert!(rt
+        .member(original.clone(), "rest", SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("2"), Value::Void])));
+    assert!(rt
+        .member(Value::list(vec![n("1")]), "rest", SITE)
+        .unwrap()
+        .equals(&Value::list(vec![])));
+    assert!(original.equals(&Value::list(vec![Value::Bool(false), n("2"), Value::Void])));
+    for name in ["first", "last", "rest"] {
+        for receiver in [Value::list(vec![]), n("1"), Value::string("a")] {
+            let error = rt.member(receiver, name, SITE).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "unit.rhm:3:7: list property expected a nonempty list"
+            );
+        }
+    }
+}
+
+#[test]
+fn list_property_call_targets_keep_module_resolution_and_callable_value_checks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let list = Value::list(vec![Value::Builtin("math.abs")]);
+    let target = rt.call_member(&list, "first", SITE).unwrap().unwrap();
+    assert!(rt
+        .call(target, vec![n("-3")], SITE)
+        .unwrap()
+        .equals(&n("3")));
+    assert!(rt
+        .method(list.clone(), "first", vec![n("-4")], SITE)
+        .unwrap()
+        .equals(&n("4")));
+    assert!(rt.call_member(&list, "get", SITE).unwrap().is_none());
+    assert!(rt.module_member(&list, "first", SITE).unwrap().is_none());
+    let error = rt
+        .method(Value::list(vec![n("1")]), "first", vec![], SITE)
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "unit.rhm:3:7: value is not callable");
+    let env = rt.scope(None);
+    rt.declare(env, "first", false);
+    rt.initialize(env, "first", Value::Builtin("math.abs"));
+    let module = Value::module(env, vec!["first".to_owned()]);
+    let target = rt.call_member(&module, "first", SITE).unwrap().unwrap();
+    assert!(rt
+        .call(target, vec![n("-5")], SITE)
+        .unwrap()
+        .equals(&n("5")));
+    assert!(rt
+        .call_member(&module, "last", SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("does not export"));
+}
