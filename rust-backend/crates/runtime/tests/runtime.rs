@@ -8165,3 +8165,121 @@ fn list_namespace_search_callback_arities_are_checked_even_without_elements() {
             .contains("function accepting"));
     }
 }
+
+#[test]
+fn list_builders_preserve_element_handles_and_to_list_preserves_the_original_storage() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cons = rt.member(prefix.clone(), "cons", SITE).unwrap();
+    let same = rt.member(prefix.clone(), "to_list", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let source = Value::list(vec![cell.clone(), n("2")]);
+    let result = rt
+        .call(cons.clone(), vec![cell.clone(), source.clone()], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 3);
+    assert!(items[0].equals(&cell));
+    assert!(items[1].equals(&cell));
+    assert!(items[2].equals(&n("2")));
+    for result in [
+        rt.call(same.clone(), vec![source.clone()], SITE).unwrap(),
+        rt.method(source.clone(), "to_list", vec![], SITE).unwrap(),
+    ] {
+        let (Value::List(original), Value::List(result)) = (&source, result) else {
+            panic!()
+        };
+        assert_eq!(original.len(), 2);
+        assert!(Rc::ptr_eq(original, &result));
+    }
+    // Exported methods must not turn a module into a valid List receiver.
+    rt.declare(env, "insert", false);
+    rt.initialize(env, "insert", Value::Builtin("Function.pass"));
+    let module = Value::module(env, vec!["insert".to_owned()]);
+    for invalid in [Value::string("abc"), n("1"), module, prefix] {
+        assert!(rt
+            .call(cons.clone(), vec![cell.clone(), invalid.clone()], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected a list"));
+        assert!(rt.call(same.clone(), vec![invalid], SITE).is_err());
+    }
+    assert!(rt.call(cons.clone(), vec![], SITE).is_err());
+    assert!(rt.call(same.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![cons, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![same, Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn list_iota_checks_exact_naturals_and_the_eager_budget_before_enumerating() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (count, expected) in [("0", "[]"), ("1", "[0]"), ("6/2", "[0, 1, 2]")] {
+        assert_eq!(
+            rt.call(Value::Builtin("List.iota"), vec![n(count)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    let result = rt
+        .call(Value::Builtin("List.iota"), vec![n("1024")], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 1024);
+    for (i, item) in items.iter().enumerate() {
+        assert!(item.equals(&Value::Number(number::Number::integer(i))));
+    }
+    for invalid in [
+        n("-1"),
+        n("3.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::string("3"),
+    ] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![invalid], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("nonnegative exact integer"));
+    }
+    for count in [n("1000001"), n(&"9".repeat(4096))] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![count], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("1000000 elements"));
+    }
+    assert!(rt.call(Value::Builtin("List.iota"), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![
+                Value::Builtin("List.iota"),
+                Value::list(vec![]),
+                Value::list(vec![])
+            ],
+            SITE
+        )
+        .is_err());
+}
