@@ -5968,3 +5968,150 @@ fn normalization_checks_contracts_and_counts_normalized_utf8_bytes_against_the_b
         );
     }
 }
+
+#[test]
+fn square_roots_preserve_exact_squares_and_handle_inexact_special_values() {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    use number::Number;
+    for (input, expected) in [
+        ("0", "0"),
+        ("1", "1"),
+        ("4", "2"),
+        ("9/16", "3/4"),
+        ("1/100", "1/10"),
+    ] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .square_root()
+            .unwrap()
+            .equals(&Number::parse(expected).unwrap()));
+    }
+    let root = BigRational::new(BigInt::from(10u8).pow(400), BigInt::from(3u8).pow(200));
+    let result = Number::Exact(&root * &root).square_root().unwrap();
+    assert!(matches!(&result, Number::Exact(_)));
+    assert!(result.equals(&Number::Exact(root)));
+    for input in [
+        0.0f64,
+        -0.0,
+        1.0,
+        4.0,
+        f64::from_bits(1),
+        f64::MAX,
+        f64::INFINITY,
+    ] {
+        let Number::Inexact(actual) = Number::Inexact(input).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), input.sqrt().to_bits());
+    }
+    let Number::Inexact(nan) = Number::Inexact(f64::NAN).square_root().unwrap() else {
+        panic!()
+    };
+    assert!(nan.is_nan());
+    for input in ["-1", "-1/4", "-1.0", "#neginf"] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .square_root()
+            .unwrap_err()
+            .message
+            .contains("complex results are not implemented"));
+    }
+    for (input, expected) in [("2", std::f64::consts::SQRT_2), ("3/4", 0.75f64.sqrt())] {
+        let Number::Inexact(actual) = Number::parse(input).unwrap().square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn exact_irrational_roots_round_at_binary64_boundaries_without_premature_conversion() {
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    use number::Number;
+    let two = BigRational::from_integer(BigInt::from(2));
+    let epsilon = BigRational::new(BigInt::from(1), BigInt::from(1) << 5000usize);
+    let binary = |bits| BigRational::from_float(f64::from_bits(bits)).unwrap();
+    for bits in [
+        0,
+        1,
+        2,
+        0x000f_ffff_ffff_ffff,
+        0x3fef_ffff_ffff_ffff,
+        0x3ff0_0000_0000_0000,
+        0x7fef_ffff_ffff_fffe,
+    ] {
+        let midpoint = (binary(bits) + binary(bits + 1)) / &two;
+        let boundary = &midpoint * &midpoint;
+        // The exactly rational root of the boundary remains exact, even when
+        // the root lies halfway between floats or below the smallest float.
+        assert!(Number::Exact(boundary.clone())
+            .square_root()
+            .unwrap()
+            .equals(&Number::Exact(midpoint)));
+        for (value, expected) in [
+            (&boundary - &epsilon, bits),
+            (&boundary + &epsilon, bits + 1),
+        ] {
+            let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+                panic!()
+            };
+            assert_eq!(actual.to_bits(), expected, "boundary {bits:x}");
+        }
+    }
+    let next_binade = BigRational::from_integer(BigInt::from(1) << 1024usize);
+    let overflow_midpoint = (binary(f64::MAX.to_bits()) + next_binade) / &two;
+    let boundary = &overflow_midpoint * &overflow_midpoint;
+    for (value, expected) in [
+        (&boundary - &epsilon, f64::MAX),
+        (&boundary + &epsilon, f64::INFINITY),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+    let huge = BigInt::from(10u8).pow(400) + BigInt::from(1);
+    for (value, expected) in [
+        (BigRational::from_integer(huge.clone()), 1e200f64),
+        (BigRational::new(BigInt::from(1), huge), 1e-200f64),
+    ] {
+        let Number::Inexact(actual) = Number::Exact(value).square_root().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn square_root_native_contracts_and_callback_arity_are_source_located() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "math", SITE).unwrap();
+    let function = rt.member(namespace, "sqrt", SITE).unwrap();
+    assert!(rt
+        .call(function.clone(), vec![n("9/16")], SITE)
+        .unwrap()
+        .equals(&n("3/4")));
+    rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("function accepting 2 arguments"));
+    for args in [
+        vec![],
+        vec![n("4"), n("9")],
+        vec![Value::string("4")],
+        vec![Value::Bool(false)],
+        vec![n("-1")],
+        vec![n("#neginf")],
+    ] {
+        let error = rt.call(function.clone(), args, SITE).err().unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+}

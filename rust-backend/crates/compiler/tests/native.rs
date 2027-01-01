@@ -4386,3 +4386,77 @@ fn native_normalization_errors_keep_contracts_order_sources_and_result_limits() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_square_roots_support_exactness_extremes_imports_callbacks_and_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/square-root.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native square root checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_square_root_errors_preserve_arity_sources_order_and_real_only_scope() {
+    for (source, expected, output) in [
+        (
+            "math.sqrt()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        ("math.sqrt(4, 9)", "expected 1 arguments; got 2", ""),
+        ("math.sqrt(\"4\")", "expected a number", ""),
+        ("math.sqrt(-1)", "complex results are not implemented", ""),
+        ("math.sqrt(-1.0)", "complex results are not implemented", ""),
+        (
+            "math.sqrt(#neginf)",
+            "complex results are not implemented",
+            "",
+        ),
+        (
+            "math.sqrt(error(\"operand failure\"))",
+            "case.rhm:1:11: operand failure",
+            "",
+        ),
+        (
+            "fun use(a, b): a\nuse(math.sqrt(-1), print(\"unreached\"))",
+            "complex results are not implemented",
+            "",
+        ),
+        ("[].sort(math.sqrt)", "function accepting 2 arguments", ""),
+        (
+            "print(\"before\")\nmath.sqrt(print(\"argument\"))",
+            "expected a number",
+            "beforeargument",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

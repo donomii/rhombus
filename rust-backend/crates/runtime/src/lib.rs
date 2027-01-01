@@ -244,6 +244,7 @@ impl Value {
                 | "String.normalize_nfkc"
                 | "String.normalize_nfkd"
                 | "math.abs"
+                | "math.sqrt"
                 | "math.floor"
                 | "math.ceiling"
                 | "math.round"
@@ -406,6 +407,7 @@ impl<'a> Runtime<'a> {
                 ("min", "math.min"),
                 ("max", "math.max"),
                 ("abs", "math.abs"),
+                ("sqrt", "math.sqrt"),
                 ("floor", "math.floor"),
                 ("ceiling", "math.ceiling"),
                 ("round", "math.round"),
@@ -774,6 +776,10 @@ impl<'a> Runtime<'a> {
                 } else {
                     selected.clone()
                 }))
+            }
+            "math.sqrt" => {
+                arity(&args, 1)?;
+                args[0].as_number()?.square_root().map(Value::Number)
             }
             "math.abs" | "math.floor" | "math.ceiling" | "math.round" | "math.truncate" => {
                 arity(&args, 1)?;

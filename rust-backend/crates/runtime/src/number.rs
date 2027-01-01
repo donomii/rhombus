@@ -97,6 +97,35 @@ impl Number {
                 .ok_or_else(|| Error::new("math.exact expected a finite real number")),
         }
     }
+    /// Keep rational perfect squares exact. Other exact positive inputs are
+    /// rounded only after comparing their root with binary64 boundaries.
+    pub fn square_root(&self) -> Result<Self> {
+        let negative = || {
+            Error::new("math.sqrt requires a nonnegative real; complex results are not implemented")
+        };
+        match self {
+            Self::Inexact(value) => {
+                if *value < 0.0 {
+                    return Err(negative());
+                }
+                Ok(Self::Inexact(value.sqrt()))
+            }
+            Self::Exact(value) => {
+                if value.is_negative() {
+                    return Err(negative());
+                }
+                let numerator = value.numer().sqrt();
+                let denominator = value.denom().sqrt();
+                if &numerator * &numerator == *value.numer()
+                    && &denominator * &denominator == *value.denom()
+                {
+                    Ok(Self::Exact(BigRational::new(numerator, denominator)))
+                } else {
+                    Ok(Self::Inexact(rounded_square_root(value)))
+                }
+            }
+        }
+    }
     /// Extract a reduced rational component without losing exact precision.
     /// Floats use their exact binary fraction, then convert the component back
     /// to a float. A subnormal's denominator can therefore overflow to infinity.
@@ -520,5 +549,44 @@ impl fmt::Display for Number {
             Self::Inexact(n) if *n == f64::NEG_INFINITY => write!(f, "#neginf"),
             Self::Inexact(n) => write!(f, "{n:?}"),
         }
+    }
+}
+
+/// Find the adjacent nonnegative binary64 values by monotone bit-pattern order,
+/// comparing squares exactly instead of first overflowing/underflowing a float
+/// conversion of the input. Then compare with the exact squared midpoint.
+fn rounded_square_root(value: &BigRational) -> f64 {
+    const MAX_BITS: u64 = 0x7fef_ffff_ffff_ffff;
+    let two = BigRational::from_integer(BigInt::from(2));
+    let maximum = BigRational::from_float(f64::MAX).unwrap();
+    if value >= &(&maximum * &maximum) {
+        // Infinity has no rational value. Its rounding boundary is halfway
+        // between the largest finite value and the next binade's 2^1024.
+        let next = BigRational::from_integer(BigInt::one() << 1024usize);
+        let boundary = (maximum + next) / &two;
+        return if value < &(&boundary * &boundary) {
+            f64::MAX
+        } else {
+            f64::INFINITY
+        };
+    }
+    let mut lower = 0u64;
+    let mut upper = MAX_BITS;
+    while upper - lower > 1 {
+        let middle = lower + (upper - lower) / 2;
+        let candidate = BigRational::from_float(f64::from_bits(middle)).unwrap();
+        if &candidate * &candidate <= *value {
+            lower = middle;
+        } else {
+            upper = middle;
+        }
+    }
+    let low = BigRational::from_float(f64::from_bits(lower)).unwrap();
+    let high = BigRational::from_float(f64::from_bits(upper)).unwrap();
+    let boundary = (low + high) / two;
+    match value.cmp(&(&boundary * &boundary)) {
+        Ordering::Less => f64::from_bits(lower),
+        Ordering::Greater => f64::from_bits(upper),
+        Ordering::Equal => f64::from_bits(if lower & 1 == 0 { lower } else { upper }),
     }
 }

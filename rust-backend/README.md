@@ -69,7 +69,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, rational `math.gcd`/`math.lcm` and `math.numerator`/`math.denominator`,
+  functions, real square roots through `math.sqrt`, rational `math.gcd`/`math.lcm`
+  and `math.numerator`/`math.denominator`,
   exact-integer `bits.length`/`bits.field`, and `Char.from_int` are available as
   qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
@@ -2773,3 +2774,56 @@ argument ordering, exported dependency notices and the result limit. Native
 builds and execution do not use Racket. Public references:
 [Rhombus String documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and [unicode-normalization APIs](https://docs.rs/unicode-normalization/0.1.25/unicode_normalization/).
+
+## Real square roots
+
+```rhombus
+check math.sqrt(9/16) ~is 3/4
+check math.sqrt(4.0) ~is 2.0
+check math.sqrt(2) ~is 1.4142135623730951
+check math.sqrt((10 ** 400) + 1) ~is 1e200
+check math.sqrt(1 / ((10 ** 400) + 1)) ~is 1e-200
+```
+
+`math.sqrt(value)` is a first-class unary native function over the supported
+nonnegative real-number subset. It works through imports, aliases, defaults,
+callbacks, composition, positional splices and native tail transfers. Lexical or
+imported `math` bindings retain precedence over the native namespace. Argument
+expressions and splices finish in the existing call order; arity is checked
+before numeric validation. Negative inputs, including negative infinity, report
+a source-located error because complex-number results are not implemented.
+
+For exact rational inputs, the runtime uses the existing public `num-bigint`
+integer-square-root API on the reduced numerator and denominator. When both are
+perfect squares, it returns their exact rational root, even outside the machine
+float range. Exact zero stays exact. Other positive exact inputs produce the
+nearest binary64 result without converting the original value to a float first.
+This avoids a premature infinity or zero when the input is outside the float
+range but its root is representable.
+
+The rounding path searches nonnegative finite float bit patterns using exact
+rational comparisons of candidate squares, then compares against the exact
+squared midpoint between neighbors. The search takes at most 63 iterations;
+subnormal and overflow boundaries are handled explicitly. Rational roots that
+are exactly halfway between floats remain exact under the perfect-square rule.
+An irrational result can still round to positive zero or infinity when the root
+itself is outside the representable range. Arbitrary-precision arithmetic and
+allocations retain their normal resource behavior.
+
+Inexact inputs stay inexact and use Rust's `f64::sqrt`, including positive
+infinity and NaN. Negative floating zero retains its sign. Host floating-point
+behavior applies to this path; no cross-platform NaN-payload guarantee is made.
+This function does not add complex numbers, numeric static specialization,
+receiver-style numeric methods, or general exact fractional powers to `**` or
+`math.expt`. No new dependency is required, and native builds/executables do not
+invoke Scheme or Racket.
+
+`examples/square-root.rhm` covers exactness, huge/tiny values, signed zero,
+infinity/NaN, imports/shadowing, callbacks, composition, splices, effects and
+10,000 tail transfers. It is included in the optional public-reference suite.
+Separate runtime regressions probe both sides of exact rounding boundaries near
+zero, the subnormal/normal transition, binades and overflow; the rational
+boundary itself retains an exact root. Native failures check argument order,
+source errors, arity and the unsupported complex-result cases. Public references:
+[Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and the existing [public Rust numeric dependencies](THIRD_PARTY.md).

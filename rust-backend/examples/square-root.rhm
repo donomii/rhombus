@@ -1,0 +1,35 @@
+#lang rhombus
+import "square-root/support.rhm" as saved
+import "square-root/shadow.rhm" as shadow
+check math.sqrt(0) ~is 0
+check math.sqrt(1) ~is 1
+check math.sqrt(4) ~is 2
+check math.sqrt(9/16) ~is 3/4
+check math.sqrt(1/100) ~is 1/10
+check math.sqrt((10 ** 400) * (10 ** 400)) ~is (10 ** 400)
+check math.sqrt(1 / ((10 ** 400) * (10 ** 400))) ~is (1 / (10 ** 400))
+check math.sqrt(0.0) ~is 0.0
+check math.sqrt(-0.0) ~is -0.0
+check math.sqrt(4.0) ~is 2.0
+check math.sqrt(2) ~is 1.4142135623730951
+check math.sqrt(2.0) ~is 1.4142135623730951
+check math.sqrt(#inf) ~is #inf
+check math.sqrt(#nan) ~is #nan
+check math.sqrt((10 ** 400) + 1) ~is 1e200
+check math.sqrt(1 / ((10 ** 400) + 1)) ~is 1e-200
+check math.sqrt(2 ** 4096) ~is (2 ** 2048)
+check math.sqrt(1 / (2 ** 4096)) ~is (1 / (2 ** 2048))
+check saved.root(& [9/16]) ~is 3/4
+check shadow.result ~is 5
+check [0, 1, 4, 9/16].map(math.sqrt) ~is [0, 1, 2, 3/4]
+check (to_string compose math.sqrt)(9/16) ~is "3/4"
+fun defaulted(value = 9/16, operation = math.sqrt): operation(value)
+check defaulted() ~is 3/4
+def mutable count = 0
+fun once():
+  count := count + 1
+  9/16
+check math.sqrt(once()) ~is 3/4
+check count ~is 1
+check saved.tail(10000, 9/16) ~is 3/4
+println("native square root checks passed")
