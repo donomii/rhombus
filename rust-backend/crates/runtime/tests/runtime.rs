@@ -7047,3 +7047,48 @@ fn real_components_validate_unary_arity_and_number_contracts() {
         }
     }
 }
+
+#[test]
+fn inline_type_check_helper_uses_primitive_predicates_and_returns_unit() {
+    for (value, annotation) in [
+        (Value::Void, "Any"),
+        (Value::Void, "True"),
+        (Value::Bool(false), "False"),
+        (n("1/2"), "Rational"),
+        (n("-0.0"), "Flonum"),
+        (n("#nan"), "Number"),
+        (Value::list(vec![n("1")]), "NonemptyList"),
+    ] {
+        check_type(value, annotation, SITE).unwrap();
+    }
+}
+
+#[test]
+fn inline_type_check_helper_reports_annotation_value_and_check_location() {
+    for (value, annotation, expected) in [
+        (n("1.0"), "Int", "check failed: expected Int; given 1.0"),
+        (
+            Value::string("wrong"),
+            "Number",
+            "check failed: expected Number; given \"wrong\"",
+        ),
+        (
+            Value::list(vec![]),
+            "NonemptyList",
+            "check failed: expected NonemptyList; given []",
+        ),
+        (
+            Value::Void,
+            "Never",
+            "check failed: expected Never; given #void",
+        ),
+        (
+            n("0"),
+            "Missing",
+            "unsupported primitive annotation Missing",
+        ),
+    ] {
+        let error = check_type(value, annotation, SITE).unwrap_err();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: {expected}"));
+    }
+}

@@ -1618,6 +1618,11 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
     get().map_err(|e| e.at(site))
 }
 
+/// A successful inline ~is_a check produces void at the statement level.
+pub fn check_type(actual: Value, annotation: &str, site: Site) -> Result<()> {
+    check_annotation_context(actual, annotation, site, "check failed").map(|_| ())
+}
+
 pub fn check_equal(actual: Value, expected: Value, site: Site) -> Result<()> {
     if actual.equals(&expected) {
         Ok(())

@@ -3536,3 +3536,50 @@ fn real_component_math_values_resolve_with_import_shadowing_and_callbacks() {
         assert_eq!(paths.into_inner(), [format!("math.{name}")]);
     }
 }
+
+#[test]
+fn inline_type_checks_parse_all_primitives_without_value_bindings() {
+    for name in PRIMITIVE_ANNOTATIONS {
+        let program = check(&format!("check 1 ~is_a ({name})")).unwrap();
+        let StmtKind::CheckType { actual, annotation } = &program.body[0].kind else {
+            panic!()
+        };
+        assert!(matches!(actual.kind, ExprKind::Number(_)));
+        assert_eq!(annotation.name, *name);
+        assert_eq!(annotation.span.column, 15);
+        assert_eq!(program.body[0].span.column, 1);
+    }
+    check("check [1, 2] ~is_a NonemptyList\ncheck 0 .. ~is_a Range").unwrap();
+}
+
+#[test]
+fn inline_type_checks_resolve_operands_inside_local_and_module_scopes() {
+    check("fun test(x):\n  check x ~is_a Number\n  x\ncheck test(1) ~is 1").unwrap();
+    let error = check("check missing ~is_a Int").unwrap_err();
+    assert!(error.message.contains("unbound"));
+    assert_eq!(error.span.column, 7);
+    check("import \"support.rhm\" as user\ncheck user.value ~is_a Int").unwrap();
+}
+
+#[test]
+fn inline_type_checks_reject_unsupported_annotations_and_check_modes() {
+    assert!(check("def Int = 7\ncheck Int ~is_a Int")
+        .unwrap_err()
+        .message
+        .contains("shadowed"));
+    for source in [
+        "check 1 ~is_a Missing",
+        "check 1 ~is_a List.of(Int)",
+        "check 1 ~is_a Int && Real",
+        "check 1 ~is_a",
+        "check 1 ~is_a: Int",
+        "check 1 ~is_a (Int, Real)",
+        "check 1 ~is_a Int ~is 1",
+        "check 1 ~is_now 1",
+        "check: 1 ~is_a Int",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("check 1 ~is_a {}Int{}", "(".repeat(200), ")".repeat(200));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}

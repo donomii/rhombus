@@ -258,6 +258,10 @@ impl Resolver<'_> {
                     }
                     self.expr(value)?;
                 }
+                StmtKind::CheckType { actual, annotation } => {
+                    self.expr(actual)?;
+                    self.annotation(&annotation.name, annotation.span)?;
+                }
                 StmtKind::Check { actual, expected } => {
                     self.expr(actual)?;
                     self.expr(expected)?;

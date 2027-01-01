@@ -113,7 +113,8 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
 * Ordered `match` with scoped pattern bindings and optional `~else`; `if`,
   `cond`, `when`, `unless`, short-circuit `&&`/`||`, blocks, `print`,
   `println`, `to_string`, `List`,
-  `error`, and `check actual ~is expected`. Module expression results are printed
+  `error`, `check actual ~is expected`, and primitive `check actual ~is_a Annotation`.
+  Module expression results are printed
   in expression mode, with void results suppressed.
 * Local file imports with default prefixes or `as`, plain-name exports, qualified
   member access/calls, and re-exported module prefixes. Shared dependencies are
@@ -3277,3 +3278,45 @@ callback arity and diagnostics. `examples/real-components.rhm` exercises native
 execution without compiler/runtime tools in PATH and matches public Rhombus
 stdout/stderr in the optional differential suite. Public specification:
 [Rhombus numeric component operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+
+### Inline annotation checks
+
+```rhombus
+check 1/3 ~is_a Rational
+check -0.0 ~is_a Flonum
+check [1] ~is_a NonemptyList
+fun verify(x):
+  check x ~is_a Int
+check verify(1) ~is_a Void
+```
+
+`check expression ~is_a PrimitiveAnnotation` evaluates the expression exactly
+once and checks it with the same closed primitive predicates as `is_a` and
+expression annotations. Parenthesized primitive names are accepted. Successful
+checks produce void, print nothing themselves, and do not convert the checked
+value. The form works as a statement in modules, function/block bodies and loop
+bodies, including a body's final statement. Function calls inside the checked
+expression are evaluated before the assertion; later enclosing tail calls retain
+the existing trampoline behavior.
+
+A failed check reports `check failed: expected Int; given 1.0`, for example, at
+the check's source file/line/column. Errors from the expression retain their inner
+source location and prior output. Like the existing `~is` subset, failure stops
+the native program with nonzero status; it does not implement the public testing
+framework's failure reporting and continuation behavior or exception capture.
+
+Only the existing primitive annotations are supported, with their existing
+shadowing rules: binding a primitive name in the expression space prevents its
+use as an annotation. User-defined, qualified, parameterized and combined
+annotations remain unsupported. Check blocks, `~eval`, repeated expected-result
+clauses, `~is_a:` blocks, other check modes and expression-position checks are
+also unsupported. Existing `~is` equality checks keep their behavior.
+
+Regression coverage parses every supported primitive, checks scopes and bounded
+invalid syntax, and verifies successful/failed assertions, quoted diagnostics,
+void results, one-time effects, imported functions and 10,000 tail transfers.
+`examples/type-checks.rhm` runs natively without compiler/runtime tools in PATH;
+its successful output matches the public reference and is registered in the
+optional differential suite. No dependency is added. Public specification:
+[Rhombus unit testing](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/check.scrbl).
