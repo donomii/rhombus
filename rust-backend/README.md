@@ -3544,8 +3544,9 @@ annotation contexts. Checks preserve identity and do not inspect contents.
 Boxes are neither lists, sequences nor functions.
 
 Immutable snapshots and mutable copies are described below. Compare-and-set/
-atomic memory operations, Box.value namespace functions, Box binding patterns,
-compound assignment operators, and delayed/element annotations remain gaps. The runtime is single-threaded and has no cycle collector;
+atomic memory operations, Box binding patterns, compound assignment operators,
+and delayed/element annotations remain gaps. Basic Box namespace functions are
+described below. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
 initial printer deliberately renders every box as `Box(...)`, without traversing
 contents, so cyclic graphs print safely. This opaque representation is not the
@@ -3589,9 +3590,9 @@ retain identity comparison, and mutable/immutable cells compare unequal. Content
 equality stops at nested mutable identities, including references back to a
 snapshot. Successful checks and repeated snapshots preserve the original value.
 
-Only receiver methods are added here. Box namespace functions, static method
-information, delayed/converting annotations, atomic operations, graph/contents
-printing, and automatic cycle collection remain unsupported. Both cell kinds
+Basic Box namespace functions are described below. Static method information,
+delayed/converting annotations, atomic operations, graph/contents printing, and
+automatic cycle collection remain unsupported. Both cell kinds
 keep the documented opaque `Box(...)` printer. No dependency is added.
 
 `examples/box-snapshots.rhm` covers imports, all three box annotations, shallow
@@ -3601,3 +3602,48 @@ in PATH and is included in the optional public-reference comparison. Runtime and
 native regressions also cover snapshot identity reuse, immutable write rejection,
 wrong argument/receiver contracts and cyclic mutable boundaries. Public
 specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).
+
+
+### First-class Box namespace functions
+
+```rhombus
+def cell = Box(1)
+def get_or_set = Box.value
+check get_or_set(cell) ~is 1
+check get_or_set(cell, 2) ~is #void
+check Function.map(Box.value, [cell]) ~is [2]
+check Box.snapshot(cell) ~is_a ImmutableBox
+check Box.copy(cell) ~is_a MutableBox
+```
+
+`Box.value(box)` returns the original field value, and `Box.value(box, value)`
+sets a mutable cell and returns Void. The getter accepts both cell kinds; the
+setter rejects immutable cells after normal argument evaluation. `Box.copy(box)`
+and `Box.snapshot(box)` are unary equivalents of the receiver methods. They
+retain shallow storage sharing, fixed mutability, immutable snapshot identity
+reuse, and the existing box contracts. Namespace functions accept actual boxes,
+not arbitrary objects or namespaces with similarly named fields/methods.
+
+These functions can be saved, exported, imported, captured, used as callbacks,
+or called through argument splices and checked tail returns. Box.value's one-
+or two-argument callback arity is validated even for empty inputs. Ordinary and
+single-final-splice calls retain callee-first evaluation; general splices retain
+the existing argument-first rules, including lexical Box bindings changed by
+an argument. Actual imports named Box still validate their exported members.
+
+The bare `Box` value remains the unary constructor. Namespace lookup applies
+only to a direct, unshadowed Box prefix in member position. Saving the constructor
+under another name, or grouping it as `(Box).value`, does not transfer namespace
+members. Lexical expression bindings and imports named Box retain their normal
+meaning, including property reads and calls on box values. Other Box namespace
+functions, static method information, Box patterns, annotation protocols, atomic
+operations, the public graph printer and cycle collection remain gaps. No
+dependency is added.
+
+`examples/box-namespace.rhm` covers constructor/function distinctions, callbacks,
+module exports/import shadowing, grouped function selection, setter Void results,
+splices, rebinding order and 10,000 checked tail transfers. It runs natively
+without compiler/runtime tools in PATH and is included in the optional public
+reference comparison. Regression coverage includes namespace-versus-constructor
+lookup, uninitialized shadows, box-only contracts and empty callback arities.
+Public specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).

@@ -5686,3 +5686,92 @@ fn native_mutable_box_snapshots_reject_writes_wrong_contracts_and_method_argumen
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_mutable_box_namespace_functions_preserve_constructor_values_scope_splices_and_tail_calls()
+{
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/box-namespace.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native box namespace checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_mutable_box_namespace_functions_keep_box_contracts_alias_errors_and_argument_effects() {
+    for (source, expected, output) in [
+        ("Box.value()", "expected 1 to 2 arguments; got 0", ""),
+        ("Box.value(1)", "Box.value expected a box", ""),
+        (
+            "Box.value(1, print(\"rhs\"))",
+            "Box.value expected a box",
+            "rhs",
+        ),
+        (
+            "Box.value(Box(1).snapshot(), print(\"rhs\"))",
+            "cannot assign to an immutable box",
+            "rhs",
+        ),
+        ("Box.copy(1)", "box copy/snapshot expected a box", ""),
+        ("Box.snapshot()", "expected 1 arguments; got 0", ""),
+        (
+            "Box.copy(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "Function.map(Box.value, [], [], [])",
+            "function accepting 3 arguments",
+            "",
+        ),
+        (
+            "Function.map(Box.copy, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "def c = Box\nc.value(print(\"not reached\"))",
+            "box property expected a box",
+            "",
+        ),
+        (
+            "(Box).value(print(\"not reached\"))",
+            "box property expected a box",
+            "",
+        ),
+        (
+            "def c = Box\nfun args():\n  print(\"arg\")\n  []\nc.value(& args(), 1)",
+            "box property expected a box",
+            "arg",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

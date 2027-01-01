@@ -671,11 +671,28 @@ impl Generator {
         writeln!(code, "{last}\n}}").unwrap();
         code
     }
+    /// A direct Box prefix can name its namespace while ordinary Box values
+    /// remain constructor functions. Runtime lookup preserves lexical shadows.
+    fn member_receiver(&mut self, receiver: &Expr, out: &mut String) -> String {
+        if let ExprKind::Name(name) = &receiver.kind {
+            if name == "Box" && receiver.span.end - receiver.span.start == name.len() {
+                let value = self.temp();
+                writeln!(
+                    out,
+                    "let {value} = rt.get_member_prefix(env, {name:?}, {})?;",
+                    self.site(receiver.span)
+                )
+                .unwrap();
+                return value;
+            }
+        }
+        self.expr(receiver, out)
+    }
     fn expr(&mut self, expr: &Expr, out: &mut String) -> String {
         let site = self.site(expr.span);
         let value = match &expr.kind {
             ExprKind::Member { receiver, name } => {
-                let receiver = self.expr(receiver, out);
+                let receiver = self.member_receiver(receiver, out);
                 format!("rt.member({receiver}, {name:?}, {site})?")
             }
             ExprKind::Number(s) => format!("Value::number({s:?}).map_err(|e| e.at({site}))?"),
@@ -901,7 +918,7 @@ impl Generator {
         out: &mut String,
     ) -> (String, String, String) {
         let values = Self::arguments_first(args).then(|| self.elements(args, out));
-        let receiver = self.expr(receiver, out);
+        let receiver = self.member_receiver(receiver, out);
         let member = self.temp();
         writeln!(
             out,
