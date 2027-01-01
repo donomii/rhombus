@@ -3,6 +3,7 @@ pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
 mod character;
+mod fold_data;
 mod grapheme_data;
 mod numeric_data;
 mod string;
@@ -325,6 +326,7 @@ impl Value {
                 | "String.to_sequence"
                 | "String.upcase"
                 | "String.downcase"
+                | "String.foldcase"
                 | "String.normalize_nfc"
                 | "String.normalize_nfd"
                 | "String.normalize_nfkc"
@@ -673,6 +675,7 @@ impl<'a> Runtime<'a> {
                 ("append", "String.append"),
                 ("upcase", "String.upcase"),
                 ("downcase", "String.downcase"),
+                ("foldcase", "String.foldcase"),
                 ("normalize_nfc", "String.normalize_nfc"),
                 ("normalize_nfd", "String.normalize_nfd"),
                 ("normalize_nfkc", "String.normalize_nfkc"),
@@ -1307,6 +1310,7 @@ impl<'a> Runtime<'a> {
             | "String.to_sequence"
             | "String.upcase"
             | "String.downcase"
+            | "String.foldcase"
             | "String.normalize_nfc"
             | "String.normalize_nfd"
             | "String.normalize_nfkc"

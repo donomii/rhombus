@@ -1,0 +1,5 @@
+#lang rhombus
+def fold = String.foldcase
+fun tail(n :: Nat, s :: String) :: String:
+  if n == 0 | fold(s) | tail(n - 1, s)
+export fold tail

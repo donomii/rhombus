@@ -39,6 +39,7 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
         | "String.to_sequence"
         | "String.upcase"
         | "String.downcase"
+        | "String.foldcase"
         | "String.normalize_nfc"
         | "String.normalize_nfd"
         | "String.normalize_nfkc"
@@ -153,8 +154,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
-        | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
-        | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
+        | "trim" | "upcase" | "downcase" | "foldcase" | "normalize_nfc" | "normalize_nfd"
+        | "normalize_nfkc" | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "to_string" => true,
         "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" | "snapshot" => {
@@ -183,6 +184,10 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "get" => {
             arity(args, 1)?;
             scalar_get(text, args[0].index()?)
+        }
+        "foldcase" => {
+            arity(args, 0)?;
+            fold_case(text).map(|text| Value::String(text.into()))
         }
         "upcase" | "downcase" => {
             arity(args, 0)?;
@@ -437,5 +442,42 @@ fn normalized_storage(scalars: impl Iterator<Item = char> + Clone) -> Result<Str
     })?;
     let mut result = construction_storage(bytes)?;
     result.extend(scalars);
+    Ok(result)
+}
+
+// The pinned crate provides Unicode 16 C+S mappings. Every S entry has an F
+// override in the generated table, so F first and C+S fallback gives exactly
+// Unicode default full folding (C+F), without the locale-sensitive T mappings.
+fn fold_mapping(c: char) -> Result<([char; 3], usize)> {
+    if c.is_ascii() {
+        return Ok(([c.to_ascii_lowercase(), '\0', '\0'], 1));
+    }
+    let table = crate::fold_data::FULL_FOLD_EXPANSIONS;
+    if let Ok(index) = table.binary_search_by_key(&(c as u32), |entry| entry.0) {
+        return Ok((table[index].1, table[index].2));
+    }
+    let folded = match unicode_case_mapping::case_folded(c) {
+        Some(code) => char::from_u32(code.get())
+            .ok_or_else(|| Error::new("invalid Unicode case-fold table result"))?,
+        None => c,
+    };
+    Ok(([folded, '\0', '\0'], 1))
+}
+
+fn fold_case(text: &str) -> Result<String> {
+    // Count the result before allocating it. A source can exceed the budget
+    // when folding shrinks it, so the input byte length is not the limit.
+    let mut bytes = 0usize;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        for c in mapping.into_iter().take(length) {
+            bytes = construction_length(bytes.checked_add(c.len_utf8()))?;
+        }
+    }
+    let mut result = construction_storage(bytes)?;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        result.extend(mapping.into_iter().take(length));
+    }
     Ok(result)
 }

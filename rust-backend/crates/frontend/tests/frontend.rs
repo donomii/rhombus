@@ -2689,7 +2689,7 @@ fn string_namespace_operations_resolve_calls_saved_values_and_callbacks() {
     }
     check("String.append(& [], \"a\", & [])\nFunction.map(String.get, [], [])\nString.substring(\"aλ\", 0..=1)").unwrap();
     assert!(check("String.unknown(\"a\")").is_err());
-    assert!(check("String.foldcase(\"a\")").is_err());
+    assert!(check("String.locale_downcase(\"a\")").is_err());
 }
 
 #[test]
@@ -2734,11 +2734,7 @@ fn string_case_conversions_resolve_function_values_receivers_and_shadowed_import
     check("def upper = String.upcase\ndef lower = String.downcase\nupper(& [\"a\"])\n[].map(lower)\n\"a\".upcase()\n\"B\".downcase()\nfun shadow(String): String(\"a\")").unwrap();
     assert!(check("String.upcase(missing)").is_err());
     assert!(check("\"a\".downcase(missing)").is_err());
-    for source in [
-        "String.foldcase(\"a\")",
-        "String.titlecase(\"a\")",
-        "String.locale_upcase(\"a\")",
-    ] {
+    for source in ["String.titlecase(\"a\")", "String.locale_upcase(\"a\")"] {
         assert!(check(source).is_err(), "{source}");
     }
     let paths = std::cell::RefCell::new(Vec::new());
@@ -4358,7 +4354,7 @@ fn character_foldcase_resolves_first_class_values_receivers_and_import_shadows()
     assert!(seen.get());
     assert!(check("Char.foldcase(missing)").is_err());
     assert!(check("Char.foldcase(Char\"a\", ~extra: 1)").is_err());
-    assert!(check("String.foldcase(\"a\")").is_err());
+    assert!(check("String.locale_downcase(\"a\")").is_err());
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
 }
 
@@ -4398,4 +4394,21 @@ fn character_grapheme_properties_resolve_callbacks_and_shadowed_namespace_import
         assert!(check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).is_err());
     }
     assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
+}
+
+#[test]
+fn string_full_foldcase_resolves_saved_callbacks_and_imported_namespace_shadows() {
+    check("def fold = String.foldcase\nfold(& [\"ß\"])\n[].map(fold)\n\"Σ\".foldcase()\n(to_string compose fold)(\"ß\")\nfun use(s, f = String.foldcase) :: String: f(s)").unwrap();
+    let program = check("import \"user.rhm\" as String\nString.foldcase(1)").unwrap();
+    let seen = std::cell::Cell::new(false);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        assert_eq!(path.join("."), "String.foldcase");
+        seen.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(seen.get());
+    assert!(check("String.foldcase(missing)").is_err());
+    assert!(check("String.foldcase(\"a\", ~locale: 1)").is_err());
+    assert!(check("String.titlecase(\"a\")").is_err());
 }

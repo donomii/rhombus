@@ -24,10 +24,9 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
         | "general_category"
         | "is_extended_pictographic"
         | "grapheme_break_property"
-        | "foldcase"
         | "titlecase" => true,
         // Shared String names retain their existing dispatch and diagnostics.
-        "utf8_length" | "upcase" | "downcase" => matches!(receiver, Value::Char(_)),
+        "utf8_length" | "upcase" | "downcase" | "foldcase" => matches!(receiver, Value::Char(_)),
         _ => false,
     };
     supported.then(|| call(receiver, name, args))

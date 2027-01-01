@@ -525,6 +525,7 @@ impl Resolver<'_> {
                     | "trim"
                     | "upcase"
                     | "downcase"
+                    | "foldcase"
                     | "normalize_nfc"
                     | "normalize_nfd"
                     | "normalize_nfkc"

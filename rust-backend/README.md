@@ -2237,8 +2237,9 @@ actual result length is checked again. Rust's standard-library conversion and
 the final reference-counted string allocation retain their normal allocation
 failure behavior; these are not fallible-allocation guarantees.
 
-This subset does not implement case folding, title casing, locale-sensitive
-conversion, mutable strings, or the general ReadableString protocol. Unicode
+Full string case folding is described in its later section. Title casing,
+locale-sensitive conversion, mutable strings and the general ReadableString
+protocol remain unsupported. Unicode
 normalization is a separate operation described below. See `examples/string-case.rhm` and the public
 [Rhombus String documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and [Rust Unicode string conversion documentation](https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase).
@@ -4165,8 +4166,8 @@ The namespace function is a strict first-class unary function, usable in saved
 exports, callbacks, composition, positional splices and checked tail transfers.
 Receivers must be actual Char values. Empty callback inputs still check unary
 arity. Import/lexical shadowing and normal argument effects/source sites retain
-existing behavior. This does not add String.foldcase or reinterpret folding as
-lowercase conversion. Char upcase/downcase/titlecase are described below;
+existing behavior. String.foldcase is supported in the later full string folding
+section. Scalar folding remains distinct from lowercase conversion. Char upcase/downcase/titlecase are described below;
 locale-sensitive case operations remain unsupported.
 
 The public Apache-2.0 `unicode-case-mapping` crate by YesLogic is pinned to 1.0.0
@@ -4210,7 +4211,8 @@ can contain two scalars; taking its first scalar would be incorrect. Titlecase
 handles the titlecase digraphs. NUL, combining marks, emoji, private-use and
 unassigned characters without a simple mapping are unchanged. Existing string
 `.upcase()`/`.downcase()` calls retain their full string behavior and diagnostics;
-String.titlecase, String.foldcase and locale-sensitive conversions remain gaps.
+String.titlecase and locale-sensitive conversions remain gaps. Full
+String.foldcase is supported below.
 
 No dependency or table copy is added. The existing pinned Apache-2.0
 `unicode-case-mapping` 1.0.0 crate supplies Unicode 16 full mappings. For that
@@ -4354,3 +4356,63 @@ values are covered by native tests and the exhaustive Unicode oracle.
 Public references: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
 [Unicode grapheme properties](https://www.unicode.org/Public/16.0.0/ucd/auxiliary/GraphemeBreakProperty.txt)
 and [Unicode emoji properties](https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt).
+
+
+## Full Unicode string case folding
+
+```rhombus
+check String.foldcase("Straße ẞ ﬃ") ~is "strasse ss ffi"
+check "ΟΣ".foldcase() ~is "οσ"
+check "İIıi".foldcase() ~is "i\u0307iıi"
+check Char"ß".foldcase() ~is Char"ß"
+```
+
+`String.foldcase(text)` is a strict first-class unary function with a
+zero-argument receiver form. It performs locale-independent default full Unicode
+16.0.0 case folding (CaseFolding statuses C+F, excluding Turkic T mappings).
+Expansions are preserved: sharp S becomes `ss`, ligatures can produce several
+characters, and Greek final sigma folds to ordinary sigma even at the end of a
+word. Cherokee folds to uppercase. This differs from contextual lowercasing and
+from the existing simple `Char.foldcase`, which always returns a single Char.
+Folding does not normalize Unicode: composed and decomposed strings can remain
+different. Existing upcase/downcase behavior is unchanged.
+
+Saved exports, imported String namespace shadowing, callbacks, default
+callbacks, composition, splices and checked tail transfers work normally.
+Non-String namespace arguments are rejected, including Char values; a Char
+receiver still selects simple character folding. Mutable strings, full
+ReadableString protocol participation, String.titlecase and locale-sensitive
+conversions remain unsupported.
+
+The existing pinned `unicode-case-mapping` 1.0.0 crate supplies Unicode 16 C+S
+simple mappings. A small generated table of all 104 F expansions overrides every
+S mapping, producing exactly C+F. The Rust-only maintenance tool validates that
+relationship against public Unicode data; the optional oracle checks every
+actual scalar result. The generated data and Unicode License V3 notice ship
+with exported projects, with attribution in [THIRD_PARTY.md](THIRD_PARTY.md).
+No crate or network access is added to the build or runtime path.
+
+As with other bounded string constructors, the full result is counted before
+allocation against the 16 MiB UTF-8 output limit. Expansions crossing the limit
+report a source-located error. Input size alone is not rejected: larger text
+that folds to a result within the limit is accepted.
+
+From `rust-backend`, optional regeneration and exhaustive verification:
+
+```sh
+rustc --edition=2021 tools/generate_full_fold.rs -o /tmp/generate-full-fold
+/tmp/generate-full-fold /path/to/CaseFolding.txt > crates/runtime/src/fold_data.rs
+cargo fmt --all
+RHOMBUS_CASE_FOLDING_DATA=/path/to/CaseFolding.txt cargo test -p rhombus-rust-compiler --test reference exported_full_string_foldcase_matches_public_unicode_data --locked --offline -- --ignored
+```
+
+The oracle uses the actual embedded runtime for every valid Unicode scalar,
+checking all 1,557 changed results and all unchanged defaults. The
+`examples/string-foldcase.rhm` fixture separately covers language lowering,
+imports/shadowing, callbacks, defaults and 10,000 checked tail calls,
+and is registered in the optional public Rhombus reference suite. New Unicode
+assignments can differ from other versions; the backend remains pinned to 16.
+
+Public references: [Rhombus string operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+[Unicode 16 CaseFolding data](https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt)
+and [the existing simple-fold API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).

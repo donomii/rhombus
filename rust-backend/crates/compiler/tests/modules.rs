@@ -913,3 +913,41 @@ fn character_grapheme_properties_validate_imported_members_and_shadowed_prefixes
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn string_full_foldcase_validates_imported_members_and_shadowed_prefixes() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(
+        &dependency,
+        "def foldcase = String.foldcase\nexport foldcase",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as String\nString.foldcase(\"a\")",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for name in ["upcase", "titlecase"] {
+        fs::write(
+            &entry,
+            format!("import \"user.rhm\" as String\nwhen #false | String.{name}(\"a\")"),
+        )
+        .unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nString.upcase(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

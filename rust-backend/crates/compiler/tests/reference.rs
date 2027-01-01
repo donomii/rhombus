@@ -78,6 +78,7 @@ fn native_output_matches_the_public_reference() {
         "string-functions",
         "expt",
         "string-case",
+        "string-foldcase",
         "range-relations",
         "expt-identities",
         "range-span",
@@ -401,5 +402,86 @@ fn main() {
     );
     for (code, row) in expected {
         assert_eq!(actual.get(&code), Some(&row), "U+{code:04X} properties");
+    }
+}
+
+#[test]
+#[ignore = "set RHOMBUS_CASE_FOLDING_DATA to public Unicode 16 CaseFolding.txt"]
+fn exported_full_string_foldcase_matches_public_unicode_data() {
+    use std::{collections::BTreeMap, fs};
+    let data = fs::read_to_string(
+        std::env::var_os("RHOMBUS_CASE_FOLDING_DATA")
+            .expect("RHOMBUS_CASE_FOLDING_DATA is required"),
+    )
+    .unwrap();
+    assert!(data.starts_with("# CaseFolding-16.0.0.txt\n"));
+    let mut expected = BTreeMap::new();
+    for line in data.lines() {
+        let record = line.split('#').next().unwrap().trim();
+        if record.is_empty() {
+            continue;
+        }
+        let fields: Vec<_> = record.split(';').map(str::trim).collect();
+        assert_eq!(fields.len(), 4);
+        if !["C", "F"].contains(&fields[1]) {
+            continue;
+        }
+        let code = u32::from_str_radix(fields[0], 16).unwrap();
+        let mapped: Vec<u32> = fields[2]
+            .split_whitespace()
+            .map(|s| u32::from_str_radix(s, 16).unwrap())
+            .collect();
+        assert!(char::from_u32(code).is_some());
+        assert!(mapped.iter().all(|&code| char::from_u32(code).is_some()));
+        assert!(expected.insert(code, mapped).is_none());
+    }
+    assert_eq!(expected.len(), 1557, "incomplete Unicode 16 input");
+    let rust = r#"
+use rhombus_rust_runtime::{Runtime, Site, Value};
+fn main() {
+    let mut sink = std::io::sink();
+    let mut rt = Runtime::new(&mut sink);
+    let site = Site { file: "CaseFolding", line: 1, column: 1 };
+    for code in 0..=0x10ffff {
+        let Some(c) = char::from_u32(code) else { continue; };
+        let original = c.to_string();
+        let Value::String(folded) = rt.call(Value::Builtin("String.foldcase"), vec![Value::string(&original)], site).unwrap() else {
+            panic!("full string foldcase must return String");
+        };
+        if folded.as_ref() != original {
+            print!("{code}");
+            for c in folded.chars() { print!(" {}", c as u32); }
+            println!();
+        }
+    }
+}
+"#;
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("full-foldcase{}", std::env::consts::EXE_SUFFIX));
+    build::build(rust, &binary, true).unwrap();
+    let output = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let mut actual = BTreeMap::new();
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let fields: Vec<u32> = line
+            .split_whitespace()
+            .map(|s| s.parse().unwrap())
+            .collect();
+        assert!(fields.len() >= 2);
+        assert!(actual.insert(fields[0], fields[1..].to_vec()).is_none());
+    }
+    assert_eq!(actual.len(), expected.len(), "changed scalar counts differ");
+    for (code, mapping) in expected {
+        assert_eq!(actual.get(&code), Some(&mapping), "U+{code:04X} full fold");
     }
 }

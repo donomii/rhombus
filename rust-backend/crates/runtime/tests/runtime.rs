@@ -9119,7 +9119,14 @@ fn character_foldcase_enforces_strict_character_contracts_unary_callback_metadat
             error.contains("unit.rhm:3:7: foldcase expected a character"),
             "{error}"
         );
-        assert!(rt.method(bad, "foldcase", vec![], SITE).is_err());
+        if matches!(bad, Value::String(_)) {
+            assert!(rt
+                .method(bad, "foldcase", vec![], SITE)
+                .unwrap()
+                .equals(&Value::string("a")));
+        } else {
+            assert!(rt.method(bad, "foldcase", vec![], SITE).is_err());
+        }
     }
     for args in [vec![], vec![Value::Char('A'), Value::Char('B')]] {
         assert!(rt.call(function.clone(), args, SITE).is_err());
@@ -9237,4 +9244,142 @@ fn character_case_namespace_functions_reject_noncharacters_and_validate_callback
             .method(Value::Char('a'), name, vec![Value::Void], SITE)
             .is_err());
     }
+}
+
+#[test]
+fn string_full_foldcase_expands_unicode_without_normalizing_or_changing_character_folding() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let scope = rt.scope(None);
+    let namespace = rt.get(scope, "String", SITE).unwrap();
+    let fold = rt.member(namespace, "foldcase", SITE).unwrap();
+    for (source, expected) in [
+        ("", ""),
+        ("Straße ẞ ﬃ", "strasse ss ffi"),
+        ("İIıi", "i\u{307}iıi"),
+        ("ΟΣ Σςσ", "οσ σσσ"),
+        ("Kſµ", "ksμ"),
+        ("ΐ", "ι\u{308}\u{301}"),
+        ("Å", "å"),
+        ("A\u{30a}", "a\u{30a}"),
+        ("ꭰᎠ", "ᎠᎠ"),
+        ("\u{1c89}", "\u{1c8a}"),
+        ("\u{10400}", "\u{10428}"),
+        ("世界🙂\0", "世界🙂\0"),
+    ] {
+        let actual = rt
+            .call(fold.clone(), vec![Value::string(source)], SITE)
+            .unwrap();
+        assert!(
+            actual.equals(&Value::string(expected)),
+            "{source:?}: {actual}"
+        );
+        assert!(rt
+            .method(Value::string(source), "foldcase", vec![], SITE)
+            .unwrap()
+            .equals(&actual));
+        assert!(rt
+            .call(fold.clone(), vec![actual.clone()], SITE)
+            .unwrap()
+            .equals(&actual));
+    }
+    assert!(rt
+        .method(Value::Char('ß'), "foldcase", vec![], SITE)
+        .unwrap()
+        .equals(&Value::Char('ß')));
+    assert!(rt
+        .call(
+            Value::Builtin("Char.foldcase"),
+            vec![Value::string("ß")],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .method(Value::string("ΟΣ"), "downcase", vec![], SITE)
+        .unwrap()
+        .equals(&Value::string("ος")));
+    rt.method(Value::list(vec![]), "map", vec![fold.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![fold, Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn string_full_foldcase_checks_strict_string_arguments_arity_and_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [
+        vec![],
+        vec![Value::string("a"), Value::string("b")],
+        vec![Value::Char('a')],
+        vec![n("1")],
+        vec![Value::symbol("a")],
+    ] {
+        let error = rt
+            .call(Value::Builtin("String.foldcase"), args, SITE)
+            .err()
+            .unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+    assert!(rt
+        .method(Value::string("a"), "foldcase", vec![Value::Void], SITE)
+        .is_err());
+    assert!(rt.method(n("1"), "foldcase", vec![], SITE).is_err());
+}
+
+#[test]
+fn string_full_foldcase_preflights_exact_utf8_output_limits_and_allows_shrinking_inputs() {
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    // Each two-byte Greek scalar folds to six UTF-8 bytes. Fill the exact
+    // remaining bytes with ASCII, then cross the boundary by one byte.
+    let mut source = "ΐ".repeat(LIMIT / 6);
+    source.push_str(&"A".repeat(LIMIT % 6));
+    let result = rt
+        .call(
+            Value::Builtin("String.foldcase"),
+            vec![Value::string(&source)],
+            SITE,
+        )
+        .unwrap();
+    let Value::String(text) = result else {
+        panic!("expected String");
+    };
+    assert_eq!(text.len(), LIMIT);
+    assert!(text.ends_with(&"a".repeat(LIMIT % 6)));
+    drop(text);
+    source.push('A');
+    let error = rt
+        .call(
+            Value::Builtin("String.foldcase"),
+            vec![Value::string(&source)],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: string construction exceeds the current limit (16777216 UTF-8 bytes)"
+    );
+    drop(source);
+    let source = "K".repeat(LIMIT / 3 + 1);
+    assert!(source.len() > LIMIT);
+    let Value::String(text) = rt
+        .call(
+            Value::Builtin("String.foldcase"),
+            vec![Value::string(&source)],
+            SITE,
+        )
+        .unwrap()
+    else {
+        panic!("expected String");
+    };
+    assert_eq!(text.len(), LIMIT / 3 + 1);
+    assert!(text.bytes().all(|b| b == b'k'));
 }

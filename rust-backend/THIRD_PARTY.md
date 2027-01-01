@@ -81,3 +81,14 @@ regenerates them and validates the computed Hangul LV/LVT cycle. No upstream
 implementation code is copied. Public data sources:
 https://www.unicode.org/Public/16.0.0/ucd/auxiliary/GraphemeBreakProperty.txt
 https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt
+
+
+`crates/runtime/src/fold_data.rs` contains the 104 full case-fold expansions
+(status F) from the public Unicode 16.0.0 `CaseFolding.txt` (Copyright © 2024
+Unicode, Inc.), under Unicode License V3. It supplements the existing pinned
+`unicode-case-mapping` crate's C+S API to implement default full C+F folding.
+Our optional standard-library-only `tools/generate_full_fold.rs` validates that
+every S record has an F override and excludes the locale-sensitive T records.
+The complete `licenses/Unicode-3.0.txt` notice accompanies exported projects.
+No upstream implementation code is copied. Public data source:
+https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt
