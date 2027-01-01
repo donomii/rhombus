@@ -2,6 +2,7 @@
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
+use unicode_segmentation::UnicodeSegmentation;
 
 // Constructors, join, replace, segmentation, case conversion and normalization share a checked
 // result-byte budget. Other operations retain their existing allocation behavior.
@@ -52,9 +53,9 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             arity_range(args, 2, 3)?;
             return call(&args[0], &name[7..], &args[1..]);
         }
-        "String.utf8_length" => {
+        "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
             arity_range(args, 1, 3)?;
-            return call(&args[0], "utf8_length", &args[1..]);
+            return call(&args[0], &name[7..], &args[1..]);
         }
         "String.make" => {
             arity(args, 2)?;
@@ -137,7 +138,7 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
         | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
-        | "normalize_nfkd" => true,
+        | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
             matches!(receiver, Value::String(_))
@@ -209,7 +210,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             };
             Ok(Value::string(&text[byte_bounds(text, start, end)?]))
         }
-        "utf8_length" => {
+        "utf8_length" | "grapheme_count" | "grapheme_span" => {
             arity_range(args, 0, 2)?;
             let start = args.first().map_or(Ok(0), Value::index)?;
             let end = match args.get(1) {
@@ -217,7 +218,16 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
                 None => text.chars().count(),
             };
             let bounds = byte_bounds(text, start, end)?;
-            Ok(Value::Number(Number::integer(bounds.len())))
+            let slice = &text[bounds];
+            let length = match name {
+                "grapheme_count" => slice.graphemes(true).count(),
+                "grapheme_span" => slice
+                    .graphemes(true)
+                    .next()
+                    .map_or(0, |g| g.chars().count()),
+                _ => slice.len(),
+            };
+            Ok(Value::Number(Number::integer(length)))
         }
         "find" | "contains" | "starts_with" | "ends_with" => {
             arity(args, 1)?;

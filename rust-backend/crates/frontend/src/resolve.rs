@@ -41,6 +41,8 @@ pub const METHODS: &[&str] = &[
     "starts_with",
     "ends_with",
     "utf8_length",
+    "grapheme_count",
+    "grapheme_span",
     "is_empty",
     "to_list",
     "to_sequence",
@@ -453,6 +455,8 @@ impl Resolver<'_> {
                     | "starts_with"
                     | "ends_with"
                     | "utf8_length"
+                    | "grapheme_count"
+                    | "grapheme_span"
                     | "to_list"
                     | "to_sequence"
             ),

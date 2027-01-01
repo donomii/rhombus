@@ -263,7 +263,9 @@ impl Value {
                 | "String.starts_with" | "String.ends_with" | "math.expt"
                 | "Range.is_connected" => Some((2, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
-                "String.utf8_length" => Some((1, Some(3))),
+                "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
+                    Some((1, Some(3)))
+                }
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
                 "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
@@ -477,6 +479,8 @@ impl<'a> Runtime<'a> {
                 ("starts_with", "String.starts_with"),
                 ("ends_with", "String.ends_with"),
                 ("utf8_length", "String.utf8_length"),
+                ("grapheme_count", "String.grapheme_count"),
+                ("grapheme_span", "String.grapheme_span"),
                 ("to_list", "String.to_list"),
                 ("to_sequence", "String.to_sequence"),
             ]),
@@ -893,6 +897,8 @@ impl<'a> Runtime<'a> {
             | "String.contains"
             | "String.starts_with"
             | "String.ends_with"
+            | "String.grapheme_count"
+            | "String.grapheme_span"
             | "String.utf8_length"
             | "String.to_list"
             | "String.to_sequence"

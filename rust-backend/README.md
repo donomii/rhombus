@@ -89,7 +89,7 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   support positional calls and splices.
 * Strings with Unicode scalar ordering, indexing/length, `substring`, signed `slice`,
   `find`, `contains`, `starts_with`, `ends_with`, `split`, `trim`, variadic `append`, and
-  `utf8_length` methods.
+  `utf8_length`, `grapheme_count` and `grapheme_span` methods.
 * Immutable lists with ordered construction splices (`[1, & xs, 4, & ys]`),
   indexing and
   `length`, `get`, `set`, `add`, `reverse`, `map`, `find`, `find_index`, `for_each`,
@@ -2923,3 +2923,62 @@ is registered in the optional reference suite. Runtime regressions also validate
 bad arguments after disjoint pairs, shared identity and callback contracts;
 native binaries run without compilers or runtimes on PATH. Public reference:
 [Rhombus range intersection](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
+
+
+## Unicode grapheme measurements
+
+```rhombus
+check "é".length() ~is 2
+check "é".grapheme_count() ~is 1
+check "é".grapheme_span() ~is 2
+check String.grapheme_count("🇯🇵🇺🇸") ~is 2
+check "aéz".grapheme_span(1, 3) ~is 2
+```
+
+`String.grapheme_count(text, start = 0, end = text.length())` and the receiver
+form count extended Unicode grapheme clusters in the selected substring.
+`String.grapheme_span` with the same arguments returns the number of Unicode
+scalars in the first cluster of that substring, or zero for an empty substring.
+As in public Rhombus, span assumes the start is a cluster boundary; it does not
+search backward through text before the selected start. The end truncates the
+substring, so a cluster that would extend past it is shortened at that bound.
+
+Indices and span results remain code-point counts, not UTF-8 byte offsets or
+cluster indices. Bounds use the existing substring validation: exact
+nonnegative integer positions, start no greater than end, both within the
+string. A default start/end, an end at string length, and empty slices are
+supported. Counting a slice starts a new segmentation context even when its
+start or end divides a cluster of the original string. Ordinary indexing,
+length, equality and substring operations retain their existing scalar behavior.
+
+The runtime calls the public `unicode-segmentation` 1.12.0 iterators with extended
+grapheme mode, pinned to Unicode 16.0.0 data on both supported Rust toolchains.
+This is a separate versioned data source from normalization's Unicode 17.0.0;
+newer Unicode grapheme rules or newly assigned characters can differ from other
+Rhombus versions. The frontend/compiler remain standard-library-only. Both
+lockfiles pin the dependency and checksum, and standalone exports include its
+MIT license and copyright notice. No Unicode implementation or tables are copied.
+
+Measurement iterates over borrowed slices without building a cluster list or
+normalized copy. It does not apply the string-construction result budget,
+normalize text, mutate storage or promise a user-perceived display width.
+Aliases, imports/shadowing, callbacks, defaults, composition, positional splices
+and native tail transfers work. Namespace callback arity is one to three,
+including validation on empty collections. Arguments and errors retain existing
+call order and source locations. Keyword arguments, mutable strings, grapheme
+iteration/indexing, word/sentence boundaries and the full static protocol remain
+gaps.
+
+`examples/graphemes.rhm` matches the public reference with empty stderr and is
+registered in the optional reference suite. The current public reference has
+an arity bug when `grapheme_span` omits its start; shared span checks pass an
+explicit start, while native runtime tests separately verify the documented
+default. This backend follows the documented default rather than that bug.
+Tests cover combining marks, CRLF,
+regional indicators, emoji modifiers/ZWJ/keycap sequences, Hangul, NUL, scalar
+slice boundaries, long clusters, contracts, effects, imports and 10,000 tail
+transfers. Native binaries execute without compilers or runtimes on PATH, and
+export tests check dependency notices. Public references:
+[Rhombus string grapheme operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+[unicode-segmentation APIs](https://docs.rs/unicode-segmentation/1.12.0/unicode_segmentation/)
+and its [public source and licensing](https://github.com/unicode-rs/unicode-segmentation).

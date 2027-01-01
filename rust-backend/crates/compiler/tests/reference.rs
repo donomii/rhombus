@@ -83,6 +83,7 @@ fn native_output_matches_the_public_reference() {
         "parameter-annotations",
         "binding-annotations",
         "string-normalization",
+        "graphemes",
         "square-root",
         "trigonometry",
     ] {

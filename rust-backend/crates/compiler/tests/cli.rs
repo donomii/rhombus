@@ -35,6 +35,8 @@ fn check_and_emission_handle_paths_with_spaces_and_report_invalid_sources() {
         "unicode-normalization-MIT.txt",
         "unicode-normalization-COPYRIGHT.txt",
         "tinyvec-MIT.txt",
+        "unicode-segmentation-MIT.txt",
+        "unicode-segmentation-COPYRIGHT.txt",
     ] {
         assert!(
             directory.join("licenses").join(name).exists(),
