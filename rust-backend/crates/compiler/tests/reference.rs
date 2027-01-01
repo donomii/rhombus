@@ -69,6 +69,7 @@ fn native_output_matches_the_public_reference() {
         "character-categories",
         "character-foldcase",
         "character-case",
+        "character-grapheme-properties",
         "character-numeric/reference",
         // The full controls fixture follows the documented C0/C1 definition;
         // the current public implementation mistakenly calls char-blank?.
@@ -295,4 +296,110 @@ fn main() {
         .map(|s| s.parse().unwrap())
         .collect();
     assert_eq!(actual, expected);
+}
+
+#[test]
+#[ignore = "set RHOMBUS_GRAPHEME_DATA and RHOMBUS_EMOJI_DATA to public Unicode 16 files"]
+fn exported_character_grapheme_properties_match_public_unicode_data() {
+    use std::{collections::BTreeMap, fs};
+    let gcb = fs::read_to_string(
+        std::env::var_os("RHOMBUS_GRAPHEME_DATA").expect("RHOMBUS_GRAPHEME_DATA is required"),
+    )
+    .unwrap();
+    let emoji = fs::read_to_string(
+        std::env::var_os("RHOMBUS_EMOJI_DATA").expect("RHOMBUS_EMOJI_DATA is required"),
+    )
+    .unwrap();
+    assert!(gcb.starts_with("# GraphemeBreakProperty-16.0.0.txt\n"));
+    assert!(emoji.contains("# Used with Emoji Version 16.0 and subsequent minor revisions"));
+    let mut expected = BTreeMap::<u32, (String, bool)>::new();
+    let mut counts = [0; 2];
+    for (index, data) in [&gcb, &emoji].into_iter().enumerate() {
+        for line in data.lines() {
+            let record = line.split('#').next().unwrap().trim();
+            if record.is_empty() {
+                continue;
+            }
+            let (codes, property) = record.split_once(';').unwrap();
+            let property = property.trim();
+            if index == 1 && property != "Extended_Pictographic" {
+                continue;
+            }
+            let bounds: Vec<_> = codes
+                .trim()
+                .split("..")
+                .map(|s| u32::from_str_radix(s, 16).unwrap())
+                .collect();
+            for code in bounds[0]..=*bounds.last().unwrap() {
+                assert!(char::from_u32(code).is_some());
+                let row = expected
+                    .entry(code)
+                    .or_insert_with(|| ("Other".to_owned(), false));
+                if index == 0 {
+                    assert_eq!(row.0, "Other", "overlapping grapheme records");
+                    row.0 = property.to_owned();
+                } else {
+                    assert!(!row.1, "overlapping pictographic records");
+                    row.1 = true;
+                }
+                counts[index] += 1;
+            }
+        }
+    }
+    assert_eq!(counts, [18060, 3537], "incomplete Unicode 16 input");
+    let rust = r#"
+use rhombus_rust_runtime::{Runtime, Site, Value};
+fn main() {
+    let mut sink = std::io::sink();
+    let mut rt = Runtime::new(&mut sink);
+    let site = Site { file: "Unicode grapheme properties", line: 1, column: 1 };
+    for code in 0..=0x10ffff {
+        let Some(c) = char::from_u32(code) else { continue; };
+        let Value::Symbol(property) = rt.call(Value::Builtin("Char.grapheme_break_property"), vec![Value::Char(c)], site).unwrap() else {
+            panic!("grapheme break property must be a Symbol");
+        };
+        let Value::Bool(pictographic) = rt.call(Value::Builtin("Char.is_extended_pictographic"), vec![Value::Char(c)], site).unwrap() else {
+            panic!("pictographic property must be Boolean");
+        };
+        if property.as_ref() != "Other" || pictographic {
+            println!("{code} {property} {pictographic}");
+        }
+    }
+}
+"#;
+    let temp = build::Temp::new().unwrap();
+    let binary = temp.0.join(format!(
+        "grapheme-properties{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    build::build(rust, &binary, true).unwrap();
+    let output = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let mut actual = BTreeMap::new();
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        assert_eq!(fields.len(), 3);
+        assert!(actual
+            .insert(
+                fields[0].parse::<u32>().unwrap(),
+                (fields[1].to_owned(), fields[2].parse::<bool>().unwrap())
+            )
+            .is_none());
+    }
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "non-default scalar counts differ"
+    );
+    for (code, row) in expected {
+        assert_eq!(actual.get(&code), Some(&row), "U+{code:04X} properties");
+    }
 }

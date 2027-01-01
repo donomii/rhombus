@@ -875,3 +875,41 @@ fn character_case_functions_validate_imported_members_and_shadowed_prefixes() {
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn character_grapheme_properties_validate_imported_members_and_shadowed_prefixes() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(
+        &dependency,
+        "def grapheme_break_property = Char.grapheme_break_property\nexport grapheme_break_property",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Char\nChar.grapheme_break_property(Char\"a\")",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for name in ["is_extended_pictographic", "grapheme_step"] {
+        fs::write(
+            &entry,
+            format!("import \"user.rhm\" as Char\nwhen #false | Char.{name}(Char\"a\")"),
+        )
+        .unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nChar.is_extended_pictographic(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

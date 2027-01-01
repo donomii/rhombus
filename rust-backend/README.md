@@ -885,8 +885,9 @@ nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
 This implements the fixed character literal form, patterns, ordering and
 receiver-style `to_int` operation, plus `Char.from_int` as described below.
 Additional Char namespace operations, primitive annotations, classifications and
-simple case folding are described below. Repetitions and character grapheme properties remain unsupported; scalar case
-conversions are described in the later character case section. See `examples/characters.rhm` for native
+simple case folding are described below. Repetitions remain unsupported; scalar
+case conversions and character grapheme properties are described in their later
+sections. See `examples/characters.rhm` for native
 and optional public-reference checks, including 10,000 tail transfers.
 
 ## Qualified native functions
@@ -2079,7 +2080,8 @@ set plus Tab. No new dependencies or locale settings are involved.
 
 Char upcase/downcase/titlecase and simple folding are supported as described in
 the later character case sections. The extended-pictographic predicate and
-character grapheme properties remain unsupported. General categories and titlecase/symbolic/punctuation/graphic
+character grapheme properties are supported as described in the later grapheme
+property section. General categories and titlecase/symbolic/punctuation/graphic
 predicates are supported as described in the later Unicode character category
 section. ISO controls are supported as described in the character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
@@ -3223,10 +3225,11 @@ callbacks, composition, positional call splices and optional function defaults.
 The receiver method takes no arguments. Wrong types and arities report
 source-located errors, with normal argument evaluation and inner error sites.
 
-No dependency or generated Unicode table is added. This increment does not
-implement general categories, titlecase, symbolic, punctuation, graphic or
-extended-pictographic classification, character case conversion or grapheme
-break properties. Existing character and string dispatch remains unchanged.
+ISO control classification uses explicit scalar intervals and needs no Unicode
+table or dependency. General categories, character case conversion,
+extended-pictographic classification and grapheme break properties are described
+in their later sections. Multi-value grapheme stepping remains unsupported.
+Existing character and string dispatch remains unchanged.
 
 Regression coverage checks every valid Unicode scalar in both call forms,
 checks source diagnostics, and runs a native fixture covering boundary values,
@@ -4034,8 +4037,8 @@ lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
 tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
 Numeric classification is separately pinned to Unicode 16 as described below.
 The category source does not change the remaining operations. Character case
-conversions are described below. Extended-pictographic/grapheme-property
-functions and multi-value grapheme stepping remain unsupported.
+conversions are described below. Extended-pictographic and grapheme-property functions are supported below.
+Multi-value grapheme stepping remains unsupported.
 
 `examples/character-categories.rhm` covers all representable categories, receiver
 and namespace forms, imports/shadowing, callbacks and 10,000 checked tail calls;
@@ -4295,3 +4298,59 @@ suite uses the explicitly named agreement subset and does not claim that Han
 results match Racket. The earlier `character-properties` agreement fixture uses
 nonnumeric `中` rather than asserting the old result for `四`. Public
 [implementation reference](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt).
+
+
+## Character grapheme properties
+
+```rhombus
+check Char.grapheme_break_property(Char"\u0301") ~is #'Extend
+check Char"\u200d".grapheme_break_property() ~is #'ZWJ
+check Char.is_extended_pictographic(Char"🙂") ~is #true
+check Char"1".is_extended_pictographic() ~is #false
+```
+
+`Char.grapheme_break_property` is a strict unary first-class function returning
+one of the public case-sensitive Symbols: `Other`, `CR`, `LF`, `Control`,
+`Extend`, `ZWJ`, `Regional_Indicator`, `Prepend`, `SpacingMark`, `L`, `V`, `T`,
+`LV` or `LVT`. `Char.is_extended_pictographic` returns a Boolean. Both have
+zero-argument receiver forms and support saved exports, namespace shadowing,
+callbacks, defaults, composition, positional splices and checked tail calls.
+Strings and other non-Char values are rejected.
+
+These properties use pinned Unicode 16.0.0 data, independently of the Rust
+compiler and consistently with existing grapheme segmentation. Extended
+pictographic is a Unicode property, not a test for an entire emoji sequence or
+for every Emoji character: regional indicators, ASCII keycap digits and skin-tone
+modifiers are false, while some reserved scalars have the property. A property
+of one scalar alone does not specify every grapheme boundary. `Char.grapheme_step`
+and its multiple return values remain unsupported; use the existing
+`String.grapheme_count` and `String.grapheme_span` for complete cluster handling.
+Other Unicode versions can differ for new assignments or reclassifications.
+
+The checked-in tables derive from public Unicode 16 `GraphemeBreakProperty.txt`
+and `emoji-data.txt` under Unicode License V3. Sorted ranges use logarithmic
+lookup; Hangul LV/LVT values are computed from their 28-scalar cycle, which the
+maintenance generator validates against every input Hangul record. No crate,
+network access, Unicode file or generator is added to builds or native runtime
+execution. Exported projects include the tables and full Unicode license notice;
+see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Optional regeneration and exhaustive verification, from `rust-backend`:
+
+```sh
+rustc --edition=2021 tools/generate_grapheme_properties.rs -o /tmp/generate-grapheme-properties
+/tmp/generate-grapheme-properties /path/to/GraphemeBreakProperty.txt /path/to/emoji-data.txt > crates/runtime/src/grapheme_data.rs
+cargo fmt --all
+RHOMBUS_GRAPHEME_DATA=/path/to/GraphemeBreakProperty.txt RHOMBUS_EMOJI_DATA=/path/to/emoji-data.txt cargo test -p rhombus-rust-compiler --test reference exported_character_grapheme_properties_match_public_unicode_data --locked --offline -- --ignored
+```
+
+The optional oracle checks both properties in the actual embedded runtime for
+every valid Unicode scalar, including defaults and the entire Hangul block.
+`examples/character-grapheme-properties.rhm` separately checks language lowering
+and all 14 property values, and is registered in the optional public Rhombus
+reference suite. Unicode 16-specific assignments and reserved pictographic
+values are covered by native tests and the exhaustive Unicode oracle.
+
+Public references: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode grapheme properties](https://www.unicode.org/Public/16.0.0/ucd/auxiliary/GraphemeBreakProperty.txt)
+and [Unicode emoji properties](https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt).

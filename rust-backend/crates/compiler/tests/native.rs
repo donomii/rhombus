@@ -6921,3 +6921,75 @@ fn native_character_numeric_reference_subset_matches_established_classifications
     );
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn native_character_grapheme_properties_support_unicode_imports_callbacks_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-grapheme-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native character grapheme property checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_grapheme_properties_preserve_contracts_arity_sites_and_effects() {
+    for (source, expected, output) in [
+        (
+            "Char.grapheme_break_property(\"a\")",
+            "case.rhm:1:1: grapheme_break_property expected a character",
+            "",
+        ),
+        (
+            "Char.is_extended_pictographic()",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Char\"a\".is_extended_pictographic(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "Function.map(Char.grapheme_break_property, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.is_extended_pictographic(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

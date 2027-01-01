@@ -3,6 +3,7 @@ pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
 mod character;
+mod grapheme_data;
 mod numeric_data;
 mod string;
 
@@ -308,6 +309,8 @@ impl Value {
                 | "Char.is_punctuation"
                 | "Char.is_graphic"
                 | "Char.general_category"
+                | "Char.is_extended_pictographic"
+                | "Char.grapheme_break_property"
                 | "Char.foldcase"
                 | "Char.upcase"
                 | "Char.downcase"
@@ -638,6 +641,8 @@ impl<'a> Runtime<'a> {
                 ("is_punctuation", "Char.is_punctuation"),
                 ("is_graphic", "Char.is_graphic"),
                 ("general_category", "Char.general_category"),
+                ("is_extended_pictographic", "Char.is_extended_pictographic"),
+                ("grapheme_break_property", "Char.grapheme_break_property"),
                 ("foldcase", "Char.foldcase"),
                 ("upcase", "Char.upcase"),
                 ("downcase", "Char.downcase"),
@@ -1320,6 +1325,8 @@ impl<'a> Runtime<'a> {
             | "Char.is_punctuation"
             | "Char.is_graphic"
             | "Char.general_category"
+            | "Char.is_extended_pictographic"
+            | "Char.grapheme_break_property"
             | "Char.foldcase"
             | "Char.upcase"
             | "Char.downcase"

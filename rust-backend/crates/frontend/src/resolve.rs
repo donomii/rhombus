@@ -72,6 +72,8 @@ pub const METHODS: &[&str] = &[
     "is_punctuation",
     "is_graphic",
     "general_category",
+    "is_extended_pictographic",
+    "grapheme_break_property",
     "foldcase",
     "titlecase",
 ];
@@ -497,6 +499,8 @@ impl Resolver<'_> {
                     | "is_punctuation"
                     | "is_graphic"
                     | "general_category"
+                    | "is_extended_pictographic"
+                    | "grapheme_break_property"
                     | "foldcase"
                     | "upcase"
                     | "downcase"

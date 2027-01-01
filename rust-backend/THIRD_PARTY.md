@@ -70,3 +70,14 @@ included in exported projects. No network access or generator is used at build
 or runtime. Public source and license:
 https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedNumericType.txt
 https://www.unicode.org/license.txt
+
+
+`crates/runtime/src/grapheme_data.rs` derives Grapheme_Cluster_Break and
+Extended_Pictographic ranges from the public Unicode 16.0.0 Character Database
+(Copyright © 2024 Unicode, Inc.), also under Unicode License V3. The existing
+`licenses/Unicode-3.0.txt` notice accompanies the tables and all exported
+projects. Our optional standard-library-only `tools/generate_grapheme_properties.rs`
+regenerates them and validates the computed Hangul LV/LVT cycle. No upstream
+implementation code is copied. Public data sources:
+https://www.unicode.org/Public/16.0.0/ucd/auxiliary/GraphemeBreakProperty.txt
+https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt
