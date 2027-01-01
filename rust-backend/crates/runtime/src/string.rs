@@ -363,6 +363,10 @@ pub(crate) fn native_keywords(
             arity_range(args, 1, 2)?;
             trim_keywords(&args[0], &args[1..], keywords)
         }
+        "String.split" => {
+            arity_range(args, 1, 2)?;
+            split_keywords(&args[0], &args[1..], keywords)
+        }
         _ => unreachable!(),
     }
 }
@@ -478,17 +482,112 @@ fn trim(
     Ok(Value::String(output.into()))
 }
 
-fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
-    if !split {
-        return trim(text, args, true, true, false);
-    }
-    arity_range(args, 0, 1)?;
-    if let Some(separator) = args.first() {
-        let separator = separator.as_string()?;
-        let trimmed = &text[literal_trim_bounds(text, separator, true, true, false)];
-        collect_fields(trimmed.split(separator))
+fn segment(text: &str, split_mode: bool, args: &[Value]) -> Result<Value> {
+    if split_mode {
+        split(text, args, true, false)
     } else {
-        collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
+        trim(text, args, true, true, false)
+    }
+}
+
+pub(crate) fn split_keywords(
+    receiver: &Value,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    let text = receiver.as_string()?;
+    let (mut trim_edges, mut repeat) = (true, false);
+    for (name, value) in keywords {
+        match *name {
+            "trim" => trim_edges = value.truthy(),
+            "repeat" => repeat = value.truthy(),
+            _ => {
+                return Err(Error::new(format!(
+                    "String.split does not accept keyword ~{name}"
+                )))
+            }
+        }
+    }
+    split(text, args, trim_edges, repeat)
+}
+
+fn split(text: &str, args: &[Value], trim_edges: bool, repeat: bool) -> Result<Value> {
+    arity_range(args, 0, 1)?;
+    let separator = args.first().map(Value::as_string).transpose()?;
+    let text = if let Some(separator) = separator {
+        if repeat && separator.is_empty() {
+            return Err(Error::new("String.split cannot repeat an empty separator"));
+        }
+        if trim_edges {
+            &text[literal_trim_bounds(text, separator, true, true, repeat)]
+        } else {
+            text
+        }
+    } else if trim_edges {
+        text.trim_matches(split_space)
+    } else {
+        text
+    };
+    if separator == Some("") {
+        // The non-repeating empty delimiter splits at scalar boundaries, with
+        // both boundary fields retained, even for empty input and ~trim true.
+        return collect_fields(text.split(""));
+    }
+    collect_fields(SplitFields {
+        remaining: text,
+        separator,
+        repeat,
+        finished: false,
+    })
+}
+
+/// Borrowed fields with no intermediate allocation. Cloning restarts the same
+/// remaining scan for preflight counting before collect_fields allocates output.
+#[derive(Clone)]
+struct SplitFields<'a> {
+    remaining: &'a str,
+    // None is the public default ASCII whitespace repetition pattern.
+    // Some is always a nonempty literal (the empty case uses str::split).
+    separator: Option<&'a str>,
+    repeat: bool,
+    finished: bool,
+}
+impl<'a> Iterator for SplitFields<'a> {
+    type Item = &'a str;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished {
+            return None;
+        }
+        let found = match self.separator {
+            Some(separator) => self.remaining.find(separator),
+            None => self.remaining.find(split_space),
+        };
+        if let Some(start) = found {
+            let mut end = start;
+            if let Some(separator) = self.separator {
+                end += separator.len();
+                if self.repeat {
+                    while self.remaining[end..].starts_with(separator) {
+                        end += separator.len();
+                    }
+                }
+            } else {
+                // Every character in this whitespace set is one UTF-8 byte.
+                while self.remaining[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(split_space)
+                {
+                    end += 1;
+                }
+            }
+            let field = &self.remaining[..start];
+            self.remaining = &self.remaining[end..];
+            Some(field)
+        } else {
+            self.finished = true;
+            Some(self.remaining)
+        }
     }
 }
 

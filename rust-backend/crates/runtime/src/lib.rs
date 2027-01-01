@@ -969,7 +969,11 @@ impl<'a> Runtime<'a> {
                         self.builtin(name, args, site)
                     } else if matches!(
                         name,
-                        "String.from_int" | "String.join" | "String.replace" | "String.trim"
+                        "String.from_int"
+                            | "String.join"
+                            | "String.replace"
+                            | "String.trim"
+                            | "String.split"
                     ) {
                         string::native_keywords(name, &args, &keywords)
                     } else {
@@ -1478,17 +1482,18 @@ impl<'a> Runtime<'a> {
         if let Some(function) = self.call_member(&receiver, name, site)? {
             return self.call_keywords(function, args, keywords, site);
         }
-        if matches!(name, "replace" | "trim") {
+        if matches!(name, "replace" | "trim" | "split") {
             let mut seen = std::collections::HashSet::new();
             for (name, _) in &keywords {
                 if !seen.insert(*name) {
                     return Err(Error::new(format!("duplicate keyword argument ~{name}")).at(site));
                 }
             }
-            return if name == "replace" {
-                string::replace_keywords(&receiver, &args, &keywords)
-            } else {
-                string::trim_keywords(&receiver, &args, &keywords)
+            return match name {
+                "replace" => string::replace_keywords(&receiver, &args, &keywords),
+                "trim" => string::trim_keywords(&receiver, &args, &keywords),
+                "split" => string::split_keywords(&receiver, &args, &keywords),
+                _ => unreachable!(),
             }
             .map_err(|e| e.at(site));
         }

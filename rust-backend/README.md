@@ -1219,6 +1219,8 @@ the public [number documentation](https://github.com/donomii/rhombus/blob/master
 ```rhombus
 check "  Hello  World  ".split() ~is ["Hello", "World"]
 check "  Hello  World  ".split(" ") ~is ["", "Hello", "", "World", ""]
+check "aaXaa".split("a", ~trim: #false) ~is ["", "", "X", "", ""]
+check "aaXaa".split("a", ~repeat: #true) ~is ["X"]
 check "aaXaa".trim("a") ~is "aXa"
 check "aaXaa".trim("a", ~repeat: #true) ~is "X"
 check "aaXaa".trim("a", ~repeat: #true, ~end: #false) ~is "Xaa"
@@ -1228,15 +1230,26 @@ check [" a ", " b "].map(String.trim) ~is ["a", "b"]
 ```
 
 `String.split(text, separator)` and `text.split(separator)` accept an optional
-literal string separator and return an immutable list of strings. With a literal
-separator, one matching instance is removed from each end **on the original
-input**, then non-overlapping matches delimit the fields. Repeated edge and
+literal string separator and return an immutable list of strings. By default,
+one matching instance of a literal separator is removed from each end **on the
+original input**, then non-overlapping matches delimit the fields. Repeated edge and
 interior separators can therefore produce empty fields; those fields are
 preserved. Only a singleton empty result is normalized to an empty list. An empty
 separator splits at Unicode scalar boundaries, including empty boundary fields:
 `"".split("")` is `["", ""]`. Separators are literal, including regexp punctuation,
 backslashes and NUL; no regular-expression interpretation or Unicode
 normalization takes place.
+
+Both split forms accept `~trim` (default true) and `~repeat` (default false).
+Only `#false` disables a flag. `~trim: #false` preserves boundary fields instead
+of first removing edge separators. `~repeat: #true` groups consecutive literal
+separators into one delimiter and, when trimming is enabled, removes entire edge
+runs. With non-repeating literals, leftover repeated edges may still produce
+empty fields, matching the public implementation. A repeated empty literal is a
+source-located error, even with empty input or `~trim: #false`. Non-repeating
+empty literals continue to split at scalar boundaries, with both boundary fields
+retained regardless of `~trim`. Empty input with a nonempty/default delimiter
+produces an empty list.
 
 `String.trim(text, separator)` and `text.trim(separator)` return a string with at
 most one literal match removed per end by default. Both end matches are found on
@@ -1258,7 +1271,8 @@ public default whitespace sets. Splitting recognizes space, tab, newline,
 carriage return and form feed; trimming also recognizes vertical tab. Unicode
 whitespace such as nonbreaking space is retained. These sets deliberately follow
 the public implementation rather than Rust's broader Unicode whitespace helpers.
-Default splitting omits empty fields.
+The default splitting pattern groups whitespace runs regardless of `~repeat`;
+`~trim: #false` retains empty boundary fields while interior runs remain grouped.
 
 The namespace functions are first-class values with arity one or two. They work
 through exports, callbacks, defaults, composition and tail calls; an imported or
@@ -1269,17 +1283,22 @@ errors. The existing native call/splice evaluation order is preserved.
 Split results are bounded to 1,000,000 fields, including empty fields. Both methods
 share the 16,777,216 UTF-8 result-byte construction budget; split counts the sum
 of its field byte lengths. Counts are checked before copying result strings and
-vector/string reservations are fallible. These checks bound construction; they
-do not make every process allocation recoverable.
+vector/string reservations are fallible. Literal/default split fields are scanned
+with a cloneable borrowed iterator, so field counts and aggregate bytes are checked
+before allocating the output vector or result strings. Inputs larger than the
+result budget may still split to an allowed result. These checks bound
+construction; they do not make every process allocation recoverable.
 
 `examples/string-segmentation.rhm` covers empty/overlapping/literal separators,
 Unicode boundaries, default whitespace, imports, callbacks, defaults, composition,
 splices, effects and 10,000 tail transfers. `examples/string-trim-options.rhm`
 adds directional/repeated trimming, all flag combinations, Unicode/overlap cases,
 keyword evaluation order, namespace shadows and 10,000 checked keyword tail
-transfers. Both fixtures are registered for optional public-reference comparison.
-Regular-expression separators, the split-specific `~trim` and `~repeat` options,
-mutable strings and the full string protocol remain gaps.
+transfers. `examples/string-split-options.rhm` adds boundary/repetition flags,
+Unicode fields, exports, evaluation order and checked keyword tail calls.
+All three fixtures are registered for optional public-reference comparison.
+Regular-expression separators, mutable strings and the full string protocol remain
+gaps.
 Reference: the public
 [string documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and its public implementation.
@@ -3569,7 +3588,7 @@ result predicates without growing the Rust call stack.
 
 Native keyword support currently covers `String.from_int` (`~radix`),
 `String.join` (`~before_last`), both forms of `String.replace` (`~all`) and
-`String.trim` (`~start`, `~end`, `~repeat`). Other
+`String.trim` (`~start`, `~end`, `~repeat`) and `String.split` (`~trim`, `~repeat`). Other
 native and user functions report unsupported keywords at the call site after
 evaluating arguments. User-defined keyword parameter declarations, keyword-map splices
 (`~&`), repetition splices, receiver-style integer conversion, `String.from_number`,

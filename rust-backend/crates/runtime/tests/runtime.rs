@@ -9908,3 +9908,198 @@ fn string_trim_option_contracts_and_final_size_limits_apply_even_to_disabled_end
         .unwrap();
     assert!(empty.equals(&Value::string("")));
 }
+
+#[test]
+fn string_split_options_cover_boundary_fields_runs_overlap_and_scalar_empty_patterns() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (text, separator, trim, repeat, expected) in [
+        ("aaXaa", Some("a"), false, false, vec!["", "", "X", "", ""]),
+        ("aaXaa", Some("a"), true, false, vec!["", "X", ""]),
+        ("aaXaa", Some("a"), false, true, vec!["", "X", ""]),
+        ("aaXaa", Some("a"), true, true, vec!["X"]),
+        ("aaa", Some("a"), false, true, vec!["", ""]),
+        ("aaa", Some("a"), true, true, vec![]),
+        ("ababa", Some("aba"), false, true, vec!["", "ba"]),
+        ("ababa", Some("aba"), true, true, vec![]),
+        ("aaaaa", Some("aa"), false, true, vec!["", "a"]),
+        (
+            "λ😀λ😀a\u{301}λ😀\0λ😀",
+            Some("λ😀"),
+            true,
+            true,
+            vec!["a\u{301}", "\0"],
+        ),
+        (".*.*a.*b.*", Some(".*"), true, true, vec!["a", "b"]),
+        (
+            "a\u{301}😀",
+            Some(""),
+            false,
+            false,
+            vec!["", "a", "\u{301}", "😀", ""],
+        ),
+        ("", Some(""), true, false, vec!["", ""]),
+        ("", Some("a"), false, false, vec![]),
+        ("abc", Some("longer"), true, true, vec!["abc"]),
+        ("", None, false, false, vec![]),
+        (" ", None, false, false, vec!["", ""]),
+        ("  a  b  ", None, false, false, vec!["", "a", "b", ""]),
+        ("  a  b  ", None, true, false, vec!["a", "b"]),
+        ("  a  b  ", None, true, true, vec!["a", "b"]),
+        (" \x0ba\x0b ", None, false, false, vec!["", "\x0ba\x0b", ""]),
+        ("\u{a0}a\u{a0}", None, false, true, vec!["\u{a0}a\u{a0}"]),
+    ] {
+        let args = separator.map(Value::string).into_iter().collect::<Vec<_>>();
+        let keywords = vec![("trim", Value::Bool(trim)), ("repeat", Value::Bool(repeat))];
+        let expected = Value::list(expected.into_iter().map(Value::string).collect());
+        let result = rt
+            .method_keywords(
+                Value::string(text),
+                "split",
+                args.clone(),
+                keywords.clone(),
+                SITE,
+            )
+            .unwrap();
+        assert!(
+            result.equals(&expected),
+            "{text:?} {separator:?} {trim} {repeat}: {result}"
+        );
+        let mut positional = vec![Value::string(text)];
+        positional.extend(args);
+        assert!(rt
+            .call_keywords(Value::Builtin("String.split"), positional, keywords, SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+    for truthy in [n("0"), Value::string(""), Value::list(vec![])] {
+        let result = rt
+            .method_keywords(
+                Value::string("aaXaa"),
+                "split",
+                vec![Value::string("a")],
+                vec![("repeat", truthy)],
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&Value::list(vec![Value::string("X")])));
+    }
+}
+
+#[test]
+fn string_split_keyword_contracts_and_empty_repetition_are_source_located() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (receiver, args, keywords, expected) in [
+        (
+            n("1"),
+            vec![],
+            vec![("trim", Value::Bool(false))],
+            "expected a string",
+        ),
+        (
+            Value::string(""),
+            vec![n("1")],
+            vec![("trim", Value::Bool(false))],
+            "expected a string",
+        ),
+        (
+            Value::string("abc"),
+            vec![Value::string("")],
+            vec![("repeat", Value::Bool(true)), ("trim", Value::Bool(false))],
+            "cannot repeat an empty separator",
+        ),
+        (
+            Value::string("abc"),
+            vec![],
+            vec![("start", Value::Bool(false))],
+            "does not accept keyword ~start",
+        ),
+        (
+            Value::string("abc"),
+            vec![],
+            vec![("trim", Value::Bool(false)), ("trim", Value::Bool(true))],
+            "duplicate keyword argument ~trim",
+        ),
+    ] {
+        let error = rt
+            .method_keywords(receiver, "split", args, keywords, SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains(expected), "{error}");
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+}
+
+#[test]
+fn string_split_options_preflight_final_field_count_and_byte_budgets() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    let fields = rt
+        .method_keywords(
+            Value::string(&",".repeat(999_999)),
+            "split",
+            vec![Value::string(",")],
+            vec![("trim", Value::Bool(false))],
+            SITE,
+        )
+        .unwrap();
+    assert!(matches!(&fields,Value::List(parts) if parts.len()==1_000_000));
+    drop(fields);
+    let text = Value::string(&",".repeat(1_000_000));
+    let error = rt
+        .method_keywords(
+            text.clone(),
+            "split",
+            vec![Value::string(",")],
+            vec![("trim", Value::Bool(false))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("1000000 fields"));
+    let grouped = rt
+        .method_keywords(
+            text,
+            "split",
+            vec![Value::string(",")],
+            vec![("trim", Value::Bool(false)), ("repeat", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(grouped.equals(&Value::list(vec![Value::string(""), Value::string("")])));
+    let limit = 16 * 1024 * 1024;
+    let exact = rt
+        .method_keywords(
+            Value::string(&"x".repeat(limit)),
+            "split",
+            vec![],
+            vec![("trim", Value::Bool(false))],
+            SITE,
+        )
+        .unwrap();
+    assert!(
+        matches!(exact,Value::List(ref parts) if matches!(&parts[0],Value::String(s) if s.len()==limit))
+    );
+    let error = rt
+        .method_keywords(
+            Value::string(&"x".repeat(limit + 1)),
+            "split",
+            vec![],
+            vec![("trim", Value::Bool(false))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("16777216 UTF-8 bytes"));
+    let grouped = rt
+        .method_keywords(
+            Value::string(&",".repeat(limit + 1)),
+            "split",
+            vec![Value::string(",")],
+            vec![("trim", Value::Bool(false)), ("repeat", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(grouped.equals(&Value::list(vec![Value::string(""), Value::string("")])));
+}

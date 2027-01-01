@@ -63,6 +63,7 @@ fn native_output_matches_the_public_reference() {
         "checked-expressions",
         "string-segmentation",
         "string-trim-options",
+        "string-split-options",
         "rational-components",
         "string-escapes",
         "rational-divisors",

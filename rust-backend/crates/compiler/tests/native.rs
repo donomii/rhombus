@@ -7388,3 +7388,91 @@ fn native_string_trim_options_report_contracts_arity_empty_repetition_and_effect
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_split_options_support_saved_values_receivers_imports_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-split-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string split option checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_split_options_report_contracts_empty_repetition_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "String.split(\"abc\", ~start: #false)",
+            "does not accept keyword ~start",
+            "",
+        ),
+        (
+            "\"abc\".split(~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        ("\"\".split(1, ~trim: #false)", "expected a string", ""),
+        ("(1).split(~trim: #false)", "expected a string", ""),
+        (
+            "String.split(~trim: #false)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.split(\"a\", \"a\", \"a\", ~repeat: #true)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "\"abc\".split(\"\", ~repeat: #true)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "\"\".split(\"\", ~repeat: #true, ~trim: #false)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "fun f() :: String: \"a\".split(~trim: #false)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "\"abc\".split(print(\"p\"), ~trim: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
