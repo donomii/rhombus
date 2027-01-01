@@ -9728,3 +9728,183 @@ fn string_keyword_results_enforce_final_byte_budgets_without_limiting_unused_inp
         .unwrap();
     assert!(error.message.contains("16777216 UTF-8 bytes"));
 }
+
+#[test]
+fn string_trim_options_cover_both_ends_repetition_overlap_empty_and_unicode() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (text, separator, start, end, repeat, expected) in [
+        ("aaXaa", "a", false, false, false, "aaXaa"),
+        ("aaXaa", "a", true, false, false, "aXaa"),
+        ("aaXaa", "a", false, true, false, "aaXa"),
+        ("aaXaa", "a", true, true, false, "aXa"),
+        ("aaXaa", "a", false, false, true, "aaXaa"),
+        ("aaXaa", "a", true, false, true, "Xaa"),
+        ("aaXaa", "a", false, true, true, "aaX"),
+        ("aaXaa", "a", true, true, true, "X"),
+        ("ababa", "aba", true, true, true, ""),
+        ("ababa", "aba", true, false, true, "ba"),
+        ("ababa", "aba", false, true, true, "ab"),
+        ("aaaaa", "aa", true, true, true, ""),
+        ("aaaaa", "aa", false, true, true, "a"),
+        ("λ😀λ😀a\u{301}λ😀", "λ😀", true, true, true, "a\u{301}"),
+        ("\0\0X\0\0", "\0", true, true, true, "X"),
+        ("abc", "", true, true, false, "abc"),
+        ("", "", true, true, false, ""),
+        ("abc", "longer", true, true, true, "abc"),
+        (".*.*X.*.*", ".*", true, true, true, "X"),
+    ] {
+        let args = vec![Value::string(separator)];
+        let keywords = vec![
+            ("start", Value::Bool(start)),
+            ("end", Value::Bool(end)),
+            ("repeat", Value::Bool(repeat)),
+        ];
+        let value = rt
+            .method_keywords(
+                Value::string(text),
+                "trim",
+                args.clone(),
+                keywords.clone(),
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(
+            value.to_string(),
+            expected,
+            "{text:?}, {separator:?}, {start}, {end}, {repeat}"
+        );
+        let value = rt
+            .call_keywords(
+                Value::Builtin("String.trim"),
+                vec![Value::string(text), args[0].clone()],
+                keywords,
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(value.to_string(), expected);
+    }
+    for (start, end, expected) in [
+        (false, false, " \x0bX\x0c "),
+        (true, false, "X\x0c "),
+        (false, true, " \x0bX"),
+        (true, true, "X"),
+    ] {
+        let result = rt
+            .method_keywords(
+                Value::string(" \x0bX\x0c "),
+                "trim",
+                vec![],
+                vec![
+                    ("start", Value::Bool(start)),
+                    ("end", Value::Bool(end)),
+                    ("repeat", Value::Bool(false)),
+                ],
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(result.to_string(), expected);
+    }
+    for truthy in [n("0"), Value::list(vec![]), Value::string("")] {
+        let result = rt
+            .method_keywords(
+                Value::string("aaXaa"),
+                "trim",
+                vec![Value::string("a")],
+                vec![("repeat", truthy)],
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(result.to_string(), "X");
+    }
+}
+
+#[test]
+fn string_trim_option_contracts_and_final_size_limits_apply_even_to_disabled_ends() {
+    let mut out = Vec::new();
+    let mut rt = Runtime::new(&mut out);
+    for (receiver, args, keywords, expected) in [
+        (
+            n("1"),
+            vec![],
+            vec![("repeat", Value::Bool(true))],
+            "expected a string",
+        ),
+        (
+            Value::string(""),
+            vec![n("1")],
+            vec![("start", Value::Bool(false)), ("end", Value::Bool(false))],
+            "expected a string",
+        ),
+        (
+            Value::string(""),
+            vec![],
+            vec![("all", Value::Bool(true))],
+            "does not accept keyword ~all",
+        ),
+        (
+            Value::string(""),
+            vec![],
+            vec![
+                ("repeat", Value::Bool(true)),
+                ("repeat", Value::Bool(false)),
+            ],
+            "duplicate keyword argument ~repeat",
+        ),
+    ] {
+        let error = rt
+            .method_keywords(receiver, "trim", args, keywords, SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains(expected), "{error}");
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+    let error = rt
+        .method_keywords(
+            Value::string("abc"),
+            "trim",
+            vec![Value::string("")],
+            vec![
+                ("repeat", Value::Bool(true)),
+                ("start", Value::Bool(false)),
+                ("end", Value::Bool(false)),
+            ],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("cannot repeat an empty separator"));
+    let limit = 16 * 1024 * 1024;
+    let input = Value::string(&format!(" {} ", "x".repeat(limit)));
+    let result = rt
+        .method_keywords(
+            input.clone(),
+            "trim",
+            vec![],
+            vec![("repeat", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(matches!(result,Value::String(ref text) if text.len()==limit));
+    for keywords in [
+        vec![("start", Value::Bool(false))],
+        vec![("end", Value::Bool(false))],
+        vec![("start", Value::Bool(false)), ("end", Value::Bool(false))],
+    ] {
+        let error = rt
+            .method_keywords(input.clone(), "trim", vec![], keywords, SITE)
+            .err()
+            .unwrap();
+        assert!(error.message.contains("16777216 UTF-8 bytes"));
+    }
+    let empty = rt
+        .method_keywords(
+            Value::string(&"a".repeat(limit + 1)),
+            "trim",
+            vec![Value::string("a")],
+            vec![("repeat", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(empty.equals(&Value::string("")));
+}

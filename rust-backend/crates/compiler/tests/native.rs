@@ -7296,3 +7296,95 @@ fn native_string_keyword_option_errors_preserve_contracts_sources_and_effects() 
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_trim_options_support_saved_values_receivers_imports_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-trim-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string trim option checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_trim_options_report_contracts_arity_empty_repetition_and_effects() {
+    for (source, expected, output) in [
+        (
+            "String.trim(\"abc\", ~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        (
+            "\"abc\".trim(~before_last: \"x\")",
+            "does not accept keyword ~before_last",
+            "",
+        ),
+        (
+            "\"\".trim(1, ~start: #false, ~end: #false)",
+            "expected a string",
+            "",
+        ),
+        ("(1).trim(~repeat: #true)", "expected a string", ""),
+        (
+            "String.trim(~start: #false)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.trim(\"a\", \"a\", \"a\", ~repeat: #true)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "\"abc\".trim(\"\", ~repeat: #true)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "\"abc\".trim(\"\", ~repeat: #true, ~start: #false, ~end: #false)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "fun f() :: Int: \"aaXaa\".trim(\"a\", ~repeat: #true)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "\"abc\".trim(print(\"p\"), ~repeat: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

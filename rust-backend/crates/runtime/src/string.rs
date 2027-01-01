@@ -359,6 +359,10 @@ pub(crate) fn native_keywords(
             arity(args, 3)?;
             replace_keywords(&args[0], &args[1..], keywords)
         }
+        "String.trim" => {
+            arity_range(args, 1, 2)?;
+            trim_keywords(&args[0], &args[1..], keywords)
+        }
         _ => unreachable!(),
     }
 }
@@ -382,42 +386,109 @@ fn trim_space(c: char) -> bool {
     split_space(c) || c == '\x0b'
 }
 
-fn literal_trim_bounds(text: &str, separator: &str) -> Range<usize> {
-    // Find both matches on the original text, remove at most one per end,
-    // and collapse overlapping matches to an empty result.
-    let start = if text.starts_with(separator) {
-        separator.len()
-    } else {
-        0
-    };
-    let end = if text.ends_with(separator) {
-        text.len() - separator.len()
-    } else {
-        text.len()
-    };
+fn literal_trim_bounds(
+    text: &str,
+    separator: &str,
+    start_enabled: bool,
+    end_enabled: bool,
+    repeat: bool,
+) -> Range<usize> {
+    // Both ends match against the original text. Empty matches make no progress;
+    // handle them before the repetition loops, then collapse overlapping bounds.
+    if separator.is_empty() {
+        return 0..text.len();
+    }
+    let mut start = 0;
+    if start_enabled {
+        while text[start..].starts_with(separator) {
+            start += separator.len();
+            if !repeat {
+                break;
+            }
+        }
+    }
+    let mut end = text.len();
+    if end_enabled {
+        while text[..end].ends_with(separator) {
+            end -= separator.len();
+            if !repeat {
+                break;
+            }
+        }
+    }
     start..end.max(start)
 }
 
-fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
-    arity_range(args, 0, 1)?;
-    let separator = args.first().map(Value::as_string).transpose()?;
-    if split {
-        if let Some(separator) = separator {
-            let trimmed = &text[literal_trim_bounds(text, separator)];
-            collect_fields(trimmed.split(separator))
-        } else {
-            collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
+pub(crate) fn trim_keywords(
+    receiver: &Value,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    let text = receiver.as_string()?;
+    let (mut start, mut end, mut repeat) = (true, true, false);
+    for (name, value) in keywords {
+        match *name {
+            "start" => start = value.truthy(),
+            "end" => end = value.truthy(),
+            "repeat" => repeat = value.truthy(),
+            _ => {
+                return Err(Error::new(format!(
+                    "String.trim does not accept keyword ~{name}"
+                )))
+            }
         }
+    }
+    trim(text, args, start, end, repeat)
+}
+
+fn trim(
+    text: &str,
+    args: &[Value],
+    start_enabled: bool,
+    end_enabled: bool,
+    repeat: bool,
+) -> Result<Value> {
+    arity_range(args, 0, 1)?;
+    // Validate the separator even when both ends are disabled.
+    let bounds = if let Some(separator) = args.first() {
+        let separator = separator.as_string()?;
+        if repeat && separator.is_empty() {
+            return Err(Error::new("String.trim cannot repeat an empty separator"));
+        }
+        literal_trim_bounds(text, separator, start_enabled, end_enabled, repeat)
     } else {
-        let trimmed = if let Some(separator) = separator {
-            &text[literal_trim_bounds(text, separator)]
+        // The public default is already a whitespace repetition pattern, so
+        // ~repeat does not change it. Preserve the existing ASCII whitespace set.
+        let start = if start_enabled {
+            text.len() - text.trim_start_matches(trim_space).len()
         } else {
-            text.trim_matches(trim_space)
+            0
         };
-        let bytes = construction_length(Some(trimmed.len()))?;
-        let mut output = construction_storage(bytes)?;
-        output.push_str(trimmed);
-        Ok(Value::String(output.into()))
+        let end = if end_enabled {
+            text.trim_end_matches(trim_space).len()
+        } else {
+            text.len()
+        };
+        start..end.max(start)
+    };
+    let trimmed = &text[bounds];
+    let bytes = construction_length(Some(trimmed.len()))?;
+    let mut output = construction_storage(bytes)?;
+    output.push_str(trimmed);
+    Ok(Value::String(output.into()))
+}
+
+fn segment(text: &str, split: bool, args: &[Value]) -> Result<Value> {
+    if !split {
+        return trim(text, args, true, true, false);
+    }
+    arity_range(args, 0, 1)?;
+    if let Some(separator) = args.first() {
+        let separator = separator.as_string()?;
+        let trimmed = &text[literal_trim_bounds(text, separator, true, true, false)];
+        collect_fields(trimmed.split(separator))
+    } else {
+        collect_fields(text.split(split_space).filter(|part| !part.is_empty()))
     }
 }
 

@@ -1220,6 +1220,8 @@ the public [number documentation](https://github.com/donomii/rhombus/blob/master
 check "  Hello  World  ".split() ~is ["Hello", "World"]
 check "  Hello  World  ".split(" ") ~is ["", "Hello", "", "World", ""]
 check "aaXaa".trim("a") ~is "aXa"
+check "aaXaa".trim("a", ~repeat: #true) ~is "X"
+check "aaXaa".trim("a", ~repeat: #true, ~end: #false) ~is "Xaa"
 check "ababa".trim("aba") ~is ""
 check String.split("λ😀", "") ~is ["", "λ", "😀", ""]
 check [" a ", " b "].map(String.trim) ~is ["a", "b"]
@@ -1237,9 +1239,19 @@ backslashes and NUL; no regular-expression interpretation or Unicode
 normalization takes place.
 
 `String.trim(text, separator)` and `text.trim(separator)` return a string with at
-most one literal match removed per end. Both end matches are found on the
-original input; overlapping matches produce an empty string. Empty or absent
-literal matches leave the text content unchanged.
+most one literal match removed per end by default. Both end matches are found on
+the original input; overlapping matches produce an empty string. Empty or absent
+literal matches leave the text content unchanged in the default mode.
+
+Both trim forms accept `~start`, `~end` (defaulting to true) and `~repeat`
+(defaulting to false). Only `#false` disables an option. Disabling an end preserves
+that edge; enabling repetition removes consecutive literal separators at each
+enabled end. End matches still use the original input, so overlapping removals
+collapse to an empty result. Repeating an empty literal separator is a
+source-located error, including when both ends are disabled, matching the public
+implementation. A non-repeating empty separator leaves text unchanged. Separator
+contracts are checked even for empty text or disabled ends. The default whitespace
+pattern already matches runs, so `~repeat` does not change its behavior.
 
 Without an explicit separator, both methods remove runs of their respective
 public default whitespace sets. Splitting recognizes space, tab, newline,
@@ -1262,9 +1274,12 @@ do not make every process allocation recoverable.
 
 `examples/string-segmentation.rhm` covers empty/overlapping/literal separators,
 Unicode boundaries, default whitespace, imports, callbacks, defaults, composition,
-splices, effects and 10,000 tail transfers. It is registered for optional public
-reference comparison. Regular-expression separators, `~trim`, `~repeat`, `~start`
-and `~end` options, mutable strings and the full string protocol remain gaps.
+splices, effects and 10,000 tail transfers. `examples/string-trim-options.rhm`
+adds directional/repeated trimming, all flag combinations, Unicode/overlap cases,
+keyword evaluation order, namespace shadows and 10,000 checked keyword tail
+transfers. Both fixtures are registered for optional public-reference comparison.
+Regular-expression separators, the split-specific `~trim` and `~repeat` options,
+mutable strings and the full string protocol remain gaps.
 Reference: the public
 [string documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and its public implementation.
@@ -3553,7 +3568,8 @@ forwarding them only to `pre`. Native tail transfers retain keywords and deferre
 result predicates without growing the Rust call stack.
 
 Native keyword support currently covers `String.from_int` (`~radix`),
-`String.join` (`~before_last`) and both forms of `String.replace` (`~all`). Other
+`String.join` (`~before_last`), both forms of `String.replace` (`~all`) and
+`String.trim` (`~start`, `~end`, `~repeat`). Other
 native and user functions report unsupported keywords at the call site after
 evaluating arguments. User-defined keyword parameter declarations, keyword-map splices
 (`~&`), repetition splices, receiver-style integer conversion, `String.from_number`,

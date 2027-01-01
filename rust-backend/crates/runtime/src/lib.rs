@@ -967,7 +967,10 @@ impl<'a> Runtime<'a> {
                 Value::Builtin(name) => Step::Return(
                     if keywords.is_empty() {
                         self.builtin(name, args, site)
-                    } else if matches!(name, "String.from_int" | "String.join" | "String.replace") {
+                    } else if matches!(
+                        name,
+                        "String.from_int" | "String.join" | "String.replace" | "String.trim"
+                    ) {
                         string::native_keywords(name, &args, &keywords)
                     } else {
                         reject_keywords(&keywords).and_then(|()| self.builtin(name, args, site))
@@ -1475,14 +1478,19 @@ impl<'a> Runtime<'a> {
         if let Some(function) = self.call_member(&receiver, name, site)? {
             return self.call_keywords(function, args, keywords, site);
         }
-        if name == "replace" {
+        if matches!(name, "replace" | "trim") {
             let mut seen = std::collections::HashSet::new();
             for (name, _) in &keywords {
                 if !seen.insert(*name) {
                     return Err(Error::new(format!("duplicate keyword argument ~{name}")).at(site));
                 }
             }
-            return string::replace_keywords(&receiver, &args, &keywords).map_err(|e| e.at(site));
+            return if name == "replace" {
+                string::replace_keywords(&receiver, &args, &keywords)
+            } else {
+                string::trim_keywords(&receiver, &args, &keywords)
+            }
+            .map_err(|e| e.at(site));
         }
         reject_keywords(&keywords).map_err(|e| e.at(site))?;
         self.method(receiver, name, args, site)
