@@ -2800,3 +2800,19 @@ fn range_relations_resolve_function_values_methods_and_shadowed_imports() {
     .unwrap();
     assert_eq!(paths.into_inner(), ["Range.encloses", "Range.is_connected"]);
 }
+
+#[test]
+fn range_span_resolves_saved_values_receiver_forms_and_shadowed_imports() {
+    check("def span = Range.span\nspan(& [1..3], 5..7)\n(1..3).span()\n[].map(span)\nfun shadow(Range): Range(1..3)").unwrap();
+    assert!(check("Range.span(missing)").is_err());
+    assert!(check("(1..3).span(missing)").is_err());
+    assert!(check("Range.intersect(1..3, 2..4)").is_err());
+    let paths = std::cell::RefCell::new(Vec::new());
+    let program = check("import \"user.rhm\" as Range\nRange.span(1..3, 5..7)").unwrap();
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["Range.span"]);
+}

@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as Range
+def observed = Range.span(1..3, 5..=8)
+export observed

@@ -4882,3 +4882,127 @@ fn exponentiation_identity_domains_do_not_skip_number_validation_or_general_limi
         assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
     }
 }
+
+#[test]
+fn range_span_combines_exact_bounds_inclusion_and_empty_positions_without_mutating_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let span = rt.member(namespace, "span", SITE).unwrap();
+    for (left, right, expected) in [
+        (op("..", "1", "3"), op("..=", "5", "8"), op("..=", "1", "8")),
+        (op("..", "1", "3"), op("..=", "2", "3"), op("..=", "1", "3")),
+        (op("..=", "1", "3"), op("..", "2", "4"), op("..", "1", "4")),
+        (
+            op("..", "3", "3"),
+            op("..", "10", "10"),
+            op("..", "3", "10"),
+        ),
+        (
+            op("..", "-5", "-3"),
+            op("..=", "-2", "0"),
+            op("..=", "-5", "0"),
+        ),
+    ] {
+        let saved_left = left.to_string();
+        let saved_right = right.to_string();
+        let actual = rt
+            .call(span.clone(), vec![left.clone(), right.clone()], SITE)
+            .unwrap();
+        assert!(actual.equals(&expected));
+        let actual = rt
+            .method(right.clone(), "span", vec![left.clone()], SITE)
+            .unwrap();
+        assert!(actual.equals(&expected));
+        assert_eq!(left.to_string(), saved_left);
+        assert_eq!(right.to_string(), saved_right);
+    }
+    let original = op("..=", "2", "4");
+    let only = rt.call(span.clone(), vec![original.clone()], SITE).unwrap();
+    let receiver_only = rt.method(original.clone(), "span", vec![], SITE).unwrap();
+    let (Value::Range(a), Value::Range(b), Value::Range(c)) = (&original, &only, &receiver_only)
+    else {
+        panic!("expected ranges")
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    assert!(std::rc::Rc::ptr_eq(a, c));
+    let unbounded = rt
+        .call(Value::Builtin("Range.from"), vec![n("5")], SITE)
+        .unwrap();
+    let expected = rt
+        .call(Value::Builtin("Range.from"), vec![n("-2")], SITE)
+        .unwrap();
+    let actual = rt
+        .call(
+            span.clone(),
+            vec![unbounded, op("..", "1", "3"), op("..=", "-2", "8")],
+            SITE,
+        )
+        .unwrap();
+    assert!(actual.equals(&expected));
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let far = binary("+", huge.clone(), n("5"), SITE).unwrap();
+    let left = binary(
+        "..",
+        huge.clone(),
+        binary("+", huge.clone(), n("1"), SITE).unwrap(),
+        SITE,
+    )
+    .unwrap();
+    let right = binary("..=", far.clone(), far.clone(), SITE).unwrap();
+    let expected = binary("..=", huge, far, SITE).unwrap();
+    assert!(rt
+        .call(span, vec![left, right], SITE)
+        .unwrap()
+        .equals(&expected));
+}
+
+#[test]
+fn range_span_validates_after_unbounded_inputs_and_has_variadic_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let unbounded = rt
+        .call(Value::Builtin("Range.from"), vec![n("1")], SITE)
+        .unwrap();
+    for args in [
+        vec![n("1")],
+        vec![unbounded.clone(), n("1")],
+        vec![op("..", "1", "3"), unbounded, Value::Bool(false)],
+    ] {
+        let error = rt
+            .call(Value::Builtin("Range.span"), args, SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a range");
+    }
+    let error = rt
+        .call(Value::Builtin("Range.span"), vec![], SITE)
+        .err()
+        .unwrap();
+    assert!(error.message.contains("at least 1 arguments"));
+    assert!(rt.method(n("1"), "span", vec![], SITE).is_err());
+    let seq = rt
+        .method(op("..", "1", "3"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(rt
+        .call(Value::Builtin("Range.span"), vec![seq], SITE)
+        .is_err());
+    rt.method(
+        Value::list(vec![]),
+        "map",
+        vec![Value::Builtin("Range.span")],
+        SITE,
+    )
+    .unwrap();
+    rt.call(
+        Value::Builtin("Function.map"),
+        vec![
+            Value::Builtin("Range.span"),
+            Value::list(vec![]),
+            Value::list(vec![]),
+        ],
+        SITE,
+    )
+    .unwrap();
+}
