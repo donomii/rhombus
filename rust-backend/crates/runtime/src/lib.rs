@@ -222,6 +222,7 @@ impl Value {
                 "to_string"
                 | "error"
                 | "Function.black_box"
+                | "bits.length"
                 | "Char.from_int"
                 | "Char.to_int"
                 | "Char.utf8_length"
@@ -256,7 +257,7 @@ impl Value {
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
-                "String.replace" => Some((3, Some(3))),
+                "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -374,6 +375,7 @@ pub struct Runtime<'a> {
     compositions: Vec<Composition>,
     modules: Vec<Value>,
     native_math: Value,
+    native_bits: Value,
     native_char: Value,
     native_function: Value,
     native_range: Value,
@@ -390,6 +392,10 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
+            native_bits: Value::native_namespace(&[
+                ("length", "bits.length"),
+                ("field", "bits.field"),
+            ]),
             native_math: Value::native_namespace(&[
                 ("sum", "math.sum"),
                 ("product", "math.product"),
@@ -577,6 +583,7 @@ impl<'a> Runtime<'a> {
         }
         match name {
             "math" => Ok(self.native_math.clone()),
+            "bits" => Ok(self.native_bits.clone()),
             "Char" => Ok(self.native_char.clone()),
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
@@ -701,6 +708,17 @@ impl<'a> Runtime<'a> {
                 // Move the original value through Rust's best-effort optimizer
                 // barrier, preserving shared storage and floating-point bits.
                 Ok(std::hint::black_box(args.into_iter().next().unwrap()))
+            }
+            "bits.length" => {
+                arity(&args, 1)?;
+                args[0].as_number()?.bit_length().map(Value::Number)
+            }
+            "bits.field" => {
+                arity(&args, 3)?;
+                args[0]
+                    .as_number()?
+                    .bit_field(args[1].as_number()?, args[2].as_number()?)
+                    .map(Value::Number)
             }
             "math.sum" | "math.product" => {
                 let sum = name == "math.sum";

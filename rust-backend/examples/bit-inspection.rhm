@@ -1,0 +1,41 @@
+#lang rhombus
+import "bit-inspection/support.rhm" as saved
+import "bit-inspection/shadow.rhm" as shadow
+check bits.length(0) ~is 0
+check bits.length(-1) ~is 0
+check bits.length(-2) ~is 1
+check bits.length(-3) ~is 2
+check bits.length(-4) ~is 2
+check bits.length(255) ~is 8
+check bits.length(1/1) ~is 1
+check bits.length(2 ** 4096) ~is 4097
+check bits.length(-(2 ** 4096)) ~is 4096
+check bits.field(255, 1, 4) ~is 7
+check bits.field(-1, 0, 8) ~is 255
+check bits.field(-256, 0, 8) ~is 0
+check bits.field(-256, 7, 10) ~is 6
+check bits.field(0, 10000, 10009) ~is 0
+check bits.field(-1, 10000, 10009) ~is 511
+check bits.field(2 ** 4096, 4090, 4100) ~is 64
+check bits.field(-1234, 80, 80) ~is 0
+check saved.length(255) ~is 8
+check saved.field(& [255], 1, & [4]) ~is 7
+check [0, 1, 2, -1, -2].map(saved.length) ~is [0, 1, 2, 0, 1]
+check Function.map(saved.field, [255, -1], [1, 4], [4, 8]) ~is [7, 15]
+check (to_string compose saved.length)(255) ~is "8"
+check shadow.run() ~is [2, 6]
+def mutable trace = ""
+fun observe(label, value):
+  trace := trace +& label
+  value
+check bits.field(observe("a", 255), observe("b", 1), observe("c", 4)) ~is 7
+check trace ~is "abc"
+trace := ""
+fun choose():
+  trace := trace +& "f"
+  bits.field
+check choose()(& observe("a", [255]), observe("b", 1), observe("c", 4)) ~is 7
+check trace ~is "abcf"
+check saved.tail_length(10000, 255) ~is 8
+check saved.tail_field(10000, 255) ~is 15
+println("native bit inspection checks passed")

@@ -68,7 +68,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   floating-point numbers (including `#inf`, `#neginf`, and `#nan` literals), arithmetic, integer division/remainder/modulo, numeric
   comparisons and exactness-aware equality. Mixed comparisons do not round the
   exact integer to a float before comparing. Native `math.min`/`math.max` and `math.sum`/`math.product`
-  functions, rational `math.gcd`/`math.lcm` and `math.numerator`/`math.denominator`, and `Char.from_int` are available as qualified calls and function values.
+  functions, rational `math.gcd`/`math.lcm` and `math.numerator`/`math.denominator`,
+  exact-integer `bits.length`/`bits.field`, and `Char.from_int` are available as
+  qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
   `value :: Annotation` checks and single-value function result annotations
@@ -2458,3 +2460,50 @@ and [Rust black_box documentation](https://doc.rust-lang.org/std/hint/fn.black_b
 `examples/function-utilities.rhm` is included in the optional reference comparison
 and covers imports, namespace shadowing, splices, callbacks, effects, and native
 tail transfers.
+
+
+## Exact integer bit inspection
+
+`bits.length(integer)` counts the remaining bits after identical leading sign
+bits are removed from the semi-infinite two's-complement representation. It
+returns an exact nonnegative integer, including zero for both `0` and `-1`.
+`bits.field(integer, start, end)` extracts bits from the inclusive `start`
+position to the exclusive `end` position, counting from the least significant
+bit, and returns an exact nonnegative integer.
+
+```rhombus
+check bits.length(-2) ~is 1
+check bits.length(2 ** 4096) ~is 4097
+check bits.field(255, 1, 4) ~is 7
+check bits.field(-1, 8, 16) ~is 255
+check Function.map(bits.field, [255, -1], [1, 4], [4, 8]) ~is [7, 15]
+```
+
+Both functions require exact integers. Inexact integers, fractions, infinities,
+NaN, and other value kinds are rejected. Positions must be exact nonnegative
+integers with `start <= end`; an empty field returns zero after validating all
+arguments. Arbitrary-precision positions are compared before narrowing. Shifts
+beyond the stored magnitude use sign extension directly, so a tiny field at a
+huge position does not allocate or enumerate the skipped bits. No conversion
+through floating point occurs.
+
+Masks constructed for field extraction are limited to 1,000,000 bits. Exceeding
+that bound reports a source-located language error before constructing a mask.
+An empty selection, or a selection covering all remaining bits of a nonnegative
+integer, needs no mask and bypasses that limit, even for an enormous end
+position. This mask budget is a native implementation limit, not a public
+Rhombus language limit or a general fallible-allocation guarantee.
+
+These are first-class namespace functions supporting aliases, imports,
+composition, callbacks, positional splices, and native tail transfers. They are
+not methods on arbitrary receiver values. Lexical bindings, including import
+aliases, shadow the `bits` prefix. Bitwise operators (`bits.and`, `bits.or`,
+`bits.xor`, `bits.not`, shifts, and bit tests) remain unsupported. See the public
+[Rhombus Number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+`examples/bit-inspection.rhm` covers signed and large exact integers,
+imports, effects, callbacks, and tail transfers, and is registered in the optional
+reference comparison. `examples/bit-inspection-native.rhm` separately checks
+arbitrary-precision positions beyond machine size. Those extreme cases are
+excluded from the reference suite because the local public reference did not
+complete them within a bounded development check. Native runtime tests also
+cover mask-budget boundaries.

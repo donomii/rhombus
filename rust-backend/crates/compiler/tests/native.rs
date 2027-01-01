@@ -3866,3 +3866,90 @@ fn native_function_utilities_preserve_argument_effects_errors_and_callback_contr
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bit_inspection_supports_exact_integers_imports_callbacks_splices_and_tail_transfers() {
+    for (name, expected) in [
+        ("bit-inspection", "native bit inspection checks passed\n"),
+        (
+            "bit-inspection-native",
+            "native huge bit position checks passed\n",
+        ),
+    ] {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../examples/{name}.rhm"));
+        let temp = build::Temp::new().unwrap();
+        let binary = temp
+            .0
+            .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+        build::build(
+            &rhombus_rust_compiler::compile_file(&source).unwrap(),
+            &binary,
+            true,
+        )
+        .unwrap();
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, expected.as_bytes());
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+fn native_bit_inspection_reports_located_contract_bounds_and_budget_errors_after_effects() {
+    for (source, expected, output) in [
+        (
+            "bits.length(1.0)",
+            "case.rhm:1:1: bits.length expected an exact integer",
+            "",
+        ),
+        (
+            "bits.field(print(\"a\"), 0, 0)",
+            "case.rhm:1:1: expected a number",
+            "a",
+        ),
+        (
+            "bits.field(1, -1, 0)",
+            "case.rhm:1:1: bits.field start must be nonnegative",
+            "",
+        ),
+        (
+            "bits.field(0, 2, 1)",
+            "case.rhm:1:1: bits.field end must be greater than or equal to start",
+            "",
+        ),
+        (
+            "bits.field(-1, 0, 1000001)",
+            "case.rhm:1:1: bits.field mask exceeds the current limit",
+            "",
+        ),
+        (
+            "bits.field(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 3 arguments; got 2",
+            "ab",
+        ),
+        (
+            "Function.map(bits.field, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

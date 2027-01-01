@@ -1,0 +1,6 @@
+#lang rhombus
+def length = bits.length
+def field = bits.field
+fun tail_length(n, value): if n == 0 | length(value) | tail_length(n - 1, value)
+fun tail_field(n, value): if n == 0 | field(value, 2, 6) | tail_field(n - 1, value)
+export length field tail_length tail_field

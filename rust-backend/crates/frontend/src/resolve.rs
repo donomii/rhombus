@@ -416,6 +416,7 @@ impl Resolver<'_> {
             ),
             "Range" => matches!(member, "from" | "encloses" | "is_connected" | "span"),
             "Function" => matches!(member, "map" | "for_each" | "pass" | "count" | "black_box"),
+            "bits" => matches!(member, "length" | "field"),
             _ => return Ok(false),
         };
         if supported {
