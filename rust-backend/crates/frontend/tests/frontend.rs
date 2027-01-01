@@ -2661,6 +2661,7 @@ fn character_property_methods_and_first_class_namespace_values_resolve() {
         "is_numeric",
         "is_whitespace",
         "is_blank",
+        "is_iso_control",
         "to_int",
         "utf8_length",
     ] {
@@ -3500,4 +3501,20 @@ fn finite_range_constructors_resolve_values_splices_and_import_shadowing() {
         .unwrap();
         assert_eq!(paths.into_inner(), [format!("Range.{name}")]);
     }
+}
+
+#[test]
+fn character_control_function_values_resolve_in_calls_and_import_shadowing() {
+    check("def f = Char.is_iso_control\nf(& [Char\"\\0\"])\n(to_string compose f)(Char\"a\")\nfun use(c, f = Char.is_iso_control): f(c)").unwrap();
+    assert!(check("Char.is_iso_control(missing)").is_err());
+    assert!(check("Char.is_iso_control(Char\"a\", ~extra: 1)").is_err());
+    let program = check("import \"user.rhm\" as Char\nChar.is_iso_control(1)").unwrap();
+    let seen = std::cell::Cell::new(false);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        assert_eq!(path.join("."), "Char.is_iso_control");
+        seen.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(seen.get());
 }

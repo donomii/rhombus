@@ -2069,8 +2069,9 @@ toolchains and the public Rhombus implementation. Tests use established scalars
 supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
 set plus Tab. No new dependencies or locale settings are involved.
 
-Case conversion, titlecase/symbolic/punctuation/graphic/ISO-control/pictographic
-predicates, general categories and grapheme properties remain unsupported.
+Case conversion, titlecase/symbolic/punctuation/graphic/pictographic predicates,
+general categories and grapheme properties remain unsupported. ISO controls are
+supported as described in the later character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
 boundaries, saved exports, namespace shadowing by imports, callbacks, splices,
 effect order and 10,000 tail calls. It is included in the optional public-reference
@@ -3190,3 +3191,44 @@ transfers. Runtime and native error tests cover arity, invalid bounds, unary
 callback rejection and argument order. Native executables run without compilers
 or runtimes on PATH. Public reference:
 [Rhombus range constructors](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
+
+
+### Character ISO controls
+
+```rhombus
+check Char"\0".is_iso_control() ~is #true
+check Char"\u009f".is_iso_control() ~is #true
+check Char"\u200b".is_iso_control() ~is #false
+def control = Char.is_iso_control
+check control.map([Char"\t", Char"a"]) ~is [#true, #false]
+```
+
+`Char.is_iso_control(character)` and `character.is_iso_control()` return a
+Boolean identifying exactly U+0000–U+001F and U+007F–U+009F, inclusive.
+This includes NUL, DEL and C1 controls such as NEL. Format characters, line
+separators, whitespace outside those intervals and all other Unicode scalars
+return false. The definition is independent of the Rust Unicode data version.
+The namespace function is a unary first-class value supporting imports,
+callbacks, composition, positional call splices and optional function defaults.
+The receiver method takes no arguments. Wrong types and arities report
+source-located errors, with normal argument evaluation and inner error sites.
+
+No dependency or generated Unicode table is added. This increment does not
+implement general categories, titlecase, symbolic, punctuation, graphic or
+extended-pictographic classification, character case conversion or grapheme
+break properties. Existing character and string dispatch remains unchanged.
+
+Regression coverage checks every valid Unicode scalar in both call forms,
+checks source diagnostics, and runs a native fixture covering boundary values,
+imports, callbacks, effects and tail calls. Native programs
+execute without compiler/runtime tools in PATH. Public specification:
+[Rhombus character reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl).
+
+
+The current public reference implementation calls `char-blank?` for
+`Char.is_iso_control`, contrary to its documented C0/C1 intervals: NUL returns
+false and space returns true. This backend follows the documented intervals.
+The full `character-controls.rhm` fixture therefore runs as native regression
+coverage; only the explicit agreement cases in `character-controls/reference.rhm`
+are registered in the optional differential suite. The discrepancy is visible in
+the public [character implementation](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt).

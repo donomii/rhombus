@@ -63,6 +63,7 @@ pub const METHODS: &[&str] = &[
     "is_numeric",
     "is_whitespace",
     "is_blank",
+    "is_iso_control",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -434,6 +435,7 @@ impl Resolver<'_> {
                     | "is_numeric"
                     | "is_whitespace"
                     | "is_blank"
+                    | "is_iso_control"
             ),
             "Symbol" => member == "from_string",
             "Keyword" => matches!(member, "from_string" | "from_symbol"),

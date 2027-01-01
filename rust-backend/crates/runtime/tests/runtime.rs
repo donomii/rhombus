@@ -6876,3 +6876,50 @@ fn finite_range_constructor_contracts_validate_bounds_and_two_argument_callbacks
         .unwrap();
     }
 }
+
+#[test]
+fn character_iso_control_classifies_every_unicode_scalar_in_both_call_forms() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..=0x10ffff {
+        let Some(c) = char::from_u32(scalar) else {
+            continue;
+        };
+        let expected = Value::Bool(scalar < 32 || (127..160).contains(&scalar));
+        let receiver = rt
+            .method(Value::Char(c), "is_iso_control", vec![], SITE)
+            .unwrap();
+        let function = rt
+            .call(
+                Value::Builtin("Char.is_iso_control"),
+                vec![Value::Char(c)],
+                SITE,
+            )
+            .unwrap();
+        assert!(receiver.equals(&expected), "U+{scalar:04X}");
+        assert!(function.equals(&expected), "U+{scalar:04X}");
+    }
+}
+
+#[test]
+fn character_iso_control_rejects_wrong_types_and_arity_with_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [
+        vec![],
+        vec![Value::Char('a'), Value::Char('b')],
+        vec![n("0")],
+        vec![Value::string("a")],
+    ] {
+        let error = rt
+            .call(Value::Builtin("Char.is_iso_control"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+    }
+    assert!(rt.method(n("0"), "is_iso_control", vec![], SITE).is_err());
+    assert!(rt
+        .method(Value::Char('a'), "is_iso_control", vec![n("0")], SITE)
+        .is_err());
+}
