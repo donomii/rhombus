@@ -1,0 +1,7 @@
+#lang rhombus
+fun left(value, count): value bits.(<<) count
+fun right(value, count): value bits.(>>) count
+fun test(value, position): value bits.(?) position
+fun tail_right(n, value): if n == 0 | value bits.(>>) 2 | tail_right(n - 1, value)
+fun tail_test(n, value): if n == 0 | value bits.(?) 3 | tail_test(n - 1, value)
+export left right test tail_right tail_test

@@ -1,0 +1,43 @@
+#lang rhombus
+import "bitwise-operators/support.rhm" as saved
+check 5 bits.and 3 ~is 1
+check 5 bits.or 3 ~is 7
+check 5 bits.xor 3 ~is 6
+check bits.not 3 ~is -4
+check bits.not -1 ~is 0
+check -1 bits.and 255 ~is 255
+check -256 bits.or 7 ~is -249
+check -1 bits.xor 255 ~is -256
+check bits.not bits.not 7 ~is 7
+check bits.not 3 bits.and 7 ~is 4
+check 1 bits.or 2 bits.and 4 ~is 1
+check 5 bits.or 3 bits.xor 1 ~is 6
+check (5 bits.and 3) + 1 ~is 2
+check (1 + 2) bits.and (7 - 3) ~is 0
+check (5 bits.and 3) == 1 ~is #true
+check #true && ((5 bits.and 3) == 1) ~is #true
+check ((5 bits.or 3) :: Int) ~is 7
+check (bits.not 3) is_a Int ~is #true
+check bits.length(bits.not -256) ~is 8
+check bits.field(-1 bits.xor 255, 0, 16) ~is 65280
+def huge = 2 ** 4096
+check huge bits.and (bits.not huge) ~is 0
+check huge bits.or (bits.not huge) ~is -1
+check huge bits.xor (bits.not huge) ~is -1
+check bits.not bits.not huge ~is huge
+check [0, 1, -1, 255].map(saved.complement) ~is [-1, -2, 0, -256]
+check Function.map(saved.conjunction, [1, 2, -1], [3, 3, 255]) ~is [1, 2, 255]
+check saved.disjunction(& [1], 2) ~is 3
+check saved.exclusive(7, & [3]) ~is 4
+check (to_string compose saved.complement)(3) ~is "-4"
+check saved.tail(10000, 255) ~is -256
+def mutable trace = ""
+fun observe(label, value):
+  trace := trace +& label
+  value
+check observe("a", 5) bits.and observe("b", 3) ~is 1
+check trace ~is "ab"
+trace := ""
+check bits.not observe("a", 3) ~is -4
+check trace ~is "a"
+println("native bitwise operator checks passed")

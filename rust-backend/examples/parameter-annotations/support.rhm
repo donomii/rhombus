@@ -1,0 +1,5 @@
+#lang rhombus
+fun add(x :: Int, increment :: Int = 2) :: Int: x + increment
+fun tail(n :: Nat, value :: Any): if n == 0 | value | tail(n - 1, value)
+fun make(offset :: Int): fun(value :: Int): offset + value
+export add tail make

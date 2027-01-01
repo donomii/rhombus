@@ -1,0 +1,5 @@
+#lang rhombus
+def root = math.sqrt
+fun sqrt(value): value + 1
+fun tail(n, value, operation = root): if n == 0 | operation(value) | tail(n - 1, value, operation)
+export root sqrt tail

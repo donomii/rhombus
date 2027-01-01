@@ -1,0 +1,13 @@
+#lang rhombus
+import "list-namespace/support.rhm" as user
+import "list-namespace/shadow.rhm" as List
+check List.length([1]) ~is 11
+check List.slice([1], 0) ~is [9]
+check user.size([1, 2]) ~is 2
+check user.append() ~is []
+check user.append([1], [2]) ~is [1, 2]
+check user.slice([1, 2, 3], -2) ~is [2, 3]
+check user.part([1, 2, 3], 1, 3) ~is [2, 3]
+check user.part([1, 2, 3], 1..=2) ~is [2, 3]
+check user.tail(10000, [1, 2]) ~is 2
+println("native list namespace checks passed")
