@@ -140,6 +140,57 @@ impl Number {
             _ => Err(Error::new(format!("{context} expected an exact integer"))),
         }
     }
+    fn bit_position(&self, context: &str) -> Result<&BigInt> {
+        let value = self.bit_integer(context)?;
+        if value.is_negative() {
+            return Err(Error::new(format!("{context} must be nonnegative")));
+        }
+        Ok(value)
+    }
+    // Callers validate that position is nonnegative before using this helper.
+    fn bit_right_shift(value: &BigInt, position: &BigInt) -> Result<BigInt> {
+        if position >= &BigInt::from(value.bits()) {
+            Ok(BigInt::from(if value.is_negative() { -1 } else { 0 }))
+        } else {
+            Ok(value
+                >> position
+                    .to_u64()
+                    .ok_or_else(|| Error::new("bit position is out of range"))?)
+        }
+    }
+    pub fn bitwise_shift(&self, op: &str, amount: &Self) -> Result<Self> {
+        const MAX_LEFT_SHIFT: usize = 1_000_000;
+        let value = self.bit_integer(op)?;
+        let amount = amount.bit_position(&format!("{op} count"))?;
+        let shifted = match op {
+            "bits.>>" => Self::bit_right_shift(value, amount)?,
+            "bits.<<" if value.is_zero() => BigInt::zero(),
+            "bits.<<" => {
+                let amount = amount
+                    .to_usize()
+                    .filter(|&n| n <= MAX_LEFT_SHIFT)
+                    .ok_or_else(|| {
+                        Error::new("left shift exceeds the current limit (1000000 bits)")
+                    })?;
+                value << amount
+            }
+            _ => return Err(Error::new(format!("unsupported bitwise shift {op}"))),
+        };
+        Ok(Self::Exact(BigRational::from_integer(shifted)))
+    }
+    pub fn bitwise_test(&self, position: &Self) -> Result<bool> {
+        let value = self.bit_integer("bits.?")?;
+        let position = position.bit_position("bits.? position")?;
+        if position >= &BigInt::from(value.bits()) {
+            Ok(value.is_negative())
+        } else {
+            Ok(value.bit(
+                position
+                    .to_u64()
+                    .ok_or_else(|| Error::new("bit position is out of range"))?,
+            ))
+        }
+    }
     pub fn bitwise_not(&self) -> Result<Self> {
         let value = self.bit_integer("bits.not")?;
         Ok(Self::Exact(BigRational::from_integer(!value)))
@@ -172,14 +223,8 @@ impl Number {
     pub fn bit_field(&self, start: &Self, end: &Self) -> Result<Self> {
         const MAX_FIELD_MASK_BITS: usize = 1_000_000;
         let value = self.bit_integer("bits.field")?;
-        let start = start.bit_integer("bits.field start")?;
-        if start.is_negative() {
-            return Err(Error::new("bits.field start must be nonnegative"));
-        }
-        let end = end.bit_integer("bits.field end")?;
-        if end.is_negative() {
-            return Err(Error::new("bits.field end must be nonnegative"));
-        }
+        let start = start.bit_position("bits.field start")?;
+        let end = end.bit_position("bits.field end")?;
         if end < start {
             return Err(Error::new(
                 "bits.field end must be greater than or equal to start",
@@ -189,15 +234,7 @@ impl Number {
         if width.is_zero() {
             return Ok(Self::integer(0));
         }
-        let shifted = if start >= &BigInt::from(value.bits()) {
-            BigInt::from(if value.is_negative() { -1 } else { 0 })
-        } else {
-            // The exact comparison above proves that start fits in u64.
-            value
-                >> start
-                    .to_u64()
-                    .ok_or_else(|| Error::new("bits.field start is out of range"))?
-        };
+        let shifted = Self::bit_right_shift(value, start)?;
         if !shifted.is_negative() && width >= BigInt::from(shifted.bits()) {
             return Ok(Self::Exact(BigRational::from_integer(shifted)));
         }
