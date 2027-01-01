@@ -4500,3 +4500,85 @@ fn string_namespace_functions_keep_string_contracts_and_existing_list_char_dispa
     let error = index(Value::string("λ"), n("1"), SITE).err().unwrap();
     assert_eq!(error.to_string(), "unit.rhm:3:7: string index out of range");
 }
+
+#[test]
+fn expt_function_shares_operator_exactness_domains_and_resource_limits() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let math = rt.get(env, "math", SITE).unwrap();
+    let power = rt.member(math, "expt", SITE).unwrap();
+    for (base, exponent, expected) in [
+        ("2", "100", "1267650600228229401496703205376"),
+        ("2/3", "-3", "27/8"),
+        ("0", "0", "1"),
+        ("9.0", "0.5", "3.0"),
+        ("-0.0", "3", "-0.0"),
+        ("0.0", "-1", "#inf"),
+        ("#nan", "2.0", "#nan"),
+    ] {
+        let actual = rt
+            .call(power.clone(), vec![n(base), n(exponent)], SITE)
+            .unwrap();
+        assert!(actual.equals(&n(expected)), "{base} ** {exponent}");
+    }
+    for (base, exponent, message) in [
+        ("0", "-1", "division by zero"),
+        (
+            "4",
+            "1/2",
+            "exact fractional exponents are not implemented yet",
+        ),
+        (
+            "-1.0",
+            "0.5",
+            "complex exponent results are not implemented yet",
+        ),
+        (
+            "2",
+            "1000001",
+            "exact exponent exceeds the current native resource limit (1000000)",
+        ),
+    ] {
+        let error = rt
+            .call(power.clone(), vec![n(base), n(exponent)], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), format!("unit.rhm:3:7: {message}"));
+    }
+    for args in [
+        vec![],
+        vec![n("2")],
+        vec![n("2"), n("3"), n("4")],
+        vec![Value::Bool(false), n("2")],
+        vec![n("2"), Value::Bool(false)],
+    ] {
+        assert!(rt.call(power.clone(), args, SITE).is_err());
+    }
+}
+
+#[test]
+fn expt_callback_contract_checks_two_arguments_even_for_empty_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    rt.call(
+        Value::Builtin("Function.map"),
+        vec![
+            Value::Builtin("math.expt"),
+            Value::list(vec![]),
+            Value::list(vec![]),
+        ],
+        SITE,
+    )
+    .unwrap();
+    let error = rt
+        .method(
+            Value::list(vec![]),
+            "map",
+            vec![Value::Builtin("math.expt")],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("function accepting 1 argument"));
+}
