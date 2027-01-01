@@ -1,0 +1,53 @@
+#lang rhombus
+import "range-intersection/support.rhm" as saved
+import "range-intersection/shadow.rhm" as user
+check Range.intersect(1..3) ~is (1..3)
+check (1..3).intersect() ~is (1..3)
+check (1..3).intersect(2..4) ~is (2..3)
+check (1..3).intersect(3..5) ~is (3..3)
+check (1..=3).intersect(3..5) ~is (3..=3)
+check (1..3).intersect(4..5) ~is #false
+check (3..3).intersect(1..=3) ~is (3..3)
+check (3..3).intersect(3..=3) ~is (3..3)
+check (3..3).intersect(4..4) ~is #false
+check (1..=3).intersect(1..3) ~is (1..3)
+check (1..=3).intersect(2..=3) ~is (2..=3)
+check (-5.. -1).intersect(-3..=0) ~is (-3.. -1)
+check (5..).intersect(1..=5) ~is (5..=5)
+check (1..=5).intersect(5..) ~is (5..=5)
+check (1..).intersect(5..) ~is (5..)
+check (5..).intersect(1..) ~is (5..)
+check Range.intersect(1..=8, 2..6, 3..=5) ~is (3..=5)
+check Range.intersect(1..2, 3..4, 1..10) ~is #false
+check Range.intersect(1..10, 1..2, 3..4) ~is #false
+def original = 2..=6
+def combined = original.intersect(1..5, 3..=8)
+check original ~is (2..=6)
+check combined ~is (3..5)
+check original.encloses(combined) ~is #true
+check combined.to_list() ~is [3, 4]
+check combined.canonicalize() ~is (3..5)
+check "abcdefgh".substring(combined) ~is "de"
+def huge = 10 ** 400
+check (huge..=huge + 5).intersect((huge + 1)..huge + 4) ~is ((huge + 1)..huge + 4)
+check user.observed ~is (2..3)
+check saved.combine(1..3) ~is (2..3)
+check [1..3, 2..4].map(saved.intersect) ~is [1..3, 2..4]
+check Function.map(saved.intersect, [1..3, 2..4], [2..5, 6..8]) ~is [2..3, #false]
+check [].map(saved.intersect) ~is []
+check saved.intersect(& [1..3, 2..4], 0..10) ~is (2..3)
+check (to_string compose saved.intersect)(1..3, 4..5) ~is "#false"
+fun shadow(Range): Range(1..3, 2..4)
+check shadow(saved.intersect) ~is (2..3)
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+fun select(): record("callee ", saved.intersect)
+check select()(record("left ", 1..3), record("right ", 2..4)) ~is (2..3)
+check trace ~is "callee left right "
+trace := ""
+check select()(& [], record("left ", 1..3), record("right ", 2..4)) ~is (2..3)
+check trace ~is "left right callee "
+check saved.tail(10000) ~is (2..3)
+println("native range intersection checks passed")

@@ -6209,3 +6209,123 @@ fn trigonometric_native_functions_validate_unary_callbacks_and_source_errors() {
         }
     }
 }
+
+#[test]
+fn range_intersections_preserve_bound_positions_inclusion_and_shared_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let intersect = rt.member(namespace, "intersect", SITE).unwrap();
+    for (left, right, expected) in [
+        (op("..", "1", "3"), op("..", "3", "5"), op("..", "3", "3")),
+        (op("..=", "1", "3"), op("..", "3", "5"), op("..=", "3", "3")),
+        (op("..", "1", "3"), op("..", "4", "5"), Value::Bool(false)),
+        (op("..", "3", "3"), op("..=", "1", "3"), op("..", "3", "3")),
+        (op("..", "3", "3"), op("..=", "3", "3"), op("..", "3", "3")),
+        (op("..", "3", "3"), op("..", "4", "4"), Value::Bool(false)),
+        (op("..=", "1", "3"), op("..", "1", "3"), op("..", "1", "3")),
+        (
+            op("..=", "1", "3"),
+            op("..=", "2", "3"),
+            op("..=", "2", "3"),
+        ),
+        (
+            op("..", "-5", "-1"),
+            op("..=", "-3", "0"),
+            op("..", "-3", "-1"),
+        ),
+    ] {
+        let saved = (left.to_string(), right.to_string());
+        assert!(rt
+            .call(intersect.clone(), vec![left.clone(), right.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert!(rt
+            .method(right.clone(), "intersect", vec![left.clone()], SITE)
+            .unwrap()
+            .equals(&expected));
+        assert_eq!((left.to_string(), right.to_string()), saved);
+    }
+    let original = op("..=", "2", "4");
+    let only = rt
+        .call(intersect.clone(), vec![original.clone()], SITE)
+        .unwrap();
+    let receiver_only = rt
+        .method(original.clone(), "intersect", vec![], SITE)
+        .unwrap();
+    let (Value::Range(a), Value::Range(b), Value::Range(c)) = (&original, &only, &receiver_only)
+    else {
+        panic!()
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    assert!(std::rc::Rc::ptr_eq(a, c));
+    let from = |rt: &mut Runtime<'_>, value| {
+        rt.call(Value::Builtin("Range.from"), vec![n(value)], SITE)
+            .unwrap()
+    };
+    let lower = from(&mut rt, "1");
+    let upper = from(&mut rt, "5");
+    assert!(rt
+        .call(intersect.clone(), vec![lower.clone(), upper.clone()], SITE)
+        .unwrap()
+        .equals(&upper));
+    assert!(rt
+        .call(
+            intersect.clone(),
+            vec![upper.clone(), lower.clone(), op("..=", "-2", "5")],
+            SITE
+        )
+        .unwrap()
+        .equals(&op("..=", "5", "5")));
+    assert!(rt
+        .call(
+            intersect.clone(),
+            vec![op("..=", "-2", "5"), upper, lower],
+            SITE
+        )
+        .unwrap()
+        .equals(&op("..=", "5", "5")));
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let end = binary("+", huge.clone(), n("5"), SITE).unwrap();
+    let left = binary("..=", huge.clone(), end.clone(), SITE).unwrap();
+    let right = binary("..", huge.clone(), end.clone(), SITE).unwrap();
+    assert!(rt
+        .call(intersect, vec![left, right.clone()], SITE)
+        .unwrap()
+        .equals(&right));
+}
+
+#[test]
+fn range_intersection_validates_after_disjoint_results_and_accepts_variadic_callbacks() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let intersect = Value::Builtin("Range.intersect");
+    for args in [
+        vec![n("1")],
+        vec![op("..", "1", "2"), op("..", "3", "4"), n("1")],
+        vec![op("..", "1", "2"), Value::Bool(false)],
+    ] {
+        let error = rt.call(intersect.clone(), args, SITE).err().unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a range");
+    }
+    assert!(rt
+        .call(intersect.clone(), vec![], SITE)
+        .err()
+        .unwrap()
+        .message
+        .contains("at least 1 arguments"));
+    assert!(rt.method(n("1"), "intersect", vec![], SITE).is_err());
+    let sequence = rt
+        .method(op("..", "1", "3"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(rt.call(intersect.clone(), vec![sequence], SITE).is_err());
+    rt.method(Value::list(vec![]), "map", vec![intersect.clone()], SITE)
+        .unwrap();
+    rt.call(
+        Value::Builtin("Function.map"),
+        vec![intersect, Value::list(vec![]), Value::list(vec![])],
+        SITE,
+    )
+    .unwrap();
+}

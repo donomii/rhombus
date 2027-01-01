@@ -731,7 +731,8 @@ parentheses because those operator orders are unrelated. Use parentheses around
 a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
 descending ranges and range binding patterns,
-constructors other than `Range.from` and range set operations are not implemented. The
+constructors other than `Range.from` and range set operations other than the
+covered span/intersection forms are not implemented. The
 general public `Listable` protocol remains a gap. Finite range overloads for
 `substring` and `sublist` are supported as described below; ordinary string/list
 bracket indexing still requires a single nonnegative exact integer.
@@ -2309,7 +2310,8 @@ Inputs remain immutable. A single input retains its shared range storage;
 combining inputs uses copy-on-write range storage. Results remain ordinary
 ranges usable with enclosure, connection, iteration, canonicalization, and
 supported collection slicing. The previously documented range-form and general
-range-protocol gaps remain; intersection and gap construction are not added.
+range-protocol gaps remain; intersection is covered below and gap construction
+remains unsupported.
 See `examples/range-span.rhm` and the public
 [Rhombus Range documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
 
@@ -2873,3 +2875,51 @@ native tests execute with no compilers or runtimes on PATH and check argument
 errors and effect order. Public references:
 [Rhombus numeric functions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust floating-point functions](https://doc.rust-lang.org/std/primitive.f64.html#method.sin).
+
+
+## Range intersection
+
+```rhombus
+check (1..=5).intersect(3..8) ~is (3..=5)
+check (1..3).intersect(3..5) ~is (3..3)
+check (1..3).intersect(4..5) ~is #false
+check Range.intersect(1.., 5.., 0..=8) ~is (5..=8)
+```
+
+`Range.intersect(first, ...)` accepts one or more ranges, and
+`range.intersect(...)` accepts zero or more additional ranges. Both return the
+largest represented range enclosed by all arguments, or `#false` when no such
+range exists. Exact arbitrary-precision bounds are compared directly; the
+operation neither enumerates members nor converts endpoints to floats or
+machine indices. Starting bounds take the maximum; ending bounds take the
+minimum, with an equal end included only when all tied ending bounds include it.
+Start-only ranges can participate, and the result remains start-only only when
+all inputs have unbounded ends.
+
+Intersection preserves represented bound positions rather than canonicalizing
+integer member sets. In particular, touching exclusive ranges can produce an
+empty range at their shared endpoint. Empty ranges at different, disconnected
+positions have no intersection. Results can be inspected, iterated, canonicalized
+or used for slicing through the existing APIs. Check a potentially false result
+before using it as a range.
+
+Inputs remain immutable. A singleton argument or receiver-only call retains its
+shared range storage; combining inputs uses copy-on-write storage. Every argument
+is type-checked even after a disjoint pair has made the eventual result false.
+Aliases, imports, namespace shadowing, defaults, callbacks, composition,
+positional splices and native tail transfers use the existing call behavior;
+callback metadata requires at least one argument, without a fixed maximum.
+Errors retain their source locations and argument effects retain call order.
+
+The public zero-argument `Range.intersect()` returns a fully unbounded range,
+which this runtime cannot yet represent: this subset reports an arity error.
+Omitted/exclusive lower bounds, descending ranges, gap/overlap operations and
+range static specialization remain unsupported. No dependency is added.
+
+`examples/range-intersection.rhm` covers endpoint inclusion, touching/disconnected
+and empty ranges, start-only and huge endpoints, immutability, slicing, imports,
+callbacks, effects and 10,000 tail transfers. It matches the public reference and
+is registered in the optional reference suite. Runtime regressions also validate
+bad arguments after disjoint pairs, shared identity and callback contracts;
+native binaries run without compilers or runtimes on PATH. Public reference:
+[Rhombus range intersection](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
