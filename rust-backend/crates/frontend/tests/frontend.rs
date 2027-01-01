@@ -4051,3 +4051,77 @@ fn nested_pattern_annotations_preserve_shadowing_mutability_duplicates_and_depth
     );
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn range_patterns_collect_bound_names_and_resolve_all_binding_contexts() {
+    let program = check("def Range.from_to(a :: Int, mutable b) = 1..3").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, mutable, _)| (*name, *mutable))
+            .collect::<Vec<_>>(),
+        [("a", false), ("b", true)]
+    );
+    for source in [
+        "fun f(Range.from_to(a, b), c = b): a + c",
+        "fun f(& [Range.from(a)]): a",
+        "fun f():\n  let Range.from_to_inclusive(a, b) = 1..=3\n  b - a",
+        "match 1..3 | Range.from_to(a, b): b - a | _: 0",
+        "(1..) matches Range.from(_)",
+        "for List (Range.from_to(a, b) in [1..3]): b - a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+        "def Box([Range.from(a)]) = Box([1..])",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn range_patterns_reject_unknown_shapes_bad_arities_duplicates_and_excessive_depth() {
+    for source in [
+        "def Range.from() = 1..",
+        "def Range.from(a, b) = 1..",
+        "def Range.from_to(a) = 1..3",
+        "def Range.from_to(a, b, c) = 1..3",
+        "def Range.from_to_inclusive(a) = 1..=3",
+        "def Range.full() = 1..",
+        "def Range.from_exclusive(a) = 1..",
+        "def Range.from_to(a, a) = 1..3",
+        "def Range.from(mutable a) :: Range = 1..",
+        "def Range.from(a :: Missing) = 1..",
+        "def a..b = 1..3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}x{} = 1..",
+        "Range.from(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_patterns_require_an_unshadowed_prefix_in_every_binding_context() {
+    for body in [
+        "def Range.from(a) = 1..",
+        "fun f(Range.from(a)): a",
+        "(1..) matches Range.from(_)",
+        "match 1.. | Range.from(a): a",
+        "for List (Range.from(a) in [1..]): a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+    ] {
+        let source = format!("def Range = 1\n{body}");
+        assert!(
+            check(&source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Range"),
+            "{source}"
+        );
+    }
+}

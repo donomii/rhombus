@@ -357,6 +357,38 @@ impl Parser {
                 span: start.through(end.span),
             });
         }
+        if self.word("Range")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Dot)
+        {
+            self.bump();
+            self.bump();
+            let (member, span) = self.ident()?;
+            let (kind, count) = match member.as_str() {
+                "from_to" => (RangePatternKind::FromTo, 2),
+                "from_to_inclusive" => (RangePatternKind::FromToInclusive, 2),
+                "from" => (RangePatternKind::From, 1),
+                _ => return Err(Diagnostic::new(span, "only Range.from_to, Range.from_to_inclusive and Range.from binding patterns are implemented")),
+            };
+            self.expect(Kind::Left('('), "expected ( after Range binding prefix")?;
+            let mut elements = Vec::with_capacity(count);
+            for index in 0..count {
+                if index != 0 {
+                    self.expect(Kind::Comma, "expected comma between Range bound patterns")?;
+                }
+                elements.push(self.nested_pattern()?);
+            }
+            if self.at(&Kind::Comma) {
+                self.bump();
+            }
+            let end = self.expect(Kind::Right(')'), "expected ) after Range bound patterns")?;
+            return Ok(Pattern {
+                kind: PatternKind::Range { kind, elements },
+                span: start.through(end.span),
+            });
+        }
         if self.word("List")
             && self
                 .tokens

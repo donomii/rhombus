@@ -590,6 +590,20 @@ impl Resolver<'_> {
                     }
                     pending.push(inner);
                 }
+                PatternKind::Range { elements, .. } => {
+                    if self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("Range"))
+                    {
+                        return Err(Diagnostic::new(
+                            pattern.span,
+                            "Range patterns require the unshadowed built-in Range prefix",
+                        ));
+                    }
+                    pending.extend(elements.iter().rev());
+                }
                 PatternKind::QualifiedList(inner) => {
                     if self
                         .scopes

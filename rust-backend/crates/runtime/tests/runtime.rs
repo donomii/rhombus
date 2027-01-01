@@ -8380,3 +8380,67 @@ fn box_destructuring_rejects_other_values_and_preserves_field_storage_and_error_
         Some(Value::Void)
     ));
 }
+
+#[test]
+fn range_pattern_fields_preserve_exact_bounds_shapes_and_empty_positions_without_iteration() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let end = binary("+", huge.clone(), n("2"), SITE).unwrap();
+    for (operator, kind, other) in [
+        ("..", FromTo, FromToInclusive),
+        ("..=", FromToInclusive, FromTo),
+    ] {
+        for (a, b) in [
+            (huge.clone(), end.clone()),
+            (n("0"), huge.clone()),
+            (n("9"), n("9")),
+        ] {
+            let value = binary(operator, a.clone(), b.clone(), SITE).unwrap();
+            let fields = try_destructure_range(&value, kind).unwrap();
+            assert_eq!(fields.len(), 2);
+            assert!(fields[0].equals(&a) && fields[1].equals(&b));
+            assert!(try_destructure_range(&value, other).is_none());
+            assert!(try_destructure_range(&value, From).is_none());
+            assert_eq!(destructure_range(value, kind, SITE).unwrap().len(), 2);
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let value = rt
+        .call(Value::Builtin("Range.from"), vec![huge.clone()], SITE)
+        .unwrap();
+    let fields = try_destructure_range(&value, From).unwrap();
+    assert_eq!(fields.len(), 1);
+    assert!(fields[0].equals(&huge));
+    assert!(try_destructure_range(&value, FromTo).is_none());
+    assert!(try_destructure_range(&value, FromToInclusive).is_none());
+}
+
+#[test]
+fn range_pattern_mismatches_reject_nonranges_sequences_and_namespace_impostors_with_sites() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let range = binary("..", n("1"), n("3"), SITE).unwrap();
+    let sequence = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    for value in [
+        Value::Void,
+        n("1"),
+        Value::list(vec![n("1"), n("3")]),
+        namespace,
+        sequence,
+    ] {
+        for kind in [FromTo, FromToInclusive, From] {
+            assert!(try_destructure_range(&value, kind).is_none());
+            assert_eq!(
+                destructure_range(value.clone(), kind, SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "unit.rhm:3:7: binding pattern expected the matching range constructor shape"
+            );
+        }
+    }
+}

@@ -6264,3 +6264,52 @@ fn native_nested_pattern_annotations_preserve_error_sites_and_effect_order() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_patterns_support_exact_bounds_probes_loops_defaults_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_patterns_preserve_shape_errors_operand_effects_and_skipped_defaults() {
+    for (source, expected, output) in [
+        ("def Range.from_to(a, b) = 1..=3", "case.rhm:1:5: binding pattern expected the matching range constructor shape", ""),
+        ("def Range.from(a) = 1..3", "matching range constructor shape", ""),
+        ("def Range.from_to(0, b) = 1..3", "literal binding pattern did not match", ""),
+        ("fun f(Range.from(a), b = print(\"late\")): a\nf(1)", "matching range constructor shape", ""),
+        ("fun rhs():\n  print(\"rhs\")\n  1\ndef Range.from(a) = rhs()", "matching range constructor shape", "rhs"),
+        ("for List (Range.from_to(a, b) in [1..3, 1..=3]): println(a)", "matching range constructor shape", "1\n"),
+        ("for fold(Range.from(a) = 0..) (n in [1]):\n  print(\"body\")\n  1", "matching range constructor shape", "body"),
+        ("fun once():\n  print(\"once\")\n  1..3\ncheck once() matches Range.from_to(1, 3) ~is #true", "", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty(), "{source}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

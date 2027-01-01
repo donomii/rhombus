@@ -177,6 +177,19 @@ impl Generator {
                     self.pattern_checks(pattern, checked, out, bindings, probe);
                 }
             }
+            PatternKind::Range { kind, elements } => {
+                let parts = self.temp();
+                if probe {
+                    writeln!(out, "let Some({parts}) = range::try_destructure_range(&({value}), range::RangePatternKind::{kind:?}) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(out, "let {parts} = range::destructure_range({value}, range::RangePatternKind::{kind:?}, {})?;", self.site(pattern.span)).unwrap();
+                }
+                for (index, element) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    writeln!(out, "let {field} = {parts}[{index}].clone();").unwrap();
+                    self.pattern_checks(element, field, out, bindings, probe);
+                }
+            }
             PatternKind::Box(inner_pattern) => {
                 let inner = self.temp();
                 if probe {

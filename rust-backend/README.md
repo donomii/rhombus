@@ -733,7 +733,7 @@ ranges mixed with order comparisons (`<`, `<=`, `>`, `>=`) still require explici
 parentheses because those operator orders are unrelated. Use parentheses around
 a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
-descending ranges and range binding patterns,
+descending ranges and operator range binding patterns,
 constructors other than `Range.from`, `Range.from_to` and
 `Range.from_to_inclusive`, and range set operations other than the
 covered span/intersection forms are not implemented. The
@@ -817,7 +817,7 @@ module exports, exact bounds beyond machine integer limits, and empty ranges are
 supported. `examples/range-inspection.rhm` exercises those cases, fresh cursors,
 list/call splices, Unicode slices, evaluation order, and native tail transfers.
 Namespace forms such as `Range.start(r)`, method values, exclusive lower bounds,
-range binding patterns, and range set operations remain unsupported.
+operator range binding patterns, and range set operations remain unsupported.
 
 ## Ranges without an upper bound
 
@@ -847,7 +847,7 @@ statement boundary, before `~is`, or before a weaker operator. For example,
 `2 in 1 ..`, `1 .. == 1 ..`, and `1 .. +& "suffix"` are supported. Range method
 receivers and mixtures with unrelated operator orders still need parentheses.
 Omitted lower bounds, fully unbounded ranges,
-exclusive lower bounds, descending ranges and range binding patterns remain
+exclusive lower bounds, descending ranges and operator range binding patterns remain
 unsupported. `examples/unbounded-ranges.rhm` covers guards, reducers, independent
 cursors, huge steps, slices, captures, exports, effects and native tail calls.
 Semantics follow the public [range reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
@@ -3183,7 +3183,7 @@ the native namespace. Arguments evaluate once in existing call order; errors
 retain source locations. No new dependency is required.
 
 These are namespace constructor functions, not receiver methods. Other range
-constructors, exclusive/omitted lower endpoints, descending ranges, constructor
+constructors, exclusive/omitted lower endpoints, descending ranges, operator
 binding patterns and the public static range subclass protocol remain gaps.
 The existing `Range.from(start)` still creates a start-only range.
 
@@ -3868,3 +3868,31 @@ This increment adds no runtime representation or dependency. Public references:
 and [Box binding examples](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
 under the component MIT/Apache-2.0 dual license. The shared executable fixture is
 `examples/nested-pattern-annotations.rhm`.
+
+
+### Qualified range binding patterns
+
+`Range.from_to(start_pattern, end_pattern)`,
+`Range.from_to_inclusive(start_pattern, end_pattern)` and
+`Range.from(start_pattern)` now match the corresponding represented range
+shapes. They work in definitions, local `let`, positional/default/rest parameters,
+match clauses, `matches`/`!matches`, loop bindings and fold accumulators. Bound
+patterns support the existing primitive annotations, literals, discards and
+mutable variables. A single trailing comma is accepted.
+
+Matching extracts exact integer bounds without iteration, machine-integer
+narrowing, endpoint canonicalization or eager-list limits. Exclusive, inclusive
+and unbounded upper bounds remain distinct, even when two ranges contain the
+same integer members. Empty ranges retain their position. Each incoming value
+is evaluated once; bound checks run in source order before bindings are exposed.
+Probes and match clauses treat the wrong shape as a non-match; committed bindings
+report a source-located shape mismatch. The range itself stays immutable.
+
+These are closed built-in forms and require an unshadowed Range prefix. Aliases,
+imported binding namespaces, operator binding forms (`a .. b`, `a ..= b`, `a ..`),
+other range constructors, omitted/exclusive lower bounds and general binding
+protocols remain unsupported. Existing duplicate-name, checked mutable pattern
+and 128-level syntax limits apply. No runtime file, dependency or Racket execution
+path is added. Shared fixture: `examples/range-patterns.rhm`. Public reference:
+[Rhombus range constructor bindings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
+under the component MIT/Apache-2.0 dual license.

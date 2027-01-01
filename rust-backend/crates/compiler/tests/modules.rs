@@ -596,3 +596,34 @@ fn nested_pattern_annotations_validate_imported_shadows_and_initializer_exports(
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn range_patterns_reject_imported_prefixes_and_validate_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def bounds = 1..3\nexport bounds").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Range.from_to(a, b) = user.bounds\nexport a",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\ndef Range.from(a) = 1..",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in Range"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def Range.from(a) = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

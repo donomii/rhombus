@@ -91,6 +91,10 @@ pub struct Pattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
+    Range {
+        kind: RangePatternKind,
+        elements: Vec<Pattern>,
+    },
     Annotated {
         pattern: Box<Pattern>,
         annotation: PrimitiveAnnotation,
@@ -108,6 +112,13 @@ pub enum PatternKind {
         elements: Vec<Pattern>,
         rest: Option<Box<Pattern>>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -135,6 +146,9 @@ impl Pattern {
                 | PatternKind::QualifiedList(pattern)
                 | PatternKind::Annotated { pattern, .. } => pending.push(pattern),
                 PatternKind::Discard | PatternKind::Literal(_) => {}
+                PatternKind::Range { elements, .. } => {
+                    pending.extend(elements.iter().rev());
+                }
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {
                         pending.push(rest);
