@@ -1,0 +1,7 @@
+#lang rhombus
+fun conjunction(a, b): a bits.and b
+fun disjunction(a, b): a bits.or b
+fun exclusive(a, b): a bits.xor b
+fun complement(value): bits.not value
+fun tail(n, value): if n == 0 | bits.not value | tail(n - 1, value)
+export conjunction disjunction exclusive complement tail

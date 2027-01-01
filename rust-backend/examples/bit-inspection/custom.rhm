@@ -1,0 +1,4 @@
+#lang rhombus
+fun length(value): value + 1
+fun field(a, b, c): a + b + c
+export length field

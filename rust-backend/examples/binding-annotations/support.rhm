@@ -1,0 +1,12 @@
+#lang rhombus
+def amount :: Int = 2
+def text :: String = "λ😀"
+def items :: NonemptyList = [1, 2]
+def add :: Function = fun(value :: Int, increment :: Nat = amount): value + increment
+def tail :: Function = fun(n :: Nat, value :: Any): if n == 0 | value | tail(n - 1, value)
+export amount text items add tail
+let choice :: Int = 1
+export choice
+let choice :: Int = 2
+def current :: Function = fun(): choice
+export current

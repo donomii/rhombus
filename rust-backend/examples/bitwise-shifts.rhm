@@ -1,0 +1,48 @@
+#lang rhombus
+import "bitwise-shifts/support.rhm" as saved
+check 5 bits.(<<) 2 ~is 20
+check -5 bits.(<<) 2 ~is -20
+check 5 bits.(>>) 2 ~is 1
+check -5 bits.(>>) 2 ~is -2
+check -1 bits.(>>) 10000 ~is -1
+check 1 bits.(>>) 10000 ~is 0
+check 0 bits.(<<) 0 ~is 0
+check 5 bits.(?) 0 ~is #true
+check 5 bits.(?) 1 ~is #false
+check -256 bits.(?) 7 ~is #false
+check -256 bits.(?) 8 ~is #true
+check -1 bits.(?) 10000 ~is #true
+check 0 bits.(?) 10000 ~is #false
+check bits.not 3 bits.(>>) 1 ~is -2
+check 8 bits.(>>) 1 bits.(<<) 2 ~is 16
+check 1 bits.(<<) 2 bits.or 1 ~is 5
+check 1 bits.(<<) 2 bits.and 3 ~is 0
+check bits.not 1 bits.(<<) 2 ~is -8
+check 8 bits.(<<) 1 bits.(?) 4 ~is #true
+check 1 bits.or 8 bits.(?) 3 ~is #true
+check (8 bits.(?) 3) && #true ~is #true
+check (1 bits.(<<) 3) + 2 ~is 10
+check (1 + 2) bits.(<<) (2 + 1) ~is 24
+check (5 bits.(>>) 1) == 2 ~is #true
+def wide = 1 bits.(<<) 4096
+check bits.length(wide) ~is 4097
+check wide bits.(>>) 4096 ~is 1
+check wide bits.(?) 4096 ~is #true
+check wide bits.(?) 4095 ~is #false
+check bits.field(wide, 4090, 4100) ~is 64
+check saved.left(1, & [4]) ~is 16
+check saved.right(& [-17], 2) ~is -5
+check Function.map(saved.test, [1, 2, 4, -1], [0, 0, 2, 9]) ~is [#true, #false, #true, #true]
+check Function.map(saved.left, [1, 2, -1], [1, 2, 3]) ~is [2, 8, -8]
+check saved.tail_right(10000, -17) ~is -5
+check saved.tail_test(10000, 255) ~is #true
+def mutable trace = ""
+fun observe(label, value):
+  trace := trace +& label
+  value
+check observe("a", 1) bits.(<<) observe("b", 3) ~is 8
+check trace ~is "ab"
+trace := ""
+check observe("a", -1) bits.(?) observe("b", 100) ~is #true
+check trace ~is "ab"
+println("native bitwise shift checks passed")

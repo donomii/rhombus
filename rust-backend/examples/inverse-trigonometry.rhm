@@ -1,0 +1,48 @@
+#lang rhombus
+import "inverse-trigonometry/support.rhm" as saved
+import "inverse-trigonometry/shadow.rhm" as shadow
+fun close(actual, expected): math.less(math.abs(actual - expected), 1e-14)
+check math.asin(0) ~is 0
+check math.acos(1) ~is 0
+check math.atan(0) ~is 0
+check math.asin(-0.0) ~is -0.0
+check math.atan(-0.0) ~is -0.0
+check math.acos(1.0) ~is 0.0
+check close(math.asin(1/2), 0.5235987755982989) ~is #true
+check close(math.acos(1/2), 1.0471975511965979) ~is #true
+check close(math.atan(1/2), 0.4636476090008061) ~is #true
+check close(math.atan(1, -1), 2.356194490192345) ~is #true
+check close(math.atan(-1, -1), -2.356194490192345) ~is #true
+check math.atan(0, 1) ~is 0
+check math.atan(0, 0.0) ~is 0
+check math.atan(-0.0, 0) ~is -0.0
+check close(math.atan(0, -0.0), 3.141592653589793) ~is #true
+check close(math.atan(#inf), 1.5707963267948966) ~is #true
+check close(math.atan(#neginf), -1.5707963267948966) ~is #true
+check close(math.atan(#inf, #inf), 0.7853981633974483) ~is #true
+check math.asin(#nan) ~is #nan
+check math.acos(#nan) ~is #nan
+check math.atan(#nan) ~is #nan
+check math.atan(0, #nan) ~is #nan
+def huge = 10 ** 400
+check close(math.atan(huge, 2 * huge), 0.4636476090008061) ~is #true
+check close(math.atan(1/huge, 2/huge), 0.4636476090008061) ~is #true
+check close(math.atan(-huge, -2 * huge), -2.677945044588987) ~is #true
+check saved.arcsine(& [0]) ~is 0
+check saved.arccosine(& [1]) ~is 0
+check saved.arctangent(& [0], 1) ~is 0
+check shadow.result ~is 11
+check [0, 0.0, -0.0].map(math.asin) ~is [0, 0.0, -0.0]
+check (to_string compose math.acos)(1) ~is "0"
+fun defaulted(value = 0, operation = math.atan): operation(value)
+check defaulted() ~is 0
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check math.atan(record("y ", 0), record("x ", 1)) ~is 0
+check trace ~is "y x "
+check saved.tail(10000, 0) ~is 0
+check saved.tail(10000, 1, math.acos) ~is 0
+check saved.tail(10000, 0, math.atan) ~is 0
+println("native inverse trigonometry checks passed")
