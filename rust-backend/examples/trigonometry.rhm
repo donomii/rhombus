@@ -1,0 +1,46 @@
+#lang rhombus
+import "trigonometry/support.rhm" as saved
+import "trigonometry/shadow.rhm" as shadow
+check math.sin(0) ~is 0
+check math.cos(0) ~is 1
+check math.tan(0) ~is 0
+check math.sin(0.0) ~is 0.0
+check math.sin(-0.0) ~is -0.0
+check math.cos(0.0) ~is 1.0
+check math.cos(-0.0) ~is 1.0
+check math.tan(0.0) ~is 0.0
+check math.tan(-0.0) ~is -0.0
+fun close(actual, expected): math.less(math.abs(actual - expected), 1e-14)
+check close(math.sin(1), 0.8414709848078965) ~is #true
+check close(math.cos(1), 0.5403023058681398) ~is #true
+check close(math.tan(1), 1.5574077246549023) ~is #true
+check close(math.sin(-1/2), -0.479425538604203) ~is #true
+check close(math.cos(-1/2), 0.8775825618903728) ~is #true
+check close(math.tan(-1/2), -0.5463024898437905) ~is #true
+check [#inf, #neginf, #nan].map(math.sin) ~is [#nan, #nan, #nan]
+check [#inf, #neginf, #nan].map(math.cos) ~is [#nan, #nan, #nan]
+check [#inf, #neginf, #nan].map(math.tan) ~is [#nan, #nan, #nan]
+check math.sin(10 ** 400) ~is #nan
+check math.cos(10 ** 400) ~is #nan
+check math.tan(10 ** 400) ~is #nan
+check math.sin(-1 / (10 ** 400)) ~is -0.0
+check math.cos(-1 / (10 ** 400)) ~is 1.0
+check math.tan(-1 / (10 ** 400)) ~is -0.0
+check saved.sine(& [0]) ~is 0
+check saved.cosine(& [0]) ~is 1
+check saved.tangent(& [0]) ~is 0
+check shadow.result ~is [11, 22, 33]
+check [0, 0.0, -0.0].map(math.sin) ~is [0, 0.0, -0.0]
+check (to_string compose math.cos)(0) ~is "1"
+fun defaulted(value = 0, operation = math.cos): operation(value)
+check defaulted() ~is 1
+def mutable count = 0
+fun once():
+  count := count + 1
+  0
+check math.tan(once()) ~is 0
+check count ~is 1
+check saved.tail(10000, 0) ~is 0
+check saved.tail(10000, 0, math.cos) ~is 1
+check saved.tail(10000, 0, math.tan) ~is 0
+println("native trigonometry checks passed")

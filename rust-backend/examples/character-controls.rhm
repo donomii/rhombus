@@ -1,0 +1,34 @@
+#lang rhombus
+import "character-controls/support.rhm" as saved
+import "character-controls/shadow.rhm" as user
+check Char"\0".is_iso_control() ~is #true
+check Char"\u001f".is_iso_control() ~is #true
+check Char" ".is_iso_control() ~is #false
+check Char"~".is_iso_control() ~is #false
+check Char"\u007f".is_iso_control() ~is #true
+check Char"\u0080".is_iso_control() ~is #true
+check Char"\u009f".is_iso_control() ~is #true
+check Char"\u00a0".is_iso_control() ~is #false
+check Char"\u200b".is_iso_control() ~is #false
+check Char"\u2028".is_iso_control() ~is #false
+check Char"\ufeff".is_iso_control() ~is #false
+check Char"😀".is_iso_control() ~is #false
+check saved.control(& [Char"\n"]) ~is #true
+check saved.control.map([Char"\0", Char"A", Char"\u0085"]) ~is [#true, #false, #true]
+check [].map(saved.control) ~is []
+check (to_string compose saved.control)(Char"\t") ~is "#true"
+check user.observed ~is [#true, #false]
+fun use(c, f = saved.control) :: Boolean: f(c)
+check use(Char"\r") ~is #true
+def count = for fold (n = 0) (i in 0 .. 256):
+  n + (if Char.from_int(i).is_iso_control() | 1 | 0)
+check count ~is 65
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check record("callee ", saved.control)(record("argument ", Char"\0")) ~is #true
+check trace ~is "callee argument "
+fun tail(n): if n == 0 | saved.control(Char"\u009f") | tail(n - 1)
+check tail(10000) ~is #true
+println("native character control checks passed")

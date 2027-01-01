@@ -1,0 +1,3 @@
+#lang rhombus
+def control = Char.is_iso_control
+export control

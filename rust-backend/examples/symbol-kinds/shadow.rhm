@@ -1,0 +1,4 @@
+#lang rhombus
+import "user.rhm" as Symbol
+def result = [Symbol.uninterned_from_string(4), Symbol.unreadable_from_string(4)]
+export result
