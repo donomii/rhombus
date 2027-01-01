@@ -1,0 +1,4 @@
+#lang rhombus
+import "user.rhm" as ReadableString
+export result
+def result = ReadableString.to_string(1)

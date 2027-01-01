@@ -33,10 +33,13 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             };
         }
         "String.length"
+        | "String.to_string"
+        | "String.snapshot"
         | "String.to_list"
         | "String.to_sequence"
         | "String.upcase"
         | "String.downcase"
+        | "String.foldcase"
         | "String.normalize_nfc"
         | "String.normalize_nfd"
         | "String.normalize_nfkc"
@@ -56,6 +59,10 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
         "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
             arity_range(args, 1, 3)?;
             return call(&args[0], &name[7..], &args[1..]);
+        }
+        "String.from_int" => {
+            arity(args, 1)?;
+            integer_string(&args[0], 10)?
         }
         "String.make" => {
             arity(args, 2)?;
@@ -137,10 +144,11 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
-        | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
-        | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
+        | "trim" | "upcase" | "downcase" | "foldcase" | "normalize_nfc" | "normalize_nfd"
+        | "normalize_nfkc" | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
-        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
+        "to_string" => true,
+        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" | "snapshot" => {
             matches!(receiver, Value::String(_))
         }
         _ => false,
@@ -154,6 +162,11 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     };
     let text = storage.as_ref();
     match name {
+        "snapshot" | "to_string" => {
+            arity(args, 0)?;
+            // All native strings are immutable: retain the original Rc storage.
+            Ok(receiver.clone())
+        }
         "length" => {
             arity(args, 0)?;
             Ok(Value::Number(Number::integer(text.chars().count())))
@@ -161,6 +174,10 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "get" => {
             arity(args, 1)?;
             scalar_get(text, args[0].index()?)
+        }
+        "foldcase" => {
+            arity(args, 0)?;
+            fold_case(text).map(|text| Value::String(text.into()))
         }
         "upcase" | "downcase" => {
             arity(args, 0)?;
@@ -416,4 +433,74 @@ fn normalized_storage(scalars: impl Iterator<Item = char> + Clone) -> Result<Str
     let mut result = construction_storage(bytes)?;
     result.extend(scalars);
     Ok(result)
+}
+
+// The pinned crate provides Unicode 16 C+S mappings. Every S entry has an F
+// override in the generated table, so F first and C+S fallback gives exactly
+// Unicode default full folding (C+F), without the locale-sensitive T mappings.
+fn fold_mapping(c: char) -> Result<([char; 3], usize)> {
+    if c.is_ascii() {
+        return Ok(([c.to_ascii_lowercase(), '\0', '\0'], 1));
+    }
+    let table = crate::fold_data::FULL_FOLD_EXPANSIONS;
+    if let Ok(index) = table.binary_search_by_key(&(c as u32), |entry| entry.0) {
+        return Ok((table[index].1, table[index].2));
+    }
+    let folded = match unicode_case_mapping::case_folded(c) {
+        Some(code) => char::from_u32(code.get())
+            .ok_or_else(|| Error::new("invalid Unicode case-fold table result"))?,
+        None => c,
+    };
+    Ok(([folded, '\0', '\0'], 1))
+}
+
+fn fold_case(text: &str) -> Result<String> {
+    // Count the result before allocating it. A source can exceed the budget
+    // when folding shrinks it, so the input byte length is not the limit.
+    let mut bytes = 0usize;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        for c in mapping.into_iter().take(length) {
+            bytes = construction_length(bytes.checked_add(c.len_utf8()))?;
+        }
+    }
+    let mut result = construction_storage(bytes)?;
+    for c in text.chars() {
+        let (mapping, length) = fold_mapping(c)?;
+        result.extend(mapping.into_iter().take(length));
+    }
+    Ok(result)
+}
+
+pub(crate) fn from_int_keywords(args: &[Value], keywords: &[(&str, Value)]) -> Result<Value> {
+    arity(args, 1)?;
+    let mut radix = 10;
+    for (keyword, value) in keywords {
+        if *keyword != "radix" {
+            return Err(Error::new(format!(
+                "String.from_int does not accept keyword ~{keyword}"
+            )));
+        }
+        radix = value
+            .index()
+            .ok()
+            .filter(|n| (2..=16).contains(n))
+            .ok_or_else(|| {
+                Error::new("String.from_int ~radix expected an exact integer in 2..=16")
+            })? as u32;
+    }
+    Ok(Value::string(&integer_string(&args[0], radix)?))
+}
+
+fn integer_string(value: &Value, radix: u32) -> Result<String> {
+    let Value::Number(Number::Exact(n)) = value else {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    };
+    if !n.is_integer() {
+        return Err(Error::new("String.from_int expected an exact integer"));
+    }
+    // Format the arbitrary-precision numerator directly without narrowing.
+    let text = n.numer().to_str_radix(radix);
+    construction_length(Some(text.len()))?;
+    Ok(text)
 }
