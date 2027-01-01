@@ -1,0 +1,48 @@
+#lang rhombus
+import "signed-annotations/support.rhm" as user
+fun flags(x):
+  [x is_a PosInt, x is_a NegInt, x is_a NonnegInt,
+   x is_a PosReal, x is_a NegReal, x is_a NonnegReal]
+check flags(0) ~is [#false, #false, #true, #false, #false, #true]
+check flags(1) ~is [#true, #false, #true, #true, #false, #true]
+check flags(-1) ~is [#false, #true, #false, #false, #true, #false]
+check flags(1/2) ~is [#false, #false, #false, #true, #false, #true]
+check flags(-1/2) ~is [#false, #false, #false, #false, #true, #false]
+check flags(1.0) ~is [#false, #false, #false, #true, #false, #true]
+check flags(-1.0) ~is [#false, #false, #false, #false, #true, #false]
+check flags(-0.0) ~is [#false, #false, #false, #false, #false, #true]
+check flags(0.0) ~is [#false, #false, #false, #false, #false, #true]
+check flags(#inf) ~is [#false, #false, #false, #true, #false, #true]
+check flags(#neginf) ~is [#false, #false, #false, #false, #true, #false]
+check flags(#nan) ~is [#false, #false, #false, #false, #false, #false]
+check flags("1") ~is [#false, #false, #false, #false, #false, #false]
+check flags(#true) ~is [#false, #false, #false, #false, #false, #false]
+def huge = 10 ** 400
+def tiny = 1 / huge
+check huge ~is_a PosInt
+check -huge ~is_a NegInt
+check tiny ~is_a PosReal
+check -tiny ~is_a NegReal
+check tiny !is_a PosInt ~is #true
+check (-tiny :: NegReal) ~is -tiny
+check (-0.0 :: NonnegReal) ~is -0.0
+def count :: NonnegInt = 0
+let negative :: NegInt = -3
+check [count, negative] ~is [0, -3]
+fun positive(x :: NegReal = -2.0) :: PosReal: -x
+check positive() ~is 2.0
+check positive(-1/3) ~is 1/3
+check user.increase(0) ~is 1
+check [0, 1, 2].map(user.increase) ~is [1, 2, 3]
+def mutable calls = 0
+fun once():
+  calls := calls + 1
+  1
+check (once() :: PosInt) ~is 1
+check calls ~is 1
+fun alias(x): (x is_a Nat) == (x is_a NonnegInt)
+check alias.map([0, -1, 1, 0.0, 1/2, #inf, #nan, "0"]) ~is [#true, #true, #true, #true, #true, #true, #true, #true]
+fun tail(n :: NonnegInt):
+  if n == 0 | 1 | tail(n - 1)
+check tail(10000) ~is 1
+println("native signed annotation checks passed")

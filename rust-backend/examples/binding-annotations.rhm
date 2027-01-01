@@ -1,0 +1,86 @@
+#lang rhombus
+import "binding-annotations/support.rhm" as saved
+def natural :: Nat = 10 ** 400
+def rational :: Rational = 1/3
+def exact :: Exact = 1/3
+def integral :: Integral = -0.0
+def flonum :: Flonum = #nan
+def inexact :: Inexact = -0.0
+def number :: Number = #inf
+def real :: Real = #neginf
+def boolean :: Boolean = #false
+def truthy :: True = []
+def falsey :: False = #false
+def character :: Char = Char"λ"
+def text :: String = "λ😀"
+def symbol :: Symbol = #'ready
+def keyword :: Keyword = #'~ready
+def items :: NonemptyList = [#false]
+def range :: Range = 1 ..
+def nothing :: Void = #void
+def any :: Any = #void
+check natural ~is (10 ** 400)
+check rational ~is 1/3
+check exact ~is 1/3
+check integral ~is -0.0
+check flonum ~is #nan
+check inexact ~is -0.0
+check number ~is #inf
+check real ~is #neginf
+check boolean ~is #false
+check truthy ~is []
+check falsey ~is #false
+check character ~is Char"λ"
+check text ~is "λ😀"
+check symbol ~is (#'ready)
+check keyword ~is (#'~ready)
+check items ~is [#false]
+check range.start() ~is 1
+check nothing ~is #void
+check any ~is #void
+def _ :: Void = #void
+def 1 :: Int = 1
+def [] :: List = []
+def [first, [second], &rest] :: List = [1, [2], 3, 4]
+check [first, second, rest] ~is [1, 2, [3, 4]]
+def answer :: (Int):
+  def inner :: Int = 2
+  let result :: Int = inner + 3
+  result
+check answer ~is 5
+fun prefixes():
+  let value :: Int = 3
+  let prior :: Function = fun(): value
+  let [value, extra] :: List = [value + 1, 5]
+  let total :: Int:
+    value + extra
+  [prior(), value, total]
+check prefixes() ~is [3, 4, 9]
+def mutable count = 0
+fun once():
+  count := count + 1
+  [count]
+def [once_value] :: NonemptyList = once()
+check once_value ~is 1
+check count ~is 1
+fun repeat_once():
+  let [value] :: List = once()
+  value
+check repeat_once() ~is 2
+check count ~is 2
+def operation :: Function = saved.add
+check operation(3) ~is 5
+check operation(& [3, 4]) ~is 7
+check [1, 2].map(operation) ~is [3, 4]
+check (to_string compose operation)(5) ~is "7"
+check [saved.amount, saved.text, saved.items] ~is [2, "λ😀", [1, 2]]
+check saved.choice ~is 1
+check saved.current() ~is 2
+def recursive :: Function = fun(n :: Nat): if n == 0 | #false | recursive(n - 1)
+check recursive(10000) ~is #false
+check saved.tail(10000, #void) ~is #void
+fun local_tail(n :: Nat):
+  let checked :: Nat = n
+  if checked == 0 | #true | local_tail(checked - 1)
+check local_tail(10000) ~is #true
+println("native binding annotation checks passed")

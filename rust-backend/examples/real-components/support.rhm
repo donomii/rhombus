@@ -1,0 +1,9 @@
+#lang rhombus
+def real = math.real_part
+def imaginary = math.imag_part
+def magnitude = math.magnitude
+def angle = math.angle
+export real
+export imaginary
+export magnitude
+export angle

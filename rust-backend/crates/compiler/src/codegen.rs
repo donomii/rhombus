@@ -156,6 +156,57 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::Annotated {
+                pattern,
+                annotation,
+            } => {
+                if probe {
+                    let checked = self.temp();
+                    writeln!(out, "let {checked} = {value};").unwrap();
+                    writeln!(out, "if !annotation_matches(&{checked}, {:?}).map_err(|e| e.at({}))? {{ return Ok(None); }}", annotation.name, self.site(annotation.span)).unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                } else {
+                    let checked = self.temp();
+                    writeln!(
+                        out,
+                        "let {checked} = check_annotation({value}, {:?}, {})?;",
+                        annotation.name,
+                        self.site(annotation.span)
+                    )
+                    .unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                }
+            }
+            PatternKind::Range { kind, elements, .. } => {
+                let parts = self.temp();
+                if probe {
+                    writeln!(out, "let Some({parts}) = range::try_destructure_range(&({value}), range::RangePatternKind::{kind:?}) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(out, "let {parts} = range::destructure_range({value}, range::RangePatternKind::{kind:?}, {})?;", self.site(pattern.span)).unwrap();
+                }
+                for (index, element) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    writeln!(out, "let {field} = {parts}[{index}].clone();").unwrap();
+                    self.pattern_checks(element, field, out, bindings, probe);
+                }
+            }
+            PatternKind::Box(inner_pattern) => {
+                let inner = self.temp();
+                if probe {
+                    writeln!(out, "let Some({inner}) = try_destructure_box(&({value})) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "let {inner} = destructure_box({value}, {})?;",
+                        self.site(pattern.span)
+                    )
+                    .unwrap();
+                }
+                self.pattern_checks(inner_pattern, inner, out, bindings, probe);
+            }
+            PatternKind::QualifiedList(pattern) => {
+                self.pattern_checks(pattern, value, out, bindings, probe)
+            }
             PatternKind::Name { name, mutable } => bindings.push((name.clone(), *mutable, value)),
             PatternKind::Discard => {}
             PatternKind::Literal(literal) => {
@@ -221,6 +272,29 @@ impl Generator {
             .unwrap();
         }
     }
+    fn binding_value(
+        &mut self,
+        value: &Expr,
+        annotation: &Option<PrimitiveAnnotation>,
+        out: &mut String,
+    ) -> String {
+        let value = self.expr(value, out);
+        if let Some(annotation) = annotation {
+            // Run even for a discard pattern, before any pattern checks or
+            // declarations/initializations expose the incoming value.
+            let checked = self.temp();
+            writeln!(
+                out,
+                "let {checked} = check_annotation({value}, {:?}, {})?;",
+                annotation.name,
+                self.site(annotation.span)
+            )
+            .unwrap();
+            checked
+        } else {
+            value
+        }
+    }
     fn block(&mut self, body: &Block, out: &mut String, top_level: bool) -> String {
         self.declarations(body, out);
         self.statements(body, out, top_level)
@@ -236,8 +310,12 @@ impl Generator {
                     }
                     "Value::Void".into()
                 }
-                StmtKind::Let { pattern, value } => {
-                    let value = self.expr(value, out);
+                StmtKind::Let {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    let value = self.binding_value(value, annotation, out);
                     let mut bindings = vec![];
                     self.match_pattern(pattern, value, out, &mut bindings);
                     if !bindings.is_empty() {
@@ -248,8 +326,12 @@ impl Generator {
                     }
                     "Value::Void".into()
                 }
-                StmtKind::Define { pattern, value } => {
-                    let value = self.expr(value, out);
+                StmtKind::Define {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    let value = self.binding_value(value, annotation, out);
                     let mut bindings = vec![];
                     self.match_pattern(pattern, value, out, &mut bindings);
                     // Every shape check finishes before any binding is initialized.
@@ -263,6 +345,28 @@ impl Generator {
                     writeln!(
                         out,
                         "rt.assign(env, {name:?}, {value}, {})?;",
+                        self.site(stmt.span)
+                    )
+                    .unwrap();
+                    "Value::Void".to_owned()
+                }
+                StmtKind::AssignBox { receiver, value } => {
+                    let receiver = self.expr(receiver, out);
+                    let value = self.expr(value, out);
+                    writeln!(
+                        out,
+                        "rt.assign_box({receiver}, {value}, {})?;",
+                        self.site(stmt.span)
+                    )
+                    .unwrap();
+                    "Value::Void".to_owned()
+                }
+                StmtKind::CheckType { actual, annotation } => {
+                    let actual = self.expr(actual, out);
+                    writeln!(
+                        out,
+                        "check_type({actual}, {:?}, {})?;",
+                        annotation.name,
                         self.site(stmt.span)
                     )
                     .unwrap();
@@ -618,11 +722,30 @@ impl Generator {
         writeln!(code, "{last}\n}}").unwrap();
         code
     }
+    /// Direct Box/List prefixes can name namespaces while ordinary values
+    /// remain constructor functions. Runtime lookup preserves lexical shadows.
+    fn member_receiver(&mut self, receiver: &Expr, out: &mut String) -> String {
+        if let ExprKind::Name(name) = &receiver.kind {
+            if matches!(name.as_str(), "Box" | "List")
+                && receiver.span.end - receiver.span.start == name.len()
+            {
+                let value = self.temp();
+                writeln!(
+                    out,
+                    "let {value} = rt.get_member_prefix(env, {name:?}, {})?;",
+                    self.site(receiver.span)
+                )
+                .unwrap();
+                return value;
+            }
+        }
+        self.expr(receiver, out)
+    }
     fn expr(&mut self, expr: &Expr, out: &mut String) -> String {
         let site = self.site(expr.span);
         let value = match &expr.kind {
             ExprKind::Member { receiver, name } => {
-                let receiver = self.expr(receiver, out);
+                let receiver = self.member_receiver(receiver, out);
                 format!("rt.member({receiver}, {name:?}, {site})?")
             }
             ExprKind::Number(s) => format!("Value::number({s:?}).map_err(|e| e.at({site}))?"),
@@ -765,6 +888,15 @@ impl Generator {
                     } else {
                         format!("args[{i}].clone()")
                     };
+                    let value = if let Some(annotation) = &param.annotation {
+                        format!(
+                            "check_parameter_annotation({value}, {:?}, {})?",
+                            annotation.name,
+                            self.site(annotation.span)
+                        )
+                    } else {
+                        value
+                    };
                     self.bind_parameter(&param.pattern, value, &mut code, optional);
                 }
                 if let Some(pattern) = rest {
@@ -778,11 +910,11 @@ impl Generator {
                     code.push_str("let env = rt.scope(Some(env));\n");
                 }
                 let last = if let Some(annotation) = result.as_ref().filter(|a| a.name != "Any") {
-                    // A result check must run after the body returns, so calls
-                    // anywhere in this body use ordinary (non-tail) lowering.
-                    let value = self.block(body, &mut code, false);
+                    // Keep structural tail positions; the trampoline checks
+                    // the eventual result before returning to outer callers.
+                    let step = self.tail_block(body, &mut code);
                     format!(
-                        "Step::Return(check_result_annotation({value}, {:?}, {})?)",
+                        "check_result_step({step}, {:?}, {})?",
                         annotation.name,
                         self.site(annotation.span)
                     )
@@ -839,7 +971,7 @@ impl Generator {
         out: &mut String,
     ) -> (String, String, String) {
         let values = Self::arguments_first(args).then(|| self.elements(args, out));
-        let receiver = self.expr(receiver, out);
+        let receiver = self.member_receiver(receiver, out);
         let member = self.temp();
         writeln!(
             out,

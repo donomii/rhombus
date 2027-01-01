@@ -127,6 +127,13 @@ impl Parser {
             let sequential = self.word("let");
             self.bump();
             let pattern = self.pattern()?;
+            let annotation = if self.op("::") {
+                self.bump();
+                let (name, span) = self.primitive_annotation()?;
+                Some(PrimitiveAnnotation { name, span })
+            } else {
+                None
+            };
             let value = if self.op("=") {
                 self.bump();
                 self.expr(0)?
@@ -138,13 +145,21 @@ impl Parser {
                 }
             } else {
                 return Err(self.error(
-                    "expected = or : after a binding pattern; annotations are not yet supported",
+                    "expected = or : after a binding pattern and optional primitive annotation",
                 ));
             };
             if sequential {
-                StmtKind::Let { pattern, value }
+                StmtKind::Let {
+                    pattern,
+                    annotation,
+                    value,
+                }
             } else {
-                StmtKind::Define { pattern, value }
+                StmtKind::Define {
+                    pattern,
+                    annotation,
+                    value,
+                }
             }
         } else if self.word("fun")
             && self
@@ -163,6 +178,7 @@ impl Parser {
                     },
                     span,
                 },
+                annotation: None,
                 value,
             }
         } else if self.word("check") {
@@ -173,9 +189,18 @@ impl Parser {
                 ));
             }
             let actual = self.expr(0)?;
-            self.expect(Kind::Op("~is".into()), "expected ~is in a check")?;
-            let expected = self.expr(0)?;
-            StmtKind::Check { actual, expected }
+            if self.at(&Kind::Keyword("is_a".into())) {
+                self.bump();
+                let (name, span) = self.primitive_annotation()?;
+                StmtKind::CheckType {
+                    actual,
+                    annotation: PrimitiveAnnotation { name, span },
+                }
+            } else {
+                self.expect(Kind::Op("~is".into()), "expected ~is or ~is_a in a check")?;
+                let expected = self.expr(0)?;
+                StmtKind::Check { actual, expected }
+            }
         } else if matches!(&self.token().kind, Kind::Ident(_))
             && self
                 .tokens
@@ -189,7 +214,28 @@ impl Parser {
                 value: self.expr(0)?,
             }
         } else {
-            StmtKind::Expr(self.expr(0)?)
+            let expr = self.expr(0)?;
+            if self.op(":=") {
+                self.bump();
+                let ExprKind::Member { receiver, name } = expr.kind else {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "assignment requires a mutable binding or box .value property",
+                    ));
+                };
+                if name != "value" {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "only box .value property assignment is implemented",
+                    ));
+                }
+                StmtKind::AssignBox {
+                    receiver: *receiver,
+                    value: self.expr(0)?,
+                }
+            } else {
+                StmtKind::Expr(expr)
+            }
         };
         Ok(Stmt {
             kind,
@@ -261,17 +307,124 @@ impl Parser {
         }
         self.depth += 1;
         let result = self.pattern_inner();
+        let result = result.and_then(|left| self.range_pattern_tail(left));
         self.depth -= 1;
         result
     }
+    // `matches` binds more tightly than range operators. A range pattern on
+    // its right must be grouped, whose nested pattern uses the full parser.
+    fn probe_pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        if self.depth >= 128 {
+            return Err(
+                self.error("binding pattern nesting exceeds the current frontend limit (128)")
+            );
+        }
+        self.depth += 1;
+        let result = self.pattern_inner();
+        self.depth -= 1;
+        result
+    }
+    fn range_pattern_tail(&mut self, left: Pattern) -> Result<Pattern, Diagnostic> {
+        if !self.op("..") && !self.op("..=") {
+            return Ok(left);
+        }
+        let inclusive = self.op("..=");
+        let operator = self.bump().span;
+        // Delimiters, annotations and loop-header `in` terminate a start-only
+        // pattern. A missing bound must not consume the surrounding syntax.
+        let has_end = !matches!(
+            self.token().kind,
+            Kind::Right(_)
+                | Kind::Comma
+                | Kind::Newline
+                | Kind::Dedent
+                | Kind::Eof
+                | Kind::Colon
+                | Kind::Bar
+                | Kind::Keyword(_)
+        ) && !self.op("=")
+            && !self.op("::")
+            && !self.op("~is")
+            && !self.word("in");
+        let span = left.span;
+        let mut elements = vec![left];
+        let kind = if has_end {
+            elements.push(self.pattern_inner()?);
+            if inclusive {
+                RangePatternKind::FromToInclusive
+            } else {
+                RangePatternKind::FromTo
+            }
+        } else if inclusive {
+            return Err(Diagnostic::new(
+                operator,
+                "inclusive range binding pattern requires an ending pattern",
+            ));
+        } else {
+            RangePatternKind::From
+        };
+        if self.op("..") || self.op("..=") {
+            return Err(self.error("range binding operators are non-associative; use parentheses"));
+        }
+        Ok(Pattern {
+            kind: PatternKind::Range {
+                qualified: false,
+                kind,
+                elements,
+            },
+            span: span.through(self.previous_span()),
+        })
+    }
+    // Only delimited subpatterns consume :: here. Top-level definitions and
+    // parameters retain their existing whole-value annotation representation.
+    fn nested_pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        let pattern = self.pattern()?;
+        if !self.op("::") {
+            return Ok(pattern);
+        }
+        self.bump();
+        let (name, span) = self.primitive_annotation()?;
+        Ok(Pattern {
+            span: pattern.span.through(span),
+            kind: PatternKind::Annotated {
+                pattern: Box::new(pattern),
+                annotation: PrimitiveAnnotation { name, span },
+            },
+        })
+    }
+    // Keep recursive container parsing in separate functions so the leaf
+    // parser's temporary storage is not retained at every nesting level.
     fn pattern_inner(&mut self) -> Result<Pattern, Diagnostic> {
         let start = self.token().span;
         if self.at(&Kind::Left('(')) {
-            self.bump();
-            let mut pattern = self.pattern()?;
-            let end = self.expect(Kind::Right(')'), "expected ) after binding pattern")?;
-            pattern.span = start.through(end.span);
-            return Ok(pattern);
+            return self.grouped_pattern(start);
+        }
+        if self.word("Box")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Left('('))
+        {
+            return self.box_pattern(start);
+        }
+        if self.word("Range")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Dot)
+        {
+            return self.qualified_range_pattern(start);
+        }
+        if self.word("List")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Dot)
+        {
+            return self.qualified_list_pattern(start);
+        }
+        if self.at(&Kind::Left('[')) {
+            return self.list_pattern(start);
         }
         if self.at(&Kind::Quote) {
             self.bump();
@@ -309,40 +462,6 @@ impl Parser {
         } else if self.word("_") {
             self.bump();
             PatternKind::Discard
-        } else if self.at(&Kind::Left('[')) {
-            self.bump();
-            let mut elements = vec![];
-            let mut rest = None;
-            if !self.at(&Kind::Right(']')) {
-                loop {
-                    if self.op("&") {
-                        self.bump();
-                        rest = Some(Box::new(self.pattern()?));
-                        if self.at(&Kind::Comma) {
-                            self.bump();
-                        }
-                        if !self.at(&Kind::Right(']')) {
-                            return Err(
-                                self.error("a single final & rest pattern is currently supported")
-                            );
-                        }
-                        break;
-                    }
-                    elements.push(self.pattern()?);
-                    if !self.at(&Kind::Comma) {
-                        break;
-                    }
-                    self.bump();
-                    if self.at(&Kind::Right(']')) {
-                        break;
-                    }
-                }
-            }
-            self.expect(
-                Kind::Right(']'),
-                "expected comma or ] after binding pattern",
-            )?;
-            PatternKind::List { elements, rest }
         } else {
             let (name, _) = self.ident()?;
             PatternKind::Name {
@@ -352,6 +471,140 @@ impl Parser {
         };
         Ok(Pattern {
             kind,
+            span: start.through(self.previous_span()),
+        })
+    }
+    fn grouped_pattern(&mut self, start: Span) -> Result<Pattern, Diagnostic> {
+        self.bump();
+        let mut pattern = self.nested_pattern()?;
+        let end = self.expect(Kind::Right(')'), "expected ) after binding pattern")?;
+        pattern.span = start.through(end.span);
+        Ok(pattern)
+    }
+    fn box_pattern(&mut self, start: Span) -> Result<Pattern, Diagnostic> {
+        self.bump();
+        self.bump();
+        let inner = self.nested_pattern()?;
+        if self.at(&Kind::Comma) {
+            self.bump();
+        }
+        let end = self.expect(
+            Kind::Right(')'),
+            "expected ) after the single Box binding pattern",
+        )?;
+        Ok(Pattern {
+            kind: PatternKind::Box(Box::new(inner)),
+            span: start.through(end.span),
+        })
+    }
+    fn qualified_range_pattern(&mut self, start: Span) -> Result<Pattern, Diagnostic> {
+        self.bump();
+        self.bump();
+        let (member, span) = self.ident()?;
+        let (kind, count) = match member.as_str() {
+                "from_to" => (RangePatternKind::FromTo, 2),
+                "from_to_inclusive" => (RangePatternKind::FromToInclusive, 2),
+                "from" => (RangePatternKind::From, 1),
+                _ => return Err(Diagnostic::new(span, "only Range.from_to, Range.from_to_inclusive and Range.from binding patterns are implemented")),
+            };
+        self.expect(Kind::Left('('), "expected ( after Range binding prefix")?;
+        let mut elements = Vec::with_capacity(count);
+        for index in 0..count {
+            if index != 0 {
+                self.expect(Kind::Comma, "expected comma between Range bound patterns")?;
+            }
+            elements.push(self.nested_pattern()?);
+        }
+        if self.at(&Kind::Comma) {
+            self.bump();
+        }
+        let end = self.expect(Kind::Right(')'), "expected ) after Range bound patterns")?;
+        Ok(Pattern {
+            kind: PatternKind::Range {
+                qualified: true,
+                kind,
+                elements,
+            },
+            span: start.through(end.span),
+        })
+    }
+    fn qualified_list_pattern(&mut self, start: Span) -> Result<Pattern, Diagnostic> {
+        self.bump();
+        self.bump();
+        let (member, span) = self.ident()?;
+        let kind = match member.as_str() {
+            "empty" => PatternKind::List {
+                elements: vec![],
+                rest: None,
+            },
+            "cons" => {
+                self.expect(Kind::Left('('), "expected ( after List.cons binding prefix")?;
+                let head = self.nested_pattern()?;
+                self.expect(
+                    Kind::Comma,
+                    "List.cons binding pattern requires head and tail patterns",
+                )?;
+                let tail = self.nested_pattern()?;
+                if self.at(&Kind::Comma) {
+                    self.bump();
+                }
+                self.expect(
+                    Kind::Right(')'),
+                    "expected ) after List.cons head and tail patterns",
+                )?;
+                PatternKind::List {
+                    elements: vec![head],
+                    rest: Some(Box::new(tail)),
+                }
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "only List.cons and List.empty qualified binding patterns are implemented",
+                ))
+            }
+        };
+        let span = start.through(self.previous_span());
+        Ok(Pattern {
+            kind: PatternKind::QualifiedList(Box::new(Pattern { kind, span })),
+            span,
+        })
+    }
+    fn list_pattern(&mut self, start: Span) -> Result<Pattern, Diagnostic> {
+        self.bump();
+        let mut elements = vec![];
+        let mut rest = None;
+        if !self.at(&Kind::Right(']')) {
+            loop {
+                if self.op("&") {
+                    self.bump();
+                    rest = Some(Box::new(self.nested_pattern()?));
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    if !self.at(&Kind::Right(']')) {
+                        return Err(
+                            self.error("a single final & rest pattern is currently supported")
+                        );
+                    }
+                    break;
+                }
+                elements.push(self.nested_pattern()?);
+                if !self.at(&Kind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.at(&Kind::Right(']')) {
+                    break;
+                }
+            }
+        }
+        self.expect(
+            Kind::Right(']'),
+            "expected comma or ] after binding pattern",
+        )?;
+        Ok(Pattern {
+            kind: PatternKind::List { elements, rest },
             span: start.through(self.previous_span()),
         })
     }
@@ -387,6 +640,13 @@ impl Parser {
                     break;
                 }
                 let pattern = self.pattern()?;
+                let annotation = if self.op("::") {
+                    self.bump();
+                    let (name, span) = self.primitive_annotation()?;
+                    Some(PrimitiveAnnotation { name, span })
+                } else {
+                    None
+                };
                 let default = if self.op("=") {
                     self.bump();
                     optional = true;
@@ -400,7 +660,11 @@ impl Parser {
                     }
                     None
                 };
-                params.push(Parameter { pattern, default });
+                params.push(Parameter {
+                    pattern,
+                    annotation,
+                    default,
+                });
                 if !self.at(&Kind::Comma) {
                     break;
                 }
@@ -420,7 +684,7 @@ impl Parser {
             if !self.at(&Kind::Colon) {
                 return Err(self.error("expected : after a single primitive result annotation; annotation combinations and multiple values are not implemented"));
             }
-            Some(Box::new(ResultAnnotation { name, span }))
+            Some(Box::new(PrimitiveAnnotation { name, span }))
         } else {
             None
         };
@@ -461,11 +725,11 @@ impl Parser {
         Ok((literal, start.through(token.span)))
     }
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
-        if self.bitwise_name() == Some("bits.not") {
+        if self.bitwise_name() == Some(("bits.not", 3)) {
             let start = self.bump().span;
             self.bump();
             self.bump();
-            let value = Box::new(self.expr(26)?);
+            let value = Box::new(self.expr(9)?);
             self.bitwise_precedence("bits.not", &[&value])?;
             return Ok(Expr {
                 span: start.through(value.span),
@@ -601,18 +865,41 @@ impl Parser {
             )),
         }
     }
-    // Qualified native word operators occupy three ordinary reader tokens.
-    fn bitwise_name(&self) -> Option<&'static str> {
+    // Qualified word operators occupy three tokens; symbolic operators use
+    // bits.(op), including both grouping delimiters, for five tokens.
+    fn bitwise_name(&self) -> Option<(&'static str, usize)> {
         let tokens = self.tokens.get(self.pos..self.pos.checked_add(3)?)?;
-        match (&tokens[0].kind, &tokens[1].kind, &tokens[2].kind) {
-            (Kind::Ident(prefix), Kind::Dot, Kind::Ident(name)) if prefix == "bits" => {
-                match name.as_str() {
-                    "and" => Some("bits.and"),
-                    "or" => Some("bits.or"),
-                    "xor" => Some("bits.xor"),
-                    "not" => Some("bits.not"),
-                    _ => None,
-                }
+        let (Kind::Ident(prefix), Kind::Dot) = (&tokens[0].kind, &tokens[1].kind) else {
+            return None;
+        };
+        if prefix != "bits" {
+            return None;
+        }
+        match &tokens[2].kind {
+            Kind::Ident(name) => {
+                let op = match name.as_str() {
+                    "and" => "bits.and",
+                    "or" => "bits.or",
+                    "xor" => "bits.xor",
+                    "not" => "bits.not",
+                    _ => return None,
+                };
+                Some((op, 3))
+            }
+            Kind::Left('(') => {
+                let rest = self.tokens.get(self.pos + 3..self.pos + 5)?;
+                let (Kind::Op(op), Kind::Right(')')) = (&rest[0].kind, &rest[1].kind) else {
+                    return None;
+                };
+                Some((
+                    match op.as_str() {
+                        "<<" => "bits.<<",
+                        ">>" => "bits.>>",
+                        "?" => "bits.?",
+                        _ => return None,
+                    },
+                    5,
+                ))
             }
             _ => None,
         }
@@ -620,8 +907,8 @@ impl Parser {
     // Negated membership and type tests combine ! with the following name,
     // preserving in's existing role in for headers.
     fn infix(&self) -> Option<(String, usize)> {
-        if let Some(op) = self.bitwise_name().filter(|op| *op != "bits.not") {
-            return Some((op.into(), 3));
+        if let Some((op, width)) = self.bitwise_name().filter(|(op, _)| *op != "bits.not") {
+            return Some((op.into(), width));
         }
         if self.op("!") {
             if let Some(Token {
@@ -718,7 +1005,7 @@ impl Parser {
                     },
                 };
             } else if pattern_test {
-                let pattern = self.pattern()?;
+                let pattern = self.probe_pattern()?;
                 if matches!(self.token().kind, Kind::Left('(' | '[') | Kind::Dot) {
                     return Err(self.error("binding applications and qualified binding patterns are not implemented; parenthesize the matches expression before applying expression postfix operators"));
                 }
@@ -1416,8 +1703,10 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (1, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
-        "bits.or" | "bits.xor" => (22, false, false),
-        "bits.and" => (24, false, false),
+        "bits.?" => (5, false, false),
+        "bits.<<" | "bits.>>" => (8, false, false),
+        "bits.or" | "bits.xor" => (6, false, false),
+        "bits.and" => (7, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" | "matches"
         | "!matches" | ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>=" => (30, false, true),
         ".." | "..=" => (35, false, true),

@@ -1,0 +1,9 @@
+#lang rhombus
+// Agreement cases only: public Char.is_iso_control currently uses char-blank?.
+// Full C0/C1 boundaries are checked by the native-only parent fixture.
+def control = Char.is_iso_control
+check Char"\t".is_iso_control() ~is #true
+check Char"A".is_iso_control() ~is #false
+check control(Char"😀") ~is #false
+check control.map([Char"\t", Char"a"]) ~is [#true, #false]
+println("native character control reference checks passed")
