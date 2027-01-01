@@ -5,6 +5,7 @@ pub use range::iteration_sequence;
 mod character;
 mod fold_data;
 mod grapheme_data;
+mod letter_data;
 mod numeric_data;
 mod string;
 

@@ -34,6 +34,7 @@ fn check_and_emission_handle_paths_with_spaces_and_report_invalid_sources() {
     assert!(directory.join("runtime/src/numeric_data.rs").exists());
     assert!(directory.join("runtime/src/grapheme_data.rs").exists());
     assert!(directory.join("runtime/src/fold_data.rs").exists());
+    assert!(directory.join("runtime/src/letter_data.rs").exists());
     for name in [
         "Unicode-3.0.txt",
         "unicode-general-category-APACHE.txt",

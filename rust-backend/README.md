@@ -2052,9 +2052,9 @@ composition and positional splices.
 
 | Operation | Result |
 | --- | --- |
-| `is_alphabetic` | Unicode alphabetic property |
-| `is_lowercase` | Unicode lowercase property, including non-letter lowercase characters |
-| `is_uppercase` | Unicode uppercase property, including non-letter uppercase characters |
+| `is_alphabetic` | Unicode 16 Alphabetic property |
+| `is_lowercase` | Unicode 16 Lowercase property, including non-letter lowercase characters |
+| `is_uppercase` | Unicode 16 Uppercase property, including non-letter uppercase characters |
 | `is_numeric` | Unicode 16 Numeric_Type=Decimal, Digit or Numeric |
 | `is_whitespace` | Unicode whitespace property |
 | `is_blank` | Tab or a space separator (general category Zs) |
@@ -2070,13 +2070,12 @@ classification (see the compatibility note in the later numeric section).
 Character and string `utf8_length` methods coexist; the latter still counts the
 whole string's UTF-8 bytes.
 
-Alphabetic, lower/uppercase and whitespace classifications use the Rust
-standard library's Unicode tables. Their Unicode version follows the Rust
-compiler used to build the runtime; it is not pinned independently. Results for
-recently assigned or reclassified scalars can therefore differ between Rust
-toolchains and the public Rhombus implementation. Tests use established scalars
-supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
-set plus Tab. No new dependencies or locale settings are involved.
+Alphabetic and lower/uppercase classifications use pinned Unicode 16 derived
+properties, as detailed in the later letter property section. Whitespace still
+uses the Rust standard library's Unicode tables, whose version follows the
+compiling Rust toolchain. Results can differ from public Rhombus implementations
+using other Unicode versions. Blank uses the current Zs separator set plus Tab.
+No new dependencies or locale settings are involved.
 
 Char upcase/downcase/titlecase and simple folding are supported as described in
 the later character case sections. The extended-pictographic predicate and
@@ -4033,11 +4032,11 @@ These operations use `unicode-general-category` 1.1.0, a public Apache-2.0 crate
 by YesLogic, with Unicode 16.0.0 data and no external dependencies. Its license
 ships with exported projects; both lockfiles pin its version and checksum.
 Results for characters newly assigned or reclassified in later Unicode releases
-can differ from newer reference implementations. Existing alphabetic,
-lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
-tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
-Numeric classification is separately pinned to Unicode 16 as described below.
-The category source does not change the remaining operations. Character case
+can differ from newer reference implementations. Alphabetic and lower/uppercase
+predicates are separately pinned to Unicode 16 as described below. Whitespace
+still uses the Rust toolchain's Unicode tables; normalization uses Unicode 17
+and grapheme segmentation uses Unicode 16. Numeric classification is separately
+pinned to Unicode 16. The category source does not change those operations. Character case
 conversions are described below. Extended-pictographic and grapheme-property functions are supported below.
 Multi-value grapheme stepping remains unsupported.
 
@@ -4259,8 +4258,8 @@ Numeric for all 2,002 numeric scalars, including Han numeric ideographs. The
 previous use of Rust's general-category-based `char::is_numeric` omitted those
 ideographs. This property is pinned independently of the Rust toolchain, matching
 the version of the existing native general-category and scalar case tables.
-Other classifications that use the standard library retain their documented
-Rust-toolchain-dependent Unicode versions. This does not add numeric parsing or
+Alphabetic and lower/uppercase classifiers are also pinned to Unicode 16 below.
+Whitespace retains its documented Rust-toolchain-dependent Unicode version. This does not add numeric parsing or
 convert characters to their numeric values; `Char.to_int` still returns the code
 point. Strict Char arguments, Boolean results, receiver arity, saved namespace
 functions, imports, callbacks and tail calls keep their existing behavior.
@@ -4416,3 +4415,52 @@ assignments can differ from other versions; the backend remains pinned to 16.
 Public references: [Rhombus string operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
 [Unicode 16 CaseFolding data](https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt)
 and [the existing simple-fold API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).
+
+
+## Stable Unicode letter classification
+
+`Char.is_alphabetic`, `Char.is_lowercase` and `Char.is_uppercase` now use the
+public Unicode 16.0.0 derived Alphabetic, Lowercase and Uppercase properties on
+every Rust toolchain. This aligns their Unicode version with the native category,
+character case and folding tables. A newer Rust compiler no longer silently
+classifies newly assigned letters whose Unicode 16 category/case mapping is
+still unassigned or unchanged. In particular, Cyrillic U+1C89/U+1C8A are
+recognized while the later Beria Erfe assignments U+16EA0/U+16EBB remain false
+under the pinned version.
+
+The derived properties are retained exactly, including non-letter lowercase
+and uppercase values and alphabetic combining marks. They are not reduced to
+Lu/Ll category checks: `ª` and U+0345 are lowercase; Roman numeral `Ⅷ` is
+uppercase; Hebrew point U+05B0 is alphabetic. Existing strict Char contracts,
+Boolean results, zero-argument receivers, first-class namespace functions,
+imports/shadowing, callbacks, defaults, splices, effects and tail calls retain
+their behavior. String upcase/downcase and Char whitespace still use their
+previously documented data sources; String.titlecase remains unsupported.
+
+The sorted table packs the three independent property flags into merged ranges
+and uses logarithmic lookup. It is checked in and embedded in exported projects
+with the complete Unicode License V3 notice. No new crate, Unicode data file,
+network connection or generator is needed to build or execute native code.
+Attribution is recorded in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Optional regeneration and exhaustive verification from `rust-backend`:
+
+```sh
+rustc --edition=2021 tools/generate_letter_properties.rs -o /tmp/generate-letter-properties
+/tmp/generate-letter-properties /path/to/DerivedCoreProperties.txt > crates/runtime/src/letter_data.rs
+cargo fmt --all
+RHOMBUS_DERIVED_CORE_DATA=/path/to/DerivedCoreProperties.txt cargo test -p rhombus-rust-compiler --test reference exported_character_letter_properties_match_public_unicode_data --locked --offline -- --ignored
+```
+
+The oracle calls all three functions in the actual embedded runtime for every
+valid Unicode scalar and checks every positive and negative result. The data
+contains 142,759 Alphabetic, 2,569 Lowercase and 1,978 Uppercase scalars. The
+existing `examples/character-properties.rhm` agreement fixture now includes
+additional derived-property cases and can be run against the public reference.
+The native-only `examples/character-letter-properties.rhm` checks version
+boundaries and agreement with the pinned case/category operations without
+claiming equality across Unicode versions.
+
+Public references: [Rhombus character properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode 16 derived properties](https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt)
+and [Unicode 17 version comparison](https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt).

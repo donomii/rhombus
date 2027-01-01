@@ -106,9 +106,9 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             get_general_category(*c).abbreviation().as_bytes()[0],
             b'L' | b'M' | b'N' | b'P' | b'S'
         )),
-        "is_alphabetic" => Value::Bool(c.is_alphabetic()),
-        "is_lowercase" => Value::Bool(c.is_lowercase()),
-        "is_uppercase" => Value::Bool(c.is_uppercase()),
+        "is_alphabetic" => Value::Bool(letter_properties(*c) & 1 != 0),
+        "is_lowercase" => Value::Bool(letter_properties(*c) & 2 != 0),
+        "is_uppercase" => Value::Bool(letter_properties(*c) & 4 != 0),
         "is_numeric" => Value::Bool(is_numeric(*c)),
         "is_whitespace" => Value::Bool(c.is_whitespace()),
         // ISO controls are exactly C0 and C1, independent of Unicode version.
@@ -346,5 +346,76 @@ mod grapheme_tests {
                 .unwrap()
                 .is_err());
         }
+    }
+}
+
+fn letter_properties(c: char) -> u8 {
+    let code = c as u32;
+    let ranges = crate::letter_data::LETTER_PROPERTY_RANGES;
+    let index = ranges.partition_point(|(first, _, _)| *first <= code);
+    if index > 0 && code <= ranges[index - 1].1 {
+        ranges[index - 1].2
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod letter_tests {
+    use super::*;
+
+    #[test]
+    fn letter_properties_preserve_derived_flags_including_nonletters_and_unicode_16_assignments() {
+        for (c, expected) in [
+            ('A', 5),
+            ('a', 3),
+            ('ª', 3),
+            ('Ⅷ', 5),
+            ('\u{0345}', 3),
+            ('\u{05b0}', 1),
+            ('中', 1),
+            ('ǅ', 1),
+            ('\u{1c89}', 5),
+            ('\u{1c8a}', 3),
+            ('\u{16ea0}', 0),
+            ('\u{16ebb}', 0),
+            ('\0', 0),
+            ('0', 0),
+            ('🙂', 0),
+            ('\u{10ffff}', 0),
+        ] {
+            assert_eq!(letter_properties(c), expected, "U+{:04X}", c as u32);
+            for (index, name) in ["is_alphabetic", "is_lowercase", "is_uppercase"]
+                .into_iter()
+                .enumerate()
+            {
+                let receiver = Value::Char(c);
+                assert!(method(&receiver, name, &[])
+                    .unwrap()
+                    .unwrap()
+                    .equals(&Value::Bool(expected & (1 << index) != 0)));
+            }
+        }
+    }
+
+    #[test]
+    fn letter_property_table_is_sorted_disjoint_scalar_only_and_matches_unicode_16_totals() {
+        let ranges = crate::letter_data::LETTER_PROPERTY_RANGES;
+        let mut counts = [0; 3];
+        for &(first, last, flags) in ranges {
+            assert!(first <= last && last <= 0x10ffff && (last < 0xd800 || first > 0xdfff));
+            assert!((1..=7).contains(&flags));
+            for (index, count) in counts.iter_mut().enumerate() {
+                if flags & (1 << index) != 0 {
+                    *count += last - first + 1;
+                }
+            }
+            assert_eq!(letter_properties(char::from_u32(first).unwrap()), flags);
+            assert_eq!(letter_properties(char::from_u32(last).unwrap()), flags);
+        }
+        assert!(ranges
+            .windows(2)
+            .all(|w| w[0].1 < w[1].0 && !(w[0].1 + 1 == w[1].0 && w[0].2 == w[1].2)));
+        assert_eq!(counts, [142759, 2569, 1978]);
     }
 }

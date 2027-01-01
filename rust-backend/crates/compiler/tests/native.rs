@@ -7062,3 +7062,33 @@ fn native_string_full_foldcase_errors_preserve_sites_effects_and_callback_arity(
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_character_letter_properties_match_the_pinned_unicode_version() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-letter-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native Unicode 16 letter property checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}

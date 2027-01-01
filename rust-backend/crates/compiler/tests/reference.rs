@@ -485,3 +485,87 @@ fn main() {
         assert_eq!(actual.get(&code), Some(&mapping), "U+{code:04X} full fold");
     }
 }
+
+#[test]
+#[ignore = "set RHOMBUS_DERIVED_CORE_DATA to public Unicode 16 DerivedCoreProperties.txt"]
+fn exported_character_letter_properties_match_public_unicode_data() {
+    use std::fs;
+    let data = fs::read_to_string(
+        std::env::var_os("RHOMBUS_DERIVED_CORE_DATA")
+            .expect("RHOMBUS_DERIVED_CORE_DATA is required"),
+    )
+    .unwrap();
+    assert!(data.starts_with("# DerivedCoreProperties-16.0.0.txt\n"));
+    let mut expected = vec![0u8; 0x110000];
+    let mut counts = [0; 3];
+    for line in data.lines() {
+        let record = line.split('#').next().unwrap().trim();
+        if record.is_empty() {
+            continue;
+        }
+        let fields: Vec<_> = record.split(';').map(str::trim).collect();
+        let index = match fields[1] {
+            "Alphabetic" => 0,
+            "Lowercase" => 1,
+            "Uppercase" => 2,
+            _ => continue,
+        };
+        assert_eq!(fields.len(), 2);
+        let bounds: Vec<u32> = fields[0]
+            .split("..")
+            .map(|s| u32::from_str_radix(s, 16).unwrap())
+            .collect();
+        for code in bounds[0]..=*bounds.last().unwrap() {
+            assert!(char::from_u32(code).is_some());
+            assert_eq!(
+                expected[code as usize] & (1 << index),
+                0,
+                "overlapping source records"
+            );
+            expected[code as usize] |= 1 << index;
+            counts[index] += 1;
+        }
+    }
+    assert_eq!(counts, [142759, 2569, 1978], "incomplete Unicode 16 input");
+    // Return one byte per code point, with zero slots for unrepresentable
+    // surrogates. Every valid scalar is tested through all three Builtins.
+    let rust = r#"
+use rhombus_rust_runtime::{Runtime, Site, Value};
+use std::io::Write;
+fn main() {
+    let mut sink = std::io::sink();
+    let mut rt = Runtime::new(&mut sink);
+    let site = Site { file: "DerivedCoreProperties", line: 1, column: 1 };
+    let mut results = vec![0u8; 0x110000];
+    for code in 0..=0x10ffff {
+        let Some(c) = char::from_u32(code) else { continue; };
+        for (index, name) in ["Char.is_alphabetic", "Char.is_lowercase", "Char.is_uppercase"].into_iter().enumerate() {
+            let Value::Bool(result) = rt.call(Value::Builtin(name), vec![Value::Char(c)], site).unwrap() else {
+                panic!("letter classification must return Boolean");
+            };
+            if result { results[code as usize] |= 1 << index; }
+        }
+    }
+    std::io::stdout().lock().write_all(&results).unwrap();
+}
+"#;
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("letter-properties{}", std::env::consts::EXE_SUFFIX));
+    build::build(rust, &binary, true).unwrap();
+    let output = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout.len(), expected.len());
+    for (code, (actual, expected)) in output.stdout.iter().zip(&expected).enumerate() {
+        assert_eq!(actual, expected, "U+{code:04X} letter property flags");
+    }
+}

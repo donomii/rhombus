@@ -92,3 +92,14 @@ every S record has an F override and excludes the locale-sensitive T records.
 The complete `licenses/Unicode-3.0.txt` notice accompanies exported projects.
 No upstream implementation code is copied. Public data source:
 https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt
+
+
+`crates/runtime/src/letter_data.rs` packs the Alphabetic, Lowercase and Uppercase
+derived property ranges from the public Unicode 16.0.0 Character Database
+(Copyright © 2024 Unicode, Inc.), under Unicode License V3. Our optional
+standard-library-only `tools/generate_letter_properties.rs` checks source counts,
+rejects overlapping records within each property and merges equal adjacent
+flag ranges. The complete `licenses/Unicode-3.0.txt` notice accompanies the
+embedded table in exported projects. No upstream implementation code is copied.
+Public data source:
+https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt
