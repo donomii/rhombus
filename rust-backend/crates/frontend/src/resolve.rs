@@ -444,6 +444,13 @@ impl Resolver<'_> {
         }
         Ok(true)
     }
+    fn bitwise_operator(&self, op: &str, span: Span) -> Result<(), Diagnostic> {
+        if op.starts_with("bits.") && self.scopes.iter().rev().any(|s| s.contains_key("bits")) {
+            return Err(Diagnostic::new(span,
+                "bits is shadowed by an expression binding; custom qualified bitwise operators are not implemented"));
+        }
+        Ok(())
+    }
     fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
         if !PRIMITIVE_ANNOTATIONS.contains(&name) {
             return Err(Diagnostic::new(span, "unsupported primitive annotation"));
@@ -488,7 +495,10 @@ impl Resolver<'_> {
                     self.expr(&x.value)?;
                 }
             }
-            ExprKind::Unary { value, .. } => self.expr(value)?,
+            ExprKind::Unary { op, value } => {
+                self.bitwise_operator(op, expr.span)?;
+                self.expr(value)?;
+            }
             ExprKind::RangeFrom { start } => self.expr(start)?,
             // Pattern names in a test neither refer to nor create lexical bindings.
             ExprKind::Matches { value, .. } => self.expr(value)?,
@@ -506,7 +516,8 @@ impl Resolver<'_> {
                 self.expr(value)?;
                 self.annotation(annotation, *annotation_span)?;
             }
-            ExprKind::Binary { left, right, .. } => {
+            ExprKind::Binary { op, left, right } => {
+                self.bitwise_operator(op, expr.span)?;
                 self.expr(left)?;
                 self.expr(right)?;
             }

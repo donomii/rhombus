@@ -461,6 +461,20 @@ impl Parser {
         Ok((literal, start.through(token.span)))
     }
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
+        if self.bitwise_name() == Some("bits.not") {
+            let start = self.bump().span;
+            self.bump();
+            self.bump();
+            let value = Box::new(self.expr(26)?);
+            self.bitwise_precedence("bits.not", &[&value])?;
+            return Ok(Expr {
+                span: start.through(value.span),
+                kind: ExprKind::Unary {
+                    op: "bits.not".into(),
+                    value,
+                },
+            });
+        }
         let token = self.bump();
         let start = token.span;
         Ok(match token.kind {
@@ -491,6 +505,7 @@ impl Parser {
             },
             Kind::Op(op) if matches!(op.as_str(), "-" | "+" | "!") => {
                 let value = Box::new(self.expr(if op == "!" { 35 } else { 51 })?);
+                self.bitwise_precedence(&op, &[&value])?;
                 Expr {
                     span: start.through(value.span),
                     kind: ExprKind::Unary { op, value },
@@ -586,9 +601,28 @@ impl Parser {
             )),
         }
     }
+    // Qualified native word operators occupy three ordinary reader tokens.
+    fn bitwise_name(&self) -> Option<&'static str> {
+        let tokens = self.tokens.get(self.pos..self.pos.checked_add(3)?)?;
+        match (&tokens[0].kind, &tokens[1].kind, &tokens[2].kind) {
+            (Kind::Ident(prefix), Kind::Dot, Kind::Ident(name)) if prefix == "bits" => {
+                match name.as_str() {
+                    "and" => Some("bits.and"),
+                    "or" => Some("bits.or"),
+                    "xor" => Some("bits.xor"),
+                    "not" => Some("bits.not"),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
     // Negated membership and type tests combine ! with the following name,
     // preserving in's existing role in for headers.
     fn infix(&self) -> Option<(String, usize)> {
+        if let Some(op) = self.bitwise_name().filter(|op| *op != "bits.not") {
+            return Some((op.into(), 3));
+        }
         if self.op("!") {
             if let Some(Token {
                 kind: Kind::Ident(name),
@@ -667,6 +701,7 @@ impl Parser {
             for _ in 0..width {
                 self.bump();
             }
+            self.bitwise_precedence(&op, &[&left])?;
             let type_test = matches!(op.as_str(), "is_a" | "!is_a");
             let pattern_test = matches!(op.as_str(), "matches" | "!matches");
             if op == "::" {
@@ -760,6 +795,7 @@ impl Parser {
         if op == "compose" {
             self.compose_precedence(&left, &right)?;
         }
+        self.bitwise_precedence(&op, &[&left, &right])?;
         self.range_order_precedence(&op, &left, &right)?;
         Ok(Expr {
             span: start.through(right.span),
@@ -769,6 +805,36 @@ impl Parser {
                 right: Box::new(right),
             },
         })
+    }
+    fn bitwise_precedence(&self, op: &str, operands: &[&Expr]) -> Result<(), Diagnostic> {
+        // The public order is partial, not a single Pratt ladder. This initial
+        // subset models the bitwise family internally and requires explicit
+        // grouping at its boundary with every other operator family.
+        for operand in operands {
+            let family = match &operand.kind {
+                ExprKind::Binary { op, .. } => Some(op.starts_with("bits.")),
+                ExprKind::Unary { op, value } => {
+                    if matches!(op.as_str(), "+" | "-") && matches!(value.kind, ExprKind::Number(_))
+                    {
+                        None // A signed numeric literal is an atomic operand.
+                    } else {
+                        Some(op.starts_with("bits."))
+                    }
+                }
+                ExprKind::RangeFrom { .. }
+                | ExprKind::Checked { .. }
+                | ExprKind::TypeTest { .. }
+                | ExprKind::Matches { .. } => Some(false),
+                _ => None,
+            };
+            if family.is_some_and(|bitwise| bitwise != op.starts_with("bits."))
+                && !self.parenthesized(operand.span)
+            {
+                return Err(Diagnostic::new(operand.span,
+                    "bitwise operators mixed with another operator family require explicit parentheses"));
+            }
+        }
+        Ok(())
     }
     fn range_order_precedence(
         &self,
@@ -1350,6 +1416,8 @@ fn binding_power(op: &str) -> Option<(u8, bool, bool)> {
         "compose" => (1, false, false),
         "||" => (10, false, false),
         "&&" => (20, false, false),
+        "bits.or" | "bits.xor" => (22, false, false),
+        "bits.and" => (24, false, false),
         "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "!in" | "is_a" | "!is_a" | "matches"
         | "!matches" | ".=" | ".!=" | ".<" | ".<=" | ".>" | ".>=" => (30, false, true),
         ".." | "..=" => (35, false, true),

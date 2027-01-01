@@ -3017,10 +3017,89 @@ fn bit_inspection_functions_resolve_values_calls_splices_and_shadowed_prefixes()
         "bits",
         "bits.unknown(1)",
         "bits.length(missing)",
-        "5 bits.and 3",
-        "bits.not 3",
         "5 bits.(<<) 2",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
+}
+
+#[test]
+fn qualified_bitwise_operators_parse_internal_precedence_associativity_and_spans() {
+    let expr = expression("bits.not 3 bits.and 7 bits.or 2 bits.xor 1");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.xor");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.or");
+    let ExprKind::Binary { op, left, .. } = left.kind else {
+        panic!()
+    };
+    assert_eq!(op, "bits.and");
+    assert!(matches!(left.kind, ExprKind::Unary { ref op, .. } if op == "bits.not"));
+    let expr = expression("bits.not (bits.not 3)");
+    assert_eq!(expr.span.start, 0);
+    assert_eq!(expr.span.end, 21);
+    for source in [
+        "-1 bits.and -2",
+        "bits.not -1",
+        "1 bits /* comment */ . and 2",
+        "bits.length(1 bits.or 2)",
+        "(1 bits.and 3) == 1",
+        "1 bits.and (2 + 3)",
+        "(1 + 2) bits.or 4",
+        "-(1 bits.or 2)",
+        "(1 bits.or 2) :: Int",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn bitwise_mixing_shadowed_prefixes_and_malformed_operators_are_explicit_diagnostics() {
+    for source in [
+        "1 bits.and 2 + 3",
+        "1 + 2 bits.and 3",
+        "bits.not (1 + 2) + 3",
+        "1 bits.or 2 == 3",
+        "1 == 2 bits.or 3",
+        "1 bits.or 2 && #true",
+        "#false || 1 bits.and 2",
+        "bits.not !1",
+        "!(bits.not 1) bits.or 2",
+        "1 bits.or 2 :: Int",
+        "1 bits.and 2 is_a Int",
+        "1 bits.and 2 .. 3",
+        "-bits.not 1",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(error.message.contains("parentheses"), "{source}: {error}");
+    }
+    for source in [
+        "def bits = 1\n1 bits.and 2",
+        "1 bits.or 2\ndef bits = 1",
+        "fun f(bits): bits.not 1",
+        "import \"user.rhm\" as bits\n1 bits.xor 2",
+    ] {
+        let error = check(source).unwrap_err();
+        assert!(
+            error.message.contains("bits is shadowed"),
+            "{source}: {error}"
+        );
+    }
+    for source in [
+        "bits.not",
+        "1 bits.and",
+        "bits.and 1",
+        "1 bits.not 2",
+        "bits.and(1, 2)",
+        "1 bits.(<<) 2",
+        "1 bits.(?) 0",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let error = check(&format!("{}1", "bits.not ".repeat(200))).unwrap_err();
+    assert!(error.message.contains("nesting"), "{error}");
 }

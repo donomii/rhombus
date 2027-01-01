@@ -5610,3 +5610,57 @@ fn bit_namespace_arity_and_contract_checks_apply_even_to_empty_callbacks_and_fie
         assert!(rt.call(Value::Builtin("bits.field"), args, SITE).is_err());
     }
 }
+
+#[test]
+fn bitwise_operators_match_signed_integer_logic_and_arbitrary_precision_identities() {
+    for a in [-65537_i64, -256, -3, -2, -1, 0, 1, 2, 3, 255, 65536] {
+        assert!(unary("bits.not", n(&a.to_string()), SITE)
+            .unwrap()
+            .equals(&n(&(!a).to_string())));
+        for b in [-256_i64, -2, -1, 0, 1, 2, 255, 65537] {
+            for (name, expected) in [("bits.and", a & b), ("bits.or", a | b), ("bits.xor", a ^ b)] {
+                assert!(binary(name, n(&a.to_string()), n(&b.to_string()), SITE)
+                    .unwrap()
+                    .equals(&n(&expected.to_string())));
+            }
+        }
+    }
+    let huge = op("**", "2", "4096");
+    let complement = unary("bits.not", huge.clone(), SITE).unwrap();
+    assert!(binary("bits.and", huge.clone(), complement.clone(), SITE)
+        .unwrap()
+        .equals(&n("0")));
+    assert!(binary("bits.or", huge.clone(), complement.clone(), SITE)
+        .unwrap()
+        .equals(&n("-1")));
+    assert!(binary("bits.xor", huge.clone(), complement.clone(), SITE)
+        .unwrap()
+        .equals(&n("-1")));
+    assert!(unary("bits.not", complement, SITE).unwrap().equals(&huge));
+}
+
+#[test]
+fn bitwise_contracts_reject_non_exact_integers_with_operator_source_locations() {
+    for invalid in [
+        n("1.0"),
+        n("-0.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::list(vec![]),
+        Value::string("1"),
+    ] {
+        let error = unary("bits.not", invalid.clone(), SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        for name in ["bits.and", "bits.or", "bits.xor"] {
+            for (a, b) in [(invalid.clone(), n("0")), (n("0"), invalid.clone())] {
+                let error = binary(name, a, b, SITE).err().unwrap().to_string();
+                assert!(error.contains("unit.rhm:3:7"), "{error}");
+            }
+        }
+    }
+}

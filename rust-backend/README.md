@@ -1824,7 +1824,9 @@ No third-party dependencies are used in this frontend.
 Currently parsed: optional `#lang rhombus`; decimal, hexadecimal, octal and binary
 numbers, rational and signed numeric literals, `#inf`, `#neginf`, and `#nan`; strings and `Char"…"` characters; quoted symbol/keyword literals (`#'name`, `#'~name`); `#true`, `#false`, `#void`;
 lists with `&` construction splices; indexing and selected method calls;
-arithmetic and comparison operators; `matches`/`!matches` binding tests, primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
+arithmetic and comparison operators; qualified `bits.and`/`bits.or`/`bits.xor`
+and prefix `bits.not` operators with explicit grouping at other operator-family
+boundaries; `matches`/`!matches` binding tests, primitive `is_a`/`!is_a` predicates and `::` expression checks; short-circuit and `compose` operators; `def` and
 `def mutable`; sequential `let` and `let mutable`; binding patterns as described
 above; assignment; named/anonymous positional functions with trailing
 `= expression` defaults, parameter patterns and a final `& pattern` rest; ordered
@@ -2497,8 +2499,8 @@ Rhombus language limit or a general fallible-allocation guarantee.
 These are first-class namespace functions supporting aliases, imports,
 composition, callbacks, positional splices, and native tail transfers. They are
 not methods on arbitrary receiver values. Lexical bindings, including import
-aliases, shadow the `bits` prefix. Bitwise operators (`bits.and`, `bits.or`,
-`bits.xor`, `bits.not`, shifts, and bit tests) remain unsupported. See the public
+aliases, shadow the `bits` prefix. The four bitwise logical operators are described below; shifts and bit tests
+remain unsupported. See the public
 [Rhombus Number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
 `examples/bit-inspection.rhm` covers signed and large exact integers,
 imports, effects, callbacks, and tail transfers, and is registered in the optional
@@ -2507,3 +2509,50 @@ arbitrary-precision positions beyond machine size. Those extreme cases are
 excluded from the reference suite because the local public reference did not
 complete them within a bounded development check. Native runtime tests also
 cover mask-budget boundaries.
+
+
+## Qualified bitwise logical operators
+
+The parser and native runtime support infix `bits.and`, `bits.or`, `bits.xor`,
+and prefix `bits.not` over exact integers. They operate on a semi-infinite
+two's-complement representation, including negative and arbitrary-precision
+integers, without floating-point conversion. Inexact integers, fractional
+rationals, and nonnumeric values are rejected with source-located errors.
+
+```rhombus
+check 5 bits.and 3 ~is 1
+check -1 bits.xor 255 ~is -256
+check bits.not 3 ~is -4
+check bits.not 3 bits.and 7 ~is 4
+check 1 bits.or 2 bits.and 4 ~is 1
+check (5 bits.and 3) == 1 ~is #true
+```
+
+Within this family, negation binds before conjunction, which binds before
+both disjunction and exclusive-or. Infix operators associate to the left.
+Signed numeric literals are accepted as operands. Qualified names may contain
+ordinary whitespace or comments between their tokens. Calls, indexing, and list
+properties remain available as operands; both binary operands are evaluated
+left to right before integer validation.
+
+This initial subset requires explicit parentheses when mixing bitwise and other
+operator families, including comparisons and annotations. The public operator
+order is a partial order with some additional valid unparenthesized combinations;
+those combinations are deliberately diagnosed here rather than assigned a
+conflicting total precedence. Use `(a bits.and b) == c`, `(a + b) bits.or c`,
+`bits.not (a + b)`, or `(a bits.or b) :: Int`.
+
+These names are operators, not first-class namespace functions. Wrap them in a
+function for callbacks or exports, as in `fun mask(n): n bits.and 255`.
+Custom operator namespaces and aliases are not supported. If any lexical
+expression binding shadows the `bits` prefix, including a forward binding or
+import alias, native operator use is conservatively rejected. Ordinary
+`bits.length`/`bits.field` function calls retain their existing namespace-shadowing
+behavior. Shifts, bit tests, custom operators, and the full operator-order lattice
+remain gaps. No static annotation information is attached to operator results.
+
+`examples/bitwise-operators.rhm` covers signed and large integers, internal
+precedence, grouping, imports, callbacks, effects, and tail transfers through
+wrapper functions; it is registered in the optional reference suite. References:
+the public [Number documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+and [operator-order documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/meta/operator-order.scrbl).

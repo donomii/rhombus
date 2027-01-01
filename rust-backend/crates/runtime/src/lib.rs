@@ -1346,6 +1346,10 @@ fn check_annotation_context(
 pub fn unary(op: &str, value: Value, site: Site) -> Result<Value> {
     let result = match op {
         "!" => Ok(Value::Bool(!value.truthy())),
+        "bits.not" => value
+            .as_number()
+            .and_then(|n| n.bitwise_not())
+            .map(Value::Number),
         "+" => value.as_number().map(|_| value.clone()),
         "-" => value.as_number().map(|n| Value::Number(n.negate())),
         _ => Err(Error::new(format!("unsupported unary operator {op}"))),
@@ -1358,6 +1362,10 @@ pub fn binary(op: &str, left: Value, right: Value, site: Site) -> Result<Value> 
 }
 fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
     match op {
+        "bits.and" | "bits.or" | "bits.xor" => left
+            .as_number()?
+            .bitwise_binary(op, right.as_number()?)
+            .map(Value::Number),
         ".." | "..=" => Ok(Value::Range(Rc::new(range::Range::new(
             &left,
             &right,
