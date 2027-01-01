@@ -245,6 +245,9 @@ impl Value {
                 | "String.normalize_nfkd"
                 | "math.abs"
                 | "math.sqrt"
+                | "math.sin"
+                | "math.cos"
+                | "math.tan"
                 | "math.floor"
                 | "math.ceiling"
                 | "math.round"
@@ -408,6 +411,9 @@ impl<'a> Runtime<'a> {
                 ("max", "math.max"),
                 ("abs", "math.abs"),
                 ("sqrt", "math.sqrt"),
+                ("sin", "math.sin"),
+                ("cos", "math.cos"),
+                ("tan", "math.tan"),
                 ("floor", "math.floor"),
                 ("ceiling", "math.ceiling"),
                 ("round", "math.round"),
@@ -776,6 +782,13 @@ impl<'a> Runtime<'a> {
                 } else {
                     selected.clone()
                 }))
+            }
+            "math.sin" | "math.cos" | "math.tan" => {
+                arity(&args, 1)?;
+                args[0]
+                    .as_number()?
+                    .trigonometric(&name[5..])
+                    .map(Value::Number)
             }
             "math.sqrt" => {
                 arity(&args, 1)?;

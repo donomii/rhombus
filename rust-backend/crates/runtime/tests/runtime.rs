@@ -6115,3 +6115,97 @@ fn square_root_native_contracts_and_callback_arity_are_source_located() {
         assert!(error.to_string().starts_with("unit.rhm:3:7:"));
     }
 }
+
+#[test]
+fn real_trigonometry_preserves_exact_zero_and_inexact_special_values() {
+    use number::Number;
+    for (name, operation) in [
+        ("sin", f64::sin as fn(f64) -> f64),
+        ("cos", f64::cos),
+        ("tan", f64::tan),
+    ] {
+        let exact = Number::parse("0").unwrap().trigonometric(name).unwrap();
+        assert!(exact.equals(&Number::integer(usize::from(name == "cos"))));
+        for input in [
+            0.0,
+            -0.0,
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            let Number::Inexact(actual) = Number::Inexact(input).trigonometric(name).unwrap()
+            else {
+                panic!()
+            };
+            let expected = operation(input);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{name}({input})");
+            }
+        }
+        for source in ["1/2", "-1/2", "1", "-1", "1e200"] {
+            let input = Number::parse(source).unwrap();
+            let Number::Inexact(actual) = input.trigonometric(name).unwrap() else {
+                panic!()
+            };
+            assert_eq!(actual.to_bits(), operation(input.as_f64()).to_bits());
+        }
+        let huge = Number::Exact(num_rational::BigRational::from_integer(
+            num_bigint::BigInt::from(10u8).pow(400),
+        ));
+        let Number::Inexact(actual) = huge.trigonometric(name).unwrap() else {
+            panic!()
+        };
+        assert!(actual.is_nan());
+        let tiny = Number::Exact(num_rational::BigRational::new(
+            num_bigint::BigInt::from(-1),
+            num_bigint::BigInt::from(10u8).pow(400),
+        ));
+        let Number::Inexact(actual) = tiny.trigonometric(name).unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual.to_bits(), operation(-0.0).to_bits());
+    }
+    assert!(Number::integer(0).trigonometric("unknown").is_err());
+}
+
+#[test]
+fn trigonometric_native_functions_validate_unary_callbacks_and_source_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["sin", "cos", "tan"] {
+        let namespace = rt.get(env, "math", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        assert!(rt
+            .call(function.clone(), vec![n("0")], SITE)
+            .unwrap()
+            .equals(&n(if name == "cos" { "1" } else { "0" })));
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .method(Value::list(vec![]), "sort", vec![function.clone()], SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("function accepting 2 arguments"));
+        for args in [
+            vec![],
+            vec![n("0"), n("1")],
+            vec![Value::string("0")],
+            vec![Value::Bool(false)],
+            vec![Value::list(vec![])],
+        ] {
+            let error = rt.call(function.clone(), args, SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        }
+    }
+}
