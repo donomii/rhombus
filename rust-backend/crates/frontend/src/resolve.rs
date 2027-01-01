@@ -492,6 +492,8 @@ impl Resolver<'_> {
                 member,
                 "make"
                     | "from_int"
+                    | "to_string"
+                    | "snapshot"
                     | "from_list"
                     | "join"
                     | "replace"

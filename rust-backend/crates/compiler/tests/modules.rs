@@ -649,3 +649,26 @@ fn range_operator_patterns_allow_imported_range_names_and_validate_initializer_e
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn immutable_string_snapshot_names_validate_imported_shadows_and_actual_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        temp.0.join("user.rhm"),
+        "fun snapshot(x): x\nexport snapshot",
+    )
+    .unwrap();
+    fs::write(&entry, "import \"user.rhm\" as String\nString.snapshot(1)").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as String\nwhen #false | String.to_string(1)",
+        "import \"user.rhm\" as user\nwhen #false | String.snapshot(user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

@@ -292,6 +292,8 @@ impl Value {
                 | "Char.is_iso_control"
                 | "Range.from"
                 | "String.from_int"
+                | "String.to_string"
+                | "String.snapshot"
                 | "String.from_list"
                 | "String.length"
                 | "String.to_list"
@@ -608,6 +610,8 @@ impl<'a> Runtime<'a> {
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
                 ("from_int", "String.from_int"),
+                ("to_string", "String.to_string"),
+                ("snapshot", "String.snapshot"),
                 ("join", "String.join"),
                 ("replace", "String.replace"),
                 ("split", "String.split"),
@@ -1195,6 +1199,8 @@ impl<'a> Runtime<'a> {
             }
             "String.make"
             | "String.from_int"
+            | "String.to_string"
+            | "String.snapshot"
             | "String.from_list"
             | "String.join"
             | "String.replace"
@@ -1310,7 +1316,7 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
-        if matches!(name, "copy" | "snapshot") {
+        if name == "copy" || (name == "snapshot" && !matches!(receiver, Value::String(_))) {
             arity(&args, 0)?;
             let Value::Box(cell) = receiver else {
                 return Err(Error::new("box copy/snapshot expected a box"));

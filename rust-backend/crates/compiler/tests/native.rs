@@ -6393,3 +6393,54 @@ fn native_range_operator_patterns_preserve_failures_effects_defaults_and_single_
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_immutable_string_snapshots_support_imports_unicode_callbacks_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-snapshots.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native immutable string snapshot checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_immutable_string_snapshots_preserve_errors_effects_and_callback_contracts() {
+    for (source, expected, output) in [
+        ("String.snapshot(1)", "case.rhm:1:1: expected a string", ""),
+        ("String.to_string(#false)", "expected a string", ""),
+        ("String.snapshot()", "expected 1 arguments; got 0", ""),
+        ("\"a\".snapshot(1)", "expected 0 arguments; got 1", ""),
+        ("Function.map(String.to_string, [], [])", "expected a function accepting 2 arguments", ""),
+        ("fun rhs():\n  print(\"rhs\")\n  1\nString.snapshot(rhs())", "expected a string", "rhs"),
+        ("fun once():\n  print(\"once\")\n  \"abc\"\ncheck once().to_string().snapshot() ~is \"abc\"", "", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty(), "{source}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

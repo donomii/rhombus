@@ -3928,3 +3928,30 @@ precedence and 10,000 checked tail calls. No runtime representation, dependency
 or Scheme/Racket execution path is added. Public technical reference:
 [Rhombus range binding operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
 under the component MIT/Apache-2.0 dual license.
+
+
+### Immutable string snapshots and constrained conversion
+
+`String.snapshot(text)` and `String.to_string(text)` are first-class unary
+functions. Immutable string receivers also support `text.snapshot()` and
+`text.to_string()`, with no arguments. These operations return the original
+string and retain its shared storage. They perform no Unicode normalization,
+case conversion, encoding change or new string construction. Existing strings
+above the construction-byte budget remain valid inputs because no output is
+allocated or copied.
+
+Both namespace functions require an actual native String. In contrast, the
+global `to_string` keeps its existing generic conversion behavior. Saved
+functions work with composition, positional splices, callbacks, defaults,
+imports and native checked tail calls; callback arity is validated even for
+empty input lists. Imported or lexical String prefixes retain their existing
+meaning and export checks. User module methods named snapshot/to_string retain
+normal module dispatch, and Box snapshots keep their separate cell semantics.
+
+All currently represented native strings are immutable. MutableString,
+`String.copy`, the general ReadableString protocol and its separate
+`ReadableString.to_string` namespace/annotation remain unsupported. The shared
+fixture is `examples/string-snapshots.rhm`. Public reference:
+[Rhombus string snapshots and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+under the component MIT/Apache-2.0 dual license. This increment adds no dependency,
+runtime file, or Scheme/Racket build/compiler/runtime path.

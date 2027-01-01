@@ -33,6 +33,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             };
         }
         "String.length"
+        | "String.to_string"
+        | "String.snapshot"
         | "String.to_list"
         | "String.to_sequence"
         | "String.upcase"
@@ -154,7 +156,8 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
         | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
         | "normalize_nfkd" | "grapheme_count" | "grapheme_span" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
-        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
+        "to_string" => true,
+        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" | "snapshot" => {
             matches!(receiver, Value::String(_))
         }
         _ => false,
@@ -168,6 +171,11 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     };
     let text = storage.as_ref();
     match name {
+        "snapshot" | "to_string" => {
+            arity(args, 0)?;
+            // All native strings are immutable: retain the original Rc storage.
+            Ok(receiver.clone())
+        }
         "length" => {
             arity(args, 0)?;
             Ok(Value::Number(Number::integer(text.chars().count())))

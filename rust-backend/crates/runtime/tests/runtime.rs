@@ -8444,3 +8444,119 @@ fn range_pattern_mismatches_reject_nonranges_sequences_and_namespace_impostors_w
         }
     }
 }
+
+#[test]
+fn immutable_string_snapshot_and_conversion_retain_storage_without_construction_limits() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for original in [
+        Value::string(""),
+        Value::string("λ🙂e\u{301}\0"),
+        Value::String("x".repeat(16 * 1024 * 1024 + 1).into()),
+    ] {
+        let Value::String(storage) = &original else {
+            panic!()
+        };
+        for (function, method) in [
+            ("String.snapshot", "snapshot"),
+            ("String.to_string", "to_string"),
+        ] {
+            let namespace_result = rt
+                .call(Value::Builtin(function), vec![original.clone()], SITE)
+                .unwrap();
+            let method_result = rt.method(original.clone(), method, vec![], SITE).unwrap();
+            for result in [namespace_result, method_result] {
+                let Value::String(result) = result else {
+                    panic!()
+                };
+                assert!(Rc::ptr_eq(storage, &result));
+            }
+        }
+    }
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let frozen = rt.method(cell.clone(), "snapshot", vec![], SITE).unwrap();
+    assert!(annotation_matches(&frozen, "ImmutableBox").unwrap());
+    rt.assign_box(cell, n("2"), SITE).unwrap();
+    assert!(try_destructure_box(&frozen).unwrap().equals(&n("1")));
+    let again = rt.method(frozen.clone(), "snapshot", vec![], SITE).unwrap();
+    let (Value::Box(a), Value::Box(b)) = (frozen, again) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(&a, &b));
+}
+
+#[test]
+fn immutable_string_snapshot_and_conversion_enforce_contracts_and_unary_callback_metadata() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["snapshot".into(), "to_string".into()]);
+    for name in ["snapshot", "to_string"] {
+        rt.declare(env, name, false);
+        rt.initialize(env, name, Value::Builtin("Function.pass"));
+    }
+    for function in ["String.snapshot", "String.to_string"] {
+        for invalid in [
+            n("1"),
+            Value::Bool(false),
+            Value::Char('a'),
+            Value::Void,
+            Value::list(vec![]),
+            module.clone(),
+        ] {
+            assert!(rt
+                .call(Value::Builtin(function), vec![invalid], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("unit.rhm:3:7: expected a string"));
+        }
+        for args in [vec![], vec![Value::string("a"), Value::string("b")]] {
+            assert!(rt.call(Value::Builtin(function), args, SITE).is_err());
+        }
+        assert!(rt
+            .method(
+                Value::Builtin(function),
+                "map",
+                vec![Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+        let empty = rt
+            .method(
+                Value::Builtin(function),
+                "map",
+                vec![Value::list(vec![])],
+                SITE,
+            )
+            .unwrap();
+        assert!(empty.equals(&Value::list(vec![])));
+    }
+    for method in ["snapshot", "to_string"] {
+        assert!(rt
+            .method(Value::string("a"), method, vec![n("1")], SITE)
+            .is_err());
+        assert!(matches!(
+            rt.method(module.clone(), method, vec![], SITE).unwrap(),
+            Value::Void
+        ));
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("Box.snapshot"),
+            vec![Value::string("a")],
+            SITE
+        )
+        .is_err());
+    let box_value = rt
+        .call(Value::Builtin("Box"), vec![Value::string("a")], SITE)
+        .unwrap();
+    assert!(rt
+        .call(Value::Builtin("String.snapshot"), vec![box_value], SITE)
+        .is_err());
+    assert!(rt
+        .call(Value::Builtin("to_string"), vec![n("7")], SITE)
+        .unwrap()
+        .equals(&Value::string("7")));
+}

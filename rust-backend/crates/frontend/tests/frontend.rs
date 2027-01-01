@@ -4199,3 +4199,32 @@ fn range_operator_patterns_reject_chains_duplicates_missing_bounds_and_bound_dee
         );
     }
 }
+
+#[test]
+fn immutable_string_snapshots_resolve_saved_functions_callbacks_splices_and_shadowing() {
+    for source in [
+        "def f = String.snapshot\nf(\"a\")",
+        "def f = String.to_string\nFunction.map(f, [\"a\"])",
+        "String.snapshot(& [\"a\"])",
+        "String.to_string(& [], \"a\")",
+        "\"λ\".snapshot().to_string()",
+        "fun f(String): String.snapshot(1)",
+        "def String = 1\nString.to_string(2)",
+        "fun f(n, s) :: String: if n == 0 | s.snapshot() | f(n - 1, s.to_string())",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn immutable_string_snapshot_scope_preserves_unsupported_mutable_string_and_alias_protocols() {
+    for source in [
+        "String.copy(\"a\")",
+        "ReadableString.to_string(\"a\")",
+        "MutableString(\"a\")",
+        "String.missing(\"a\")",
+        "fun f(): String.snapshot(missing)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
