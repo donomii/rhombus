@@ -195,7 +195,12 @@ impl Resolver<'_> {
                         }
                     }
                 }
-                StmtKind::Let { pattern, value } => {
+                StmtKind::Let {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    self.binding_annotation(pattern, annotation)?;
                     let mut scope = HashMap::new();
                     for (name, mutable, span) in pattern.bindings() {
                         if defined.contains(name) {
@@ -227,7 +232,15 @@ impl Resolver<'_> {
                     // after its initializer has used the old lexical prefix.
                     self.scopes.push(scope);
                 }
-                StmtKind::Define { value, .. } | StmtKind::Expr(value) => self.expr(value)?,
+                StmtKind::Define {
+                    pattern,
+                    annotation,
+                    value,
+                } => {
+                    self.binding_annotation(pattern, annotation)?;
+                    self.expr(value)?;
+                }
+                StmtKind::Expr(value) => self.expr(value)?,
                 StmtKind::Assign { name, value } => {
                     if !self.lookup(name, stmt.span)? {
                         return Err(Diagnostic::new(
@@ -464,6 +477,22 @@ impl Resolver<'_> {
         if op.starts_with("bits.") && self.scopes.iter().rev().any(|s| s.contains_key("bits")) {
             return Err(Diagnostic::new(span,
                 "bits is shadowed by an expression binding; custom qualified bitwise operators are not implemented"));
+        }
+        Ok(())
+    }
+    fn binding_annotation(
+        &self,
+        pattern: &Pattern,
+        annotation: &Option<PrimitiveAnnotation>,
+    ) -> Result<(), Diagnostic> {
+        if let Some(annotation) = annotation {
+            self.annotation(&annotation.name, annotation.span)?;
+            if pattern.bindings().iter().any(|(_, mutable, _)| *mutable) {
+                return Err(Diagnostic::new(
+                    annotation.span,
+                    "checked mutable binding patterns are not implemented",
+                ));
+            }
         }
         Ok(())
     }

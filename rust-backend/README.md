@@ -73,8 +73,9 @@ distributed executables; see [THIRD_PARTY.md](THIRD_PARTY.md).
   qualified calls and function values.
 * Primitive `is_a`/`!is_a` type tests, including exact/inexact numeric classes,
   truthiness and the supported collection/function/value types. Expression-level
-  `value :: Annotation` checks, positional parameter checks, and single-value
-  function result annotations return the original value or a source-located error.
+  `value :: Annotation` checks, immutable `def`/`let` binding checks, positional
+  parameter checks, and single-value function result annotations preserve the
+  original value or report a source-located error.
 * Unicode character classifications, scalar-to-integer conversion and UTF-8
   lengths, with receiver methods and first-class `Char` namespace functions.
 * Distinct symbol and keyword values (`#'name`, `#'~name`), native conversions,
@@ -154,8 +155,9 @@ rejected. Each export retains the binding visible at that export statement,
 even when a later `let` repeats its name; exported mutable bindings remain live.
 
 Sequential bindings accept the pattern subset described below. An initializer
-produces one value; multiple values and annotations remain unsupported. The
-implementation uses the existing native value-binding model, not Rhombus's full
+produces one value; outer primitive checks on immutable patterns are supported
+as described under checked immutable bindings. Multiple values remain unsupported.
+The implementation uses the existing native value-binding model, not Rhombus's full
 binding-space protocol. Each sequential pattern that binds names allocates one
 arena environment; reclamation remains a runtime gap. See `examples/let.rhm` for
 closures, defaults, mutation, exports and 10,000 tail transfers.
@@ -195,11 +197,11 @@ interpreter in a compiled executable. `examples/binding-patterns.rhm` exercises
 these rules, live module exports and native tail recursion through destructuring.
 
 The same pattern subset is available for positional function parameters, as
-described below. Ordinary parameters additionally accept an outer primitive
-annotation as described under checked positional parameters. General annotation
-patterns, named `List[...]` patterns, multiple
-or non-final rest patterns, repetition bindings, multiple values and extensible
-binding operators remain unsupported. Pattern nesting is limited to 128 levels.
+described below. Immutable `def`/`let` patterns and ordinary parameters additionally
+accept an outer primitive annotation, as described in their checked-binding
+sections. Nested annotations, checked mutable patterns, named `List[...]` patterns,
+multiple or non-final rest patterns, repetition bindings, multiple values and
+extensible binding operators remain unsupported. Pattern nesting is limited to 128 levels.
 The full Rhombus binding-space and static-information protocols remain gaps.
 
 ## Ordered matching and literal patterns
@@ -1279,8 +1281,8 @@ transfer in tail position through its other branches.
 `examples/type-predicates.rhm` covers all supported annotations, numeric boundaries,
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
-qualified, parameterized and combined annotations are rejected. General checked
-bindings, unchecked static annotations (`:~`), converters,
+qualified, parameterized and combined annotations are rejected. Checked mutable
+or nested binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
 
@@ -1314,10 +1316,10 @@ shadow those names are diagnosed. Qualified/parameterized annotations and calls
 immediately following the annotation are rejected by this bounded parser; group
 a checked function before calling it, as in `(f :: Function)(arg)`.
 
-These expression checks, ordinary positional parameter checks, and single-value
-result checks implement runtime predicates only. General checked binding patterns,
-converters, static-information propagation, unchecked `:~`,
-annotation combinations, user-defined annotations and repetition checks remain
+Expression checks, immutable `def`/`let` checks, ordinary positional parameter
+checks, and single-value result checks implement runtime predicates only. Nested
+or checked mutable patterns, converters, static-information propagation, unchecked
+`:~`, annotation combinations, user-defined annotations and repetition checks remain
 gaps. Code requiring those facilities is outside this subset. The public
 [annotation reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
 and public implementation define the reference semantics; no Racket compiler or
@@ -2002,7 +2004,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, general binding annotations, `:~`, annotation combinations,
+converters, nested/mutable binding annotations, `:~`, annotation combinations,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -2402,9 +2404,9 @@ public [Rhombus List documentation source](https://github.com/donomii/rhombus/bl
 ## Nonempty immutable list annotation
 
 `NonemptyList` is supported wherever the native predicate annotation subset is
-accepted: `is_a`/`!is_a`, checked expressions (`::`), ordinary positional parameter
-checks, and single function result annotations. It accepts an immutable list with
-at least one element, including
+accepted: `is_a`/`!is_a`, checked expressions (`::`), immutable `def`/`let` patterns,
+ordinary positional parameter checks, and single function result annotations. It
+accepts an immutable list with at least one element, including
 `[#false]`, `[#void]`, and `[[]]`; it rejects the empty list and all other value
 kinds. This is a constant-time length check and does not traverse, copy, convert,
 or constrain the elements. Successful checks preserve the original shared list
@@ -2420,9 +2422,9 @@ check (singleton(7) :: NonemptyList).first ~is 7
 The existing annotation scope, evaluation order, source errors, and recursion
 limits also apply. Result checks run after the body returns; recursion through a
 checked `NonemptyList` result is an ordinary call subject to the native call-depth
-limit. No static method information is attached. `NonemptyList.of(...)`, general
-checked binding patterns, unchecked `:~` annotations, and user-defined annotations remain
-unsupported. See the public
+limit. No static method information is attached. `NonemptyList.of(...)`, nested
+or checked mutable binding patterns, unchecked `:~` annotations, and user-defined
+annotations remain unsupported. See the public
 [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
 filters, effects, and tail transfers, and is included in the optional reference
@@ -2649,7 +2651,7 @@ bindings. As with result checks, surrounding expression bindings conservatively
 shadow primitive names, including forward and self bindings. No static method
 information is attached. Checked mutable parameter patterns are rejected until
 assignment checks are implemented. Annotated rest parameters, annotations nested
-inside patterns, general checked `def`/`let`/`match` bindings, converters,
+inside patterns, checked `match`/loop bindings, converters,
 compound/user-defined annotations, unchecked `:~`, keyword parameters and
 multiple-value contracts remain unsupported.
 
@@ -2660,3 +2662,58 @@ builds and execution do not invoke Racket. Failure regressions cover explicit an
 defaulted mismatches, pattern ordering, preserved errors and checks on later tail
 entries. Public specification:
 [Rhombus function declarations and expressions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).
+
+## Checked immutable bindings
+
+```rhombus
+def size :: Int = 3
+let [x, y] :: List = [size, size + 1]
+check [x, y] ~is [3, 4]
+def answer :: (Int):
+  let value :: Int = 5
+  value
+```
+
+An immutable `def` or `let` pattern accepts one outer primitive `:: Annotation`
+before `=` or the initializer's block colon. The supported primitive set is the
+same as expression and function-header checks. The annotation constrains the
+whole incoming value; it does not constrain individual destructured elements.
+Names, list patterns (including nested lists and final rest), literals and
+discards are supported. An annotated discard still checks its value.
+
+The initializer runs once. Its result is checked without conversion before the
+pattern is matched and before any of its names are initialized. A failed check
+reports `annotation check failed` at the annotation's source position and stops
+later statements; initializer errors keep their original sites. Successful
+checks preserve exactness, signed zero, NaN bits, callable values and shared
+collection storage. All pattern checks finish before any bound name is
+initialized.
+
+Definitions retain their recursive lexical scope and use-before-initialization
+checks. A sequential `let` initializer and annotation use the preceding lexical
+prefix; shadowing an earlier `let` does not change captured closures. Exports
+retain the same runtime values and scope rules. Initializer calls retain the
+existing ordinary-call behavior, while later body calls can still transfer in
+tail position. Annotation checks within a tail-recursive body run at every
+iteration without accumulating native call frames; the existing arena memory
+reclamation gap remains.
+
+Annotations resolve before initializer-local bindings and before a `let` exposes
+its own names. Surrounding expression bindings conservatively shadow primitive
+names. A `def` also rejects a primitive name bound by itself or by a later `def`
+in that body, following the existing declaration-header policy. No static method
+information is attached. Checked mutable bindings are rejected until assignment
+checks exist. Nested annotations, checked `match`/loop patterns, annotated rest
+parameters, converters, custom/compound annotations, unchecked `:~` and multiple
+values remain unsupported. Parenthesized annotation names are accepted;
+annotations inside a parenthesized binding pattern remain outside this subset.
+
+`examples/binding-annotations.rhm` covers primitive classes, expression/block
+initializers, destructuring, effects, sequential shadowing and closures, exports,
+callbacks, composition, splices and 10,000 tail transfers. It is registered for
+the optional public-reference comparison. Native failure tests cover discarded
+checks, annotation-before-pattern ordering, original initializer errors and
+use-before-initialization. No Racket compiler or runtime is used by native builds
+or execution. Public references:
+[Rhombus checked annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
+and [definitions and sequential bindings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/def.scrbl).

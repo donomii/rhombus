@@ -44,10 +44,24 @@ pub struct Stmt {
 pub enum StmtKind {
     Import(Vec<Import>),
     Export(Vec<(String, Span)>),
-    Define { pattern: Pattern, value: Expr },
-    Let { pattern: Pattern, value: Expr },
-    Assign { name: String, value: Expr },
-    Check { actual: Expr, expected: Expr },
+    Define {
+        pattern: Pattern,
+        annotation: Option<PrimitiveAnnotation>,
+        value: Expr,
+    },
+    Let {
+        pattern: Pattern,
+        annotation: Option<PrimitiveAnnotation>,
+        value: Expr,
+    },
+    Assign {
+        name: String,
+        value: Expr,
+    },
+    Check {
+        actual: Expr,
+        expected: Expr,
+    },
     Expr(Expr),
 }
 
@@ -119,7 +133,7 @@ pub struct Parameter {
     pub default: Option<Expr>,
 }
 
-/// A checked primitive annotation in a function header.
+/// A checked primitive annotation in a binding or function header.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrimitiveAnnotation {
     pub name: String,

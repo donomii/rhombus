@@ -127,6 +127,13 @@ impl Parser {
             let sequential = self.word("let");
             self.bump();
             let pattern = self.pattern()?;
+            let annotation = if self.op("::") {
+                self.bump();
+                let (name, span) = self.primitive_annotation()?;
+                Some(PrimitiveAnnotation { name, span })
+            } else {
+                None
+            };
             let value = if self.op("=") {
                 self.bump();
                 self.expr(0)?
@@ -138,13 +145,21 @@ impl Parser {
                 }
             } else {
                 return Err(self.error(
-                    "expected = or : after a binding pattern; annotations are not yet supported",
+                    "expected = or : after a binding pattern and optional primitive annotation",
                 ));
             };
             if sequential {
-                StmtKind::Let { pattern, value }
+                StmtKind::Let {
+                    pattern,
+                    annotation,
+                    value,
+                }
             } else {
-                StmtKind::Define { pattern, value }
+                StmtKind::Define {
+                    pattern,
+                    annotation,
+                    value,
+                }
             }
         } else if self.word("fun")
             && self
@@ -163,6 +178,7 @@ impl Parser {
                     },
                     span,
                 },
+                annotation: None,
                 value,
             }
         } else if self.word("check") {
