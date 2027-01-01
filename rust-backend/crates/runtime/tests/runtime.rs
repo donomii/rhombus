@@ -8039,3 +8039,129 @@ fn list_namespace_callback_arities_cover_empty_inputs_without_invoking_the_funct
         }
     }
 }
+
+#[test]
+fn list_namespace_callbacks_validate_empty_inputs_and_keep_receiver_types_strict() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, args, expected) in [
+        ("map", vec![Value::Builtin("math.abs")], "[]"),
+        ("for_each", vec![Value::Builtin("math.abs")], "#void"),
+        ("find", vec![Value::Builtin("math.abs")], "#false"),
+        ("find_index", vec![Value::Builtin("math.abs")], "#false"),
+        ("sort", vec![Value::Builtin("math.less")], "[]"),
+        (
+            "contains",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        (
+            "index",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        ("remove", vec![n("1")], "[]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![])];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        for invalid in [
+            Value::string("abc"),
+            namespace.clone(),
+            Value::Builtin("List"),
+        ] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+        if name != "remove" {
+            let mut invalid = vec![Value::list(vec![])];
+            if matches!(name, "contains" | "index") {
+                invalid.push(n("1"));
+            }
+            invalid.push(n("1"));
+            assert!(rt
+                .call(f, invalid, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a function"));
+        }
+    }
+    for (name, args, expected) in [
+        ("contains", vec![n("2")], "#true"),
+        ("contains", vec![n("2.0")], "#false"),
+        ("index", vec![n("2.0"), Value::Builtin("math.equal")], "1"),
+        ("remove", vec![n("2")], "[1, 3, 2]"),
+        ("sort", vec![], "[1, 2, 2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![n("1"), n("2"), n("3"), n("2")])];
+        supplied.extend(args);
+        assert_eq!(rt.call(f, supplied, SITE).unwrap().to_string(), expected);
+    }
+}
+
+#[test]
+fn list_namespace_search_callback_arities_are_checked_even_without_elements() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("map", 2, 2),
+        ("for_each", 2, 2),
+        ("find", 2, 2),
+        ("find_index", 2, 2),
+        ("remove", 2, 2),
+        ("contains", 2, 3),
+        ("index", 2, 3),
+        ("sort", 1, 2),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            assert_eq!(
+                rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+                count >= min && count <= max,
+                "{name}: {count}"
+            );
+        }
+    }
+    for (name, mut args) in [
+        ("map", vec![]),
+        ("for_each", vec![]),
+        ("find", vec![]),
+        ("find_index", vec![]),
+        ("sort", vec![]),
+        ("contains", vec![n("1")]),
+        ("index", vec![n("1")]),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let wrong_arity = if matches!(name, "map" | "for_each" | "find" | "find_index") {
+            "math.expt"
+        } else {
+            "math.abs"
+        };
+        args.insert(0, Value::list(vec![]));
+        args.push(Value::Builtin(wrong_arity));
+        assert!(rt
+            .call(f, args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("function accepting"));
+    }
+}

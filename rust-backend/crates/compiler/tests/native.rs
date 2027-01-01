@@ -5917,3 +5917,58 @@ fn native_list_namespace_operations_keep_list_contracts_bounds_arities_and_evalu
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_namespace_callbacks_preserve_search_sort_imports_constructor_iteration_and_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-namespace-callbacks.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native list namespace callback checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_namespace_callbacks_reject_bad_contracts_and_preserve_failure_effects() {
+    for (source, expected, output) in [
+        ("List.find(\"abc\", math.abs)", "expected a list", ""),
+        ("List.map(math.abs, [1])", "expected a list", ""),
+        ("List.contains([], 1, 7)", "expected a function", ""),
+        ("List.find([], fun (a, b): a)", "function accepting 1 argument", ""),
+        ("List.sort([], math.abs)", "function accepting 2 arguments", ""),
+        ("List.remove([1], 1, print(\"arg\"))", "expected 2 arguments; got 3", "arg"),
+        ("Function.map(List.map, [])", "function accepting 1 argument", ""),
+        ("List.contains(print(\"a\"), print(\"b\"))", "expected a list", "ab"),
+        ("fun f(x):\n  println(x)\n  if x == 2 | error(\"callback failed\") | x\nList.map([1, 2, 3], f)", "callback failed", "1\n2\n"),
+        ("fun less(a, b):\n  print(\"cmp\")\n  error(\"sort failed\")\nList.sort([2, 1, 3], less)", "sort failed", "cmp"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

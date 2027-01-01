@@ -323,7 +323,12 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "List.get"
+                "List.map"
+                | "List.for_each"
+                | "List.find"
+                | "List.find_index"
+                | "List.remove"
+                | "List.get"
                 | "List.add"
                 | "List.delete"
                 | "List.take"
@@ -341,13 +346,12 @@ impl Value {
                 | "Range.from_to"
                 | "Range.from_to_inclusive" => Some((2, Some(2))),
                 "math.atan" | "math.log" | "Box.value" => Some((1, Some(2))),
-                "List.sublist" | "List.slice" | "String.substring" | "String.slice" => {
-                    Some((2, Some(3)))
-                }
+                "List.contains" | "List.index" | "List.sublist" | "List.slice"
+                | "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
                 }
-                "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
+                "List.sort" | "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
                 "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
@@ -490,6 +494,14 @@ impl<'a> Runtime<'a> {
             compositions: vec![],
             modules: vec![],
             native_list: Value::native_namespace(&[
+                ("map", "List.map"),
+                ("for_each", "List.for_each"),
+                ("find", "List.find"),
+                ("find_index", "List.find_index"),
+                ("contains", "List.contains"),
+                ("index", "List.index"),
+                ("remove", "List.remove"),
+                ("sort", "List.sort"),
                 ("length", "List.length"),
                 ("get", "List.get"),
                 ("set", "List.set"),
@@ -903,9 +915,11 @@ impl<'a> Runtime<'a> {
             }
             "List" => Ok(Value::list(args)),
             "List.append" => self.method(Value::list(vec![]), "append", args, site),
-            "List.length" | "List.get" | "List.set" | "List.add" | "List.insert"
-            | "List.delete" | "List.reverse" | "List.take" | "List.take_last" | "List.drop"
-            | "List.drop_last" | "List.sublist" | "List.slice" | "List.to_sequence" => {
+            "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
+            | "List.index" | "List.remove" | "List.sort" | "List.length" | "List.get"
+            | "List.set" | "List.add" | "List.insert" | "List.delete" | "List.reverse"
+            | "List.take" | "List.take_last" | "List.drop" | "List.drop_last" | "List.sublist"
+            | "List.slice" | "List.to_sequence" => {
                 // Check namespace arity before removing its explicit receiver.
                 let (required, maximum) = Value::Builtin(name).positional_arity().unwrap();
                 check_arity(&args, required, maximum)?;
