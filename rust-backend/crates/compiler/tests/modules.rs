@@ -434,3 +434,22 @@ fn box_namespace_shadow_imports_validate_actual_exports() {
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn list_accessors_shadow_imports_validate_actual_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun first(x): x\nexport first").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.first([1])").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.last([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.rest([1])",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

@@ -2406,8 +2406,8 @@ and rest construction linear in list length. Inputs are unchanged; rest clones
 element handles and retains ordinary list-allocation behavior. No new list-length
 budget or fallible-allocation guarantee is introduced.
 This does not add mutable lists, the general property protocol, bound method
-values, or the qualified `List.first`/`List.last`/`List.rest` function forms.
-Use the receiver properties above. See `examples/list-properties.rhm` and the
+values, or saved receiver method values. The qualified accessor functions are
+supported as described below. See `examples/list-properties.rhm` and the
 public [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 
 
@@ -3647,3 +3647,25 @@ without compiler/runtime tools in PATH and is included in the optional public
 reference comparison. Regression coverage includes namespace-versus-constructor
 lookup, uninitialized shadows, box-only contracts and empty callback arities.
 Public specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).
+
+
+### First-class list accessors
+
+`List.first(list)`, `List.last(list)`, and `List.rest(list)` are unary,
+first-class functions. All require a nonempty immutable list. They use the same
+operations as the receiver properties: first/last preserve the selected value's
+identity, and rest allocates a new vector sharing the remaining element values.
+First/last take constant time; rest takes linear time in the native vector
+representation. This differs from the public implementation's tree complexity.
+
+Saved functions, exports, positional splices, callbacks, and checked tail calls
+are supported. Bare `List` remains the variadic constructor. Constructor aliases
+and grouped `(List)` values do not acquire namespace members; `(List.first)`
+groups the selected function. Lexical and imported bindings shadow the namespace.
+Other List namespace functions, mutable lists, general binding patterns, and
+static method information remain gaps.
+
+Regression fixture: `examples/list-accessors.rhm`, also checked against the public
+reference implementation. Technical reference: [Rhombus list properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+publicly available under the component's MIT/Apache-2.0 dual license. No source
+was copied and no dependencies were added.

@@ -671,11 +671,13 @@ impl Generator {
         writeln!(code, "{last}\n}}").unwrap();
         code
     }
-    /// A direct Box prefix can name its namespace while ordinary Box values
+    /// Direct Box/List prefixes can name namespaces while ordinary values
     /// remain constructor functions. Runtime lookup preserves lexical shadows.
     fn member_receiver(&mut self, receiver: &Expr, out: &mut String) -> String {
         if let ExprKind::Name(name) = &receiver.kind {
-            if name == "Box" && receiver.span.end - receiver.span.start == name.len() {
+            if matches!(name.as_str(), "Box" | "List")
+                && receiver.span.end - receiver.span.start == name.len()
+            {
                 let value = self.temp();
                 writeln!(
                     out,
