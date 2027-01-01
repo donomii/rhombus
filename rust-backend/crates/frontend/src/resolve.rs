@@ -14,6 +14,7 @@ pub const METHODS: &[&str] = &[
     "add",
     "reverse",
     "map",
+    "filter",
     "find_index",
     "index",
     "remove",
@@ -420,6 +421,7 @@ impl Resolver<'_> {
                             | "iota"
                             | "to_list"
                             | "map"
+                            | "filter"
                             | "for_each"
                             | "find"
                             | "find_index"

@@ -305,6 +305,7 @@ impl Value {
                 | "List.first"
                 | "List.last"
                 | "List.rest"
+                | "List.filter"
                 | "Box.copy"
                 | "Box.snapshot"
                 | "error"
@@ -556,6 +557,7 @@ impl<'a> Runtime<'a> {
                     ("iota", "List.iota"),
                     ("to_list", "List.to_list"),
                     ("map", "List.map"),
+                    ("filter", "List.filter"),
                     ("for_each", "List.for_each"),
                     ("find", "List.find"),
                     ("find_index", "List.find_index"),
@@ -967,6 +969,14 @@ impl<'a> Runtime<'a> {
                 Value::Builtin(name) => Step::Return(
                     if keywords.is_empty() {
                         self.builtin(name, args, site)
+                    } else if name == "List.filter" {
+                        arity(&args, 1).map_err(|e| e.at(site))?;
+                        self.list_filter(
+                            args[0].clone(),
+                            Vec::new(),
+                            std::mem::take(&mut keywords),
+                            site,
+                        )
                     } else if matches!(
                         name,
                         "String.from_int"
@@ -1079,6 +1089,10 @@ impl<'a> Runtime<'a> {
                 // budget before reserving storage or enumerating any elements.
                 let range = range::Range::new(&Value::Number(Number::integer(0)), &args[0], false)?;
                 Ok(Value::list(range.to_list()?))
+            }
+            "List.filter" => {
+                arity(&args, 1)?;
+                self.list_filter(args[0].clone(), Vec::new(), Vec::new(), site)
             }
             "List.append" => self.method(Value::list(vec![]), "append", args, site),
             "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
@@ -1471,6 +1485,58 @@ impl<'a> Runtime<'a> {
             Value::Void
         })
     }
+    fn list_filter(
+        &mut self,
+        receiver: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
+        arity(&args, 0)?;
+        let values = receiver.as_list()?;
+        let (mut keep, mut skip) = (None, None);
+        for (name, predicate) in keywords {
+            let target = match name {
+                "keep" => &mut keep,
+                "skip" => &mut skip,
+                _ => {
+                    return Err(Error::new(format!(
+                        "List.filter does not accept keyword ~{name}"
+                    )))
+                }
+            };
+            if target.is_some() {
+                return Err(Error::new(format!("duplicate keyword argument ~{name}")));
+            }
+            *target = Some(predicate);
+        }
+        // Validate both optional predicates before visiting any element, including
+        // for empty input. Defaults need no callback invocation or allocation.
+        for predicate in [&keep, &skip].into_iter().flatten() {
+            predicate.callback_arity(1)?;
+        }
+        let mut result = Vec::new();
+        for value in values {
+            if let Some(predicate) = &keep {
+                if !self
+                    .call(predicate.clone(), vec![value.clone()], site)?
+                    .truthy()
+                {
+                    continue;
+                }
+            }
+            if let Some(predicate) = &skip {
+                if self
+                    .call(predicate.clone(), vec![value.clone()], site)?
+                    .truthy()
+                {
+                    continue;
+                }
+            }
+            result.push(value.clone());
+        }
+        Ok(Value::list(result))
+    }
     pub fn method_keywords(
         &mut self,
         receiver: Value,
@@ -1481,6 +1547,11 @@ impl<'a> Runtime<'a> {
     ) -> Result<Value> {
         if let Some(function) = self.call_member(&receiver, name, site)? {
             return self.call_keywords(function, args, keywords, site);
+        }
+        if name == "filter" {
+            return self
+                .list_filter(receiver, args, keywords, site)
+                .map_err(|e| e.at(site));
         }
         if matches!(name, "replace" | "trim" | "split") {
             let mut seen = std::collections::HashSet::new();
@@ -1548,6 +1619,9 @@ impl<'a> Runtime<'a> {
         }
         if let Some(result) = string::method(&receiver, name, &args) {
             return result;
+        }
+        if name == "filter" {
+            return self.list_filter(receiver, args, Vec::new(), site);
         }
         match name {
             "to_list" => {

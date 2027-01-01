@@ -387,8 +387,8 @@ closures, imported functions and supported builtins can be callbacks. Receiver
 and argument expressions evaluate before method validation; callback failures
 stop iteration and retain their inner source location. The list is immutable,
 and selected elements retain their identity. Qualified List callback functions
-are described below. Keyword predicates, `filter`, and general sequence callback
-protocols remain gaps.
+and `filter` with keyword predicates are described below. General sequence
+callback protocols remain gaps.
 Existing non-tail depth and environment arena limits still apply.
 
 The behavior follows the public
@@ -3789,7 +3789,7 @@ existing allocation behavior: length/get are constant time, sequence wrapping is
 constant time, and structural copies/concatenation are linear in copied elements.
 No persistent-tree performance or additional allocation budget is promised.
 
-Filter/partition operations, mutable lists, general binding patterns and static
+Partition operations, mutable lists, general binding patterns and static
 method information remain gaps. List builders/conversion are described below.
 Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
 [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
@@ -3825,8 +3825,8 @@ remain unchanged. Ordinary aliased/grouped constructor values retain function
 iteration: `make.map(xs, ys)` with `def make = List` builds paired lists, while
 `List.map(xs, callback)` applies a unary callback to each list element.
 
-`filter` needs keyword predicates and `partition` needs multiple return values;
-both remain unsupported. Mutable lists, saved receiver methods, custom-comparator
+`filter` is described below. `partition` needs multiple return values and remains
+unsupported. Mutable lists, saved receiver methods, custom-comparator
 removal, static method information, and general sequence callback protocols are
 also gaps. Shared fixture: `examples/list-namespace-callbacks.rhm`.
 Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
@@ -4541,3 +4541,29 @@ claiming equality across Unicode versions.
 Public references: [Rhombus character properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
 [Unicode 16 derived properties](https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt)
 and [Unicode 17 version comparison](https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt).
+
+
+### List filtering with keyword predicates
+
+`List.filter(list, ~keep: predicate, ~skip: predicate)` and
+`list.filter(~keep: predicate, ~skip: predicate)` select immutable list elements.
+Both predicates are optional unary functions; defaults keep every element and
+skip none. An element survives when keep returns any value except `#false` and
+skip returns `#false`. Visits
+proceed left to right, keep runs first, and skip is not called for a rejected
+element. Both callback contracts are checked before traversal, including on an
+empty list. Callback failures stop traversal and preserve preceding effects and
+source locations.
+
+The namespace function is first-class and supports imports, positional splices,
+composition and checked tail transfers. Results retain element handles and order;
+inputs remain unchanged. Construction uses a linear native vector and existing
+call-depth limits apply to callbacks. No persistent-tree complexity or additional
+list allocation budget is promised. Saved receiver methods, general user keyword
+parameter declarations and multiple-value `List.partition` remain unsupported.
+
+Shared regression fixture: `examples/list-filter.rhm`, checked against the public
+reference implementation. Technical reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+publicly available under the component MIT/Apache-2.0 dual license. No source was
+copied, no dependencies were added, and no Racket compiler/build/runtime path was
+introduced.

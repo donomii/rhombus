@@ -7476,3 +7476,54 @@ fn native_string_split_options_report_contracts_empty_repetition_and_argument_ef
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_filter_preserves_predicates_imports_identity_splices_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-filter.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list filter checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_filter_rejects_invalid_contracts_before_traversal_and_keeps_callback_failures() {
+    for (source, expected, output) in [
+        ("List.filter()", "expected 1 arguments; got 0", ""),
+        ("List.filter(\"abc\")", "expected a list", ""),
+        ("[].filter(1)", "expected 0 arguments; got 1", ""),
+        ("List.filter([], ~keep: #false)", "expected a function", ""),
+        ("[].filter(~skip: fun (a, b): a)", "function accepting 1 argument", ""),
+        ("List.filter([], ~other: math.abs)", "does not accept keyword ~other", ""),
+        ("fun keep(x): print(\"visited\")\n[1].filter(~keep: keep, ~skip: 7)", "expected a function", ""),
+        ("fun keep(x):\n  print(x)\n  if x == 2 | error(\"keep failed\") | #true\n[1, 2, 3].filter(~keep: keep)", "keep failed", "12"),
+        ("fun skip(x):\n  print(x)\n  if x == 2 | error(\"skip failed\") | #false\nList.filter([1, 2, 3], ~skip: skip)", "skip failed", "12"),
+        ("List.filter(print(\"receiver\"), ~keep: print(\"predicate\"))", "expected a list", "receiverpredicate"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -3783,7 +3783,7 @@ fn list_namespace_callbacks_search_and_sort_resolve_values_and_actual_arguments(
             .contains("unbound"));
     }
     check("List.map([1], math.sum)\nList.for_each([1], println)\nfun f(mutable List): List.map(math.abs)").unwrap();
-    assert!(check("List.filter([])").is_err());
+    check("List.filter([])").unwrap();
     assert!(check("List.partition([], math.abs)").is_err());
 }
 
@@ -4434,4 +4434,25 @@ fn named_call_arguments_preserve_labels_and_resolve_values() {
     })
     .unwrap();
     assert_eq!(seen.into_inner(), ["user.radix"]);
+}
+
+#[test]
+fn list_filter_resolves_native_values_receivers_predicates_and_import_shadows() {
+    check("def select = List.filter\nselect([1], ~keep: math.abs)\n[1].filter(~skip: fun (x): #false)\nfun f(xs) :: List: List.filter(xs, ~keep: math.abs)\nFunction.map(select, [[], [1]])").unwrap();
+    for source in [
+        "List.filter(missing)",
+        "[].filter(~keep: missing)",
+        "[].filter(~skip: missing)",
+        "List.partition([], math.abs)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let program = check("import \"user.rhm\" as List\nList.filter([], ~keep: List.keep)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["List.filter", "List.keep"]);
 }

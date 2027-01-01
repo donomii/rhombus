@@ -10103,3 +10103,103 @@ fn string_split_options_preflight_final_field_count_and_byte_budgets() {
         .unwrap();
     assert!(grouped.equals(&Value::list(vec![Value::string(""), Value::string("")])));
 }
+
+#[test]
+fn list_filter_validates_keywords_and_predicates_on_empty_input() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let filter = rt.member(namespace, "filter", SITE).unwrap();
+    assert_eq!(
+        rt.call(filter.clone(), vec![Value::list(vec![])], SITE)
+            .unwrap()
+            .to_string(),
+        "[]"
+    );
+    for keywords in [
+        vec![("keep", Value::Bool(false))],
+        vec![("skip", Value::Builtin("List.cons"))],
+        vec![("unknown", Value::Builtin("math.abs"))],
+        vec![
+            ("keep", Value::Builtin("math.abs")),
+            ("keep", Value::Builtin("math.abs")),
+        ],
+    ] {
+        let error = rt
+            .call_keywords(
+                filter.clone(),
+                vec![Value::list(vec![])],
+                keywords.clone(),
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("unit.rhm:3:7"), "{error}");
+        assert!(rt
+            .method_keywords(Value::list(vec![]), "filter", vec![], keywords, SITE)
+            .is_err());
+    }
+    assert!(rt.call(filter.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(filter.clone(), vec![Value::Bool(false)], SITE)
+        .is_err());
+    assert_eq!(
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![filter, Value::list(vec![])],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "[]"
+    );
+}
+
+#[test]
+fn list_filter_preserves_truthiness_order_and_shared_elements() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let input = Value::list(vec![n("0"), n("-2"), n("3")]);
+    assert_eq!(
+        rt.call_keywords(
+            Value::Builtin("List.filter"),
+            vec![input.clone()],
+            vec![("keep", Value::Builtin("math.abs"))],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "[0, -2, 3]"
+    );
+    assert_eq!(
+        rt.method_keywords(
+            input.clone(),
+            "filter",
+            vec![],
+            vec![("skip", Value::Builtin("math.abs"))],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "[]"
+    );
+    assert_eq!(input.to_string(), "[0, -2, 3]");
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let result = rt
+        .call(
+            Value::Builtin("List.filter"),
+            vec![Value::list(vec![cell.clone()])],
+            SITE,
+        )
+        .unwrap();
+    if let (Value::List(items), Value::Box(original)) = (result, cell) {
+        if let Value::Box(retained) = &items[0] {
+            assert!(std::rc::Rc::ptr_eq(&original, retained));
+        } else {
+            panic!("expected retained Box");
+        }
+    } else {
+        panic!("expected list and Box");
+    }
+}
