@@ -11,9 +11,9 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
     let supported = match name {
         "to_int" | "is_alphabetic" | "is_lowercase" | "is_uppercase" | "is_numeric"
         | "is_whitespace" | "is_blank" | "is_iso_control" | "is_titlecase" | "is_symbolic"
-        | "is_punctuation" | "is_graphic" | "general_category" | "foldcase" => true,
-        // String.utf8_length retains its existing dispatch and diagnostics.
-        "utf8_length" => matches!(receiver, Value::Char(_)),
+        | "is_punctuation" | "is_graphic" | "general_category" | "foldcase" | "titlecase" => true,
+        // Shared String names retain their existing dispatch and diagnostics.
+        "utf8_length" | "upcase" | "downcase" => matches!(receiver, Value::Char(_)),
         _ => false,
     };
     supported.then(|| call(receiver, name, args))
@@ -25,6 +25,33 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         return Err(Error::new(format!("{name} expected a character")));
     };
     Ok(match name {
+        "upcase" | "downcase" | "titlecase" => {
+            // unicode-case-mapping 1.0.0 supplies Unicode 16 full mappings.
+            // For this pinned data, simple titlecase is a one-scalar title
+            // mapping (otherwise identity); simple lowercase is the first
+            // lowercase scalar (notably dotted I -> i). When full uppercase
+            // expands, a one-scalar title mapping recovers the simple Greek
+            // uppercase form; other expansions leave the character unchanged.
+            // The optional UnicodeData oracle verifies every scalar exactly.
+            let mapped = match name {
+                "downcase" => unicode_case_mapping::to_lowercase(*c)[0],
+                "titlecase" => single_mapping(unicode_case_mapping::to_titlecase(*c)),
+                _ => {
+                    let upper = unicode_case_mapping::to_uppercase(*c);
+                    if upper[1] == 0 {
+                        upper[0]
+                    } else {
+                        single_mapping(unicode_case_mapping::to_titlecase(*c))
+                    }
+                }
+            };
+            Value::Char(if mapped == 0 {
+                *c
+            } else {
+                char::from_u32(mapped)
+                    .ok_or_else(|| Error::new("invalid Unicode simple case table result"))?
+            })
+        }
         "foldcase" => {
             let folded = if let Some(mapped) = unicode_case_mapping::case_folded(*c) {
                 char::from_u32(mapped.get())
@@ -80,4 +107,13 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         )),
         _ => unreachable!(),
     })
+}
+
+// Zero means identity in the pinned crate's case mapping arrays.
+fn single_mapping(mapping: [u32; 3]) -> u32 {
+    if mapping[1] == 0 {
+        mapping[0]
+    } else {
+        0
+    }
 }

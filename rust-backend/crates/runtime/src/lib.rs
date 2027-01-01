@@ -308,6 +308,9 @@ impl Value {
                 | "Char.is_graphic"
                 | "Char.general_category"
                 | "Char.foldcase"
+                | "Char.upcase"
+                | "Char.downcase"
+                | "Char.titlecase"
                 | "Range.from"
                 | "String.from_int"
                 | "String.to_string"
@@ -635,6 +638,9 @@ impl<'a> Runtime<'a> {
                 ("is_graphic", "Char.is_graphic"),
                 ("general_category", "Char.general_category"),
                 ("foldcase", "Char.foldcase"),
+                ("upcase", "Char.upcase"),
+                ("downcase", "Char.downcase"),
+                ("titlecase", "Char.titlecase"),
             ]),
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
@@ -1313,7 +1319,10 @@ impl<'a> Runtime<'a> {
             | "Char.is_punctuation"
             | "Char.is_graphic"
             | "Char.general_category"
-            | "Char.foldcase" => character::native(name, &args),
+            | "Char.foldcase"
+            | "Char.upcase"
+            | "Char.downcase"
+            | "Char.titlecase" => character::native(name, &args),
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()

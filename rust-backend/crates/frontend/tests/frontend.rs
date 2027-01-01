@@ -4308,7 +4308,7 @@ fn character_categories_validate_arguments_and_keep_unsupported_protocols_closed
     for source in [
         "Char.grapheme_break_property(Char\"a\")",
         "Char.is_extended_pictographic(Char\"a\")",
-        "Char.titlecase(Char\"a\")",
+        "Char.grapheme_step(Char\"a\", 0)",
     ] {
         assert!(check(source).is_err());
     }
@@ -4365,5 +4365,24 @@ fn character_foldcase_resolves_first_class_values_receivers_and_import_shadows()
     assert!(check("Char.foldcase(missing)").is_err());
     assert!(check("Char.foldcase(Char\"a\", ~extra: 1)").is_err());
     assert!(check("String.foldcase(\"a\")").is_err());
-    assert!(check("Char.upcase(Char\"a\")").is_err());
+    assert!(check("Char.grapheme_step(Char\"a\", 0)").is_err());
+}
+
+#[test]
+fn character_case_functions_resolve_callbacks_and_shadowed_namespace_imports() {
+    for name in ["upcase", "downcase", "titlecase"] {
+        check(&format!("def convert = Char.{name}\nChar\"a\".{name}()\nconvert(& [Char\"a\"])\n[].map(convert)\n(to_string compose convert)(Char\"a\")\nfun use(c, f = Char.{name}) :: Char: f(c)")).unwrap();
+        let program = check(&format!("import \"user.rhm\" as Char\nChar.{name}(1)")).unwrap();
+        let seen = std::cell::Cell::new(false);
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            assert_eq!(path.join("."), format!("Char.{name}"));
+            seen.set(true);
+            Ok(())
+        })
+        .unwrap();
+        assert!(seen.get());
+        assert!(check(&format!("Char.{name}(missing)")).is_err());
+        assert!(check(&format!("Char.{name}(Char\"a\", ~locale: 1)")).is_err());
+    }
+    assert!(check("String.titlecase(\"a\")").is_err());
 }

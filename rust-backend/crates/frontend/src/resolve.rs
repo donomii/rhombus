@@ -73,6 +73,7 @@ pub const METHODS: &[&str] = &[
     "is_graphic",
     "general_category",
     "foldcase",
+    "titlecase",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -497,6 +498,9 @@ impl Resolver<'_> {
                     | "is_graphic"
                     | "general_category"
                     | "foldcase"
+                    | "upcase"
+                    | "downcase"
+                    | "titlecase"
             ),
             "Symbol" => matches!(
                 member,

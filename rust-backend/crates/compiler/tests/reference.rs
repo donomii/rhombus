@@ -68,6 +68,7 @@ fn native_output_matches_the_public_reference() {
         "character-properties",
         "character-categories",
         "character-foldcase",
+        "character-case",
         // The full controls fixture follows the documented C0/C1 definition;
         // the current public implementation mistakenly calls char-blank?.
         "character-controls/reference",
@@ -140,5 +141,90 @@ fn native_output_matches_the_public_reference() {
         );
         assert_eq!(native.stdout, reference.stdout, "{name}");
         assert_eq!(native.stderr, reference.stderr, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "set RHOMBUS_UNICODE_DATA to public Unicode 16.0.0 UnicodeData.txt"]
+fn exported_simple_character_case_matches_public_unicode_data() {
+    use std::{collections::BTreeMap, fs};
+    let path = std::env::var_os("RHOMBUS_UNICODE_DATA").expect("RHOMBUS_UNICODE_DATA is required");
+    let data = fs::read_to_string(path).unwrap();
+    let mut expected = BTreeMap::new();
+    for line in data.lines().filter(|line| !line.trim().is_empty()) {
+        let fields: Vec<_> = line.split(';').collect();
+        assert_eq!(fields.len(), 15);
+        let code = u32::from_str_radix(fields[0], 16).unwrap();
+        if char::from_u32(code).is_none() {
+            continue;
+        }
+        let mapping = |index: usize, fallback| {
+            if fields[index].is_empty() {
+                fallback
+            } else {
+                u32::from_str_radix(fields[index], 16).unwrap()
+            }
+        };
+        let upper = mapping(12, code);
+        let lower = mapping(13, code);
+        let title = mapping(14, upper);
+        if [upper, lower, title] != [code; 3] {
+            assert!(expected.insert(code, [upper, lower, title]).is_none());
+        }
+    }
+    assert!(expected.len() > 1000, "incomplete UnicodeData input");
+    // A standalone native Rust harness avoids allocating language environments
+    // for every scalar. The shared .rhm fixture separately verifies lowering.
+    let rust = r#"
+use rhombus_rust_runtime::{Runtime, Site, Value};
+fn main() {
+    let mut output = std::io::sink();
+    let mut rt = Runtime::new(&mut output);
+    let site = Site { file: "UnicodeData", line: 1, column: 1 };
+    for code in 0..=0x10ffff {
+        let Some(c) = char::from_u32(code) else { continue; };
+        let mapped = ["Char.upcase", "Char.downcase", "Char.titlecase"].map(|name| {
+            let Value::Char(c) = rt.call(Value::Builtin(name), vec![Value::Char(c)], site).unwrap() else {
+                panic!("case result must be a character");
+            };
+            c as u32
+        });
+        if mapped != [code; 3] {
+            println!("{} {} {} {}", code, mapped[0], mapped[1], mapped[2]);
+        }
+    }
+}
+"#;
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("unicode-data{}", std::env::consts::EXE_SUFFIX));
+    build::build(rust, &binary, true).unwrap();
+    let output = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let mut actual = BTreeMap::new();
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let row: Vec<u32> = line
+            .split_whitespace()
+            .map(|field| field.parse().unwrap())
+            .collect();
+        assert_eq!(row.len(), 4);
+        assert!(actual.insert(row[0], [row[1], row[2], row[3]]).is_none());
+    }
+    assert_eq!(actual.len(), expected.len(), "changed-scalar counts differ");
+    for (code, mapping) in expected {
+        assert_eq!(
+            actual.get(&code),
+            Some(&mapping),
+            "U+{code:04X} simple mappings"
+        );
     }
 }

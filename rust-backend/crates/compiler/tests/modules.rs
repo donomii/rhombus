@@ -837,3 +837,41 @@ fn character_foldcase_retains_import_path_checks_and_namespace_shadowing() {
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn character_case_functions_validate_imported_members_and_shadowed_prefixes() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(
+        &dependency,
+        "def titlecase = Char.titlecase\nexport titlecase",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Char\nChar.titlecase(Char\"a\")",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for name in ["upcase", "downcase"] {
+        fs::write(
+            &entry,
+            format!("import \"user.rhm\" as Char\nwhen #false | Char.{name}(Char\"a\")"),
+        )
+        .unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nChar.upcase(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

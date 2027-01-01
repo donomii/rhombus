@@ -9128,3 +9128,113 @@ fn character_foldcase_enforces_strict_character_contracts_unary_callback_metadat
         .method(Value::Char('A'), "foldcase", vec![Value::Void], SITE)
         .is_err());
 }
+
+#[test]
+fn character_simple_cases_recover_greek_simple_mappings_and_do_not_expand_characters() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (c, upper, lower, title) in [
+        ('a', 'A', 'a', 'A'),
+        ('ß', 'ß', 'ß', 'ß'),
+        ('ẞ', 'ẞ', 'ß', 'ẞ'),
+        ('İ', 'İ', 'i', 'İ'),
+        ('ı', 'I', 'ı', 'I'),
+        ('Σ', 'Σ', 'σ', 'Σ'),
+        ('ς', 'Σ', 'ς', 'Σ'),
+        ('ǆ', 'Ǆ', 'ǆ', 'ǅ'),
+        ('\u{1f80}', '\u{1f88}', '\u{1f80}', '\u{1f88}'),
+        ('\u{1f88}', '\u{1f88}', '\u{1f80}', '\u{1f88}'),
+        ('\u{1fb3}', '\u{1fbc}', '\u{1fb3}', '\u{1fbc}'),
+        ('ﬃ', 'ﬃ', 'ﬃ', 'ﬃ'),
+        ('µ', 'Μ', 'µ', 'Μ'),
+        ('K', 'K', 'k', 'K'),
+        ('ꭰ', 'Ꭰ', 'ꭰ', 'Ꭰ'),
+        ('\0', '\0', '\0', '\0'),
+        ('🙂', '🙂', '🙂', '🙂'),
+        ('\u{1c8a}', '\u{1c89}', '\u{1c8a}', '\u{1c89}'),
+    ] {
+        for (name, expected) in [("upcase", upper), ("downcase", lower), ("titlecase", title)] {
+            let env = rt.scope(None);
+            let ns = rt.get(env, "Char", SITE).unwrap();
+            let function = rt.member(ns, name, SITE).unwrap();
+            assert!(
+                rt.call(function, vec![Value::Char(c)], SITE)
+                    .unwrap()
+                    .equals(&Value::Char(expected)),
+                "{c:?} {name}"
+            );
+            assert!(
+                rt.method(Value::Char(c), name, vec![], SITE)
+                    .unwrap()
+                    .equals(&Value::Char(expected)),
+                "{c:?} .{name}"
+            );
+        }
+    }
+    assert!(rt
+        .method(Value::string("ß"), "upcase", vec![], SITE)
+        .unwrap()
+        .equals(&Value::string("SS")));
+    assert!(rt
+        .method(Value::string("İ"), "downcase", vec![], SITE)
+        .unwrap()
+        .equals(&Value::string("i\u{307}")));
+}
+
+#[test]
+fn character_simple_case_conversions_are_scalar_preserving_and_idempotent_for_every_scalar() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for scalar in 0..=0x10ffff {
+        let Some(c) = char::from_u32(scalar) else {
+            continue;
+        };
+        for name in ["upcase", "downcase", "titlecase"] {
+            let mapped = rt.method(Value::Char(c), name, vec![], SITE).unwrap();
+            assert!(matches!(mapped, Value::Char(_)));
+            let again = rt.method(mapped.clone(), name, vec![], SITE).unwrap();
+            assert!(mapped.equals(&again), "U+{scalar:04X} {name}");
+        }
+    }
+}
+
+#[test]
+fn character_case_namespace_functions_reject_noncharacters_and_validate_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for name in ["upcase", "downcase", "titlecase"] {
+        let env = rt.scope(None);
+        let ns = rt.get(env, "Char", SITE).unwrap();
+        let function = rt.member(ns, name, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![function.clone(), Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+        for bad in [
+            Value::string("a"),
+            n("65"),
+            Value::symbol("a"),
+            Value::Bool(false),
+            Value::Void,
+        ] {
+            let error = rt
+                .call(function.clone(), vec![bad], SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+            assert!(error.contains("expected a character"), "{error}");
+        }
+        for args in [vec![], vec![Value::Char('a'), Value::Char('b')]] {
+            assert!(rt.call(function.clone(), args, SITE).is_err());
+        }
+        assert!(rt
+            .method(Value::Char('a'), name, vec![Value::Void], SITE)
+            .is_err());
+    }
+}

@@ -885,8 +885,8 @@ nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
 This implements the fixed character literal form, patterns, ordering and
 receiver-style `to_int` operation, plus `Char.from_int` as described below.
 Additional Char namespace operations, primitive annotations, classifications and
-simple case folding are described below. Repetitions, Char upcase/downcase/
-titlecase and character grapheme properties remain unsupported. See `examples/characters.rhm` for native
+simple case folding are described below. Repetitions and character grapheme properties remain unsupported; scalar case
+conversions are described in the later character case section. See `examples/characters.rhm` for native
 and optional public-reference checks, including 10,000 tail transfers.
 
 ## Qualified native functions
@@ -2076,9 +2076,9 @@ toolchains and the public Rhombus implementation. Tests use established scalars
 supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
 set plus Tab. No new dependencies or locale settings are involved.
 
-Char upcase/downcase/titlecase conversion, the extended-pictographic predicate
-and grapheme properties remain unsupported. Simple Char.foldcase is supported
-as described in the later character folding section. General categories and titlecase/symbolic/punctuation/graphic
+Char upcase/downcase/titlecase and simple folding are supported as described in
+the later character case sections. The extended-pictographic predicate and
+character grapheme properties remain unsupported. General categories and titlecase/symbolic/punctuation/graphic
 predicates are supported as described in the later Unicode character category
 section. ISO controls are supported as described in the character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
@@ -4031,9 +4031,9 @@ Results for characters newly assigned or reclassified in later Unicode releases
 can differ from newer reference implementations. Existing alphabetic, numeric,
 lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
 tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
-The category source does not change those existing operations. Char upcase,
-downcase and titlecase, extended-pictographic/grapheme-property functions and
-multi-value grapheme stepping remain unsupported.
+The category source does not change those existing operations. Character case
+conversions are described below. Extended-pictographic/grapheme-property
+functions and multi-value grapheme stepping remain unsupported.
 
 `examples/character-categories.rhm` covers all representable categories, receiver
 and namespace forms, imports/shadowing, callbacks and 10,000 checked tail calls;
@@ -4161,8 +4161,8 @@ exports, callbacks, composition, positional splices and checked tail transfers.
 Receivers must be actual Char values. Empty callback inputs still check unary
 arity. Import/lexical shadowing and normal argument effects/source sites retain
 existing behavior. This does not add String.foldcase or reinterpret folding as
-lowercase conversion. Char upcase/downcase/titlecase and locale-sensitive case
-operations remain unsupported.
+lowercase conversion. Char upcase/downcase/titlecase are described below;
+locale-sensitive case operations remain unsupported.
 
 The public Apache-2.0 `unicode-case-mapping` crate by YesLogic is pinned to 1.0.0
 and Unicode 16.0.0 independently of the host Rust toolchain. Its public simple
@@ -4180,3 +4180,60 @@ shadowing, callbacks/splices/composition, defaults and 10,000 checked tail calls
 Native regressions cover errors, source sites and preceding effects. References:
 [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
 and [Unicode simple folding API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).
+
+
+### Simple uppercase, lowercase and titlecase for characters
+
+```rhombus
+check Char.upcase(Char"ǆ") ~is Char"Ǆ"
+check Char"ǆ".titlecase() ~is Char"ǅ"
+check Char.downcase(Char"İ") ~is Char"i"
+check Char.upcase(Char"ß") ~is Char"ß"
+check Char.upcase(Char"\u1f80") ~is Char"\u1f88"
+```
+
+`Char.upcase`, `Char.downcase` and `Char.titlecase` are strict first-class unary
+namespace functions with zero-argument receiver forms. They return one Char
+using Unicode 16.0.0 simple, locale-independent mappings. They accept neither
+strings nor numeric scalar codes. Calls support exports, callbacks, optional
+function defaults, composition, positional splices and checked tail transfers.
+
+These are scalar conversions. Sharp S and ligatures cannot expand, dotted
+capital I downcases to i, and the Greek prosgegrammeni cases retain their simple
+precomposed mappings. A full string uppercase mapping for those Greek characters
+can contain two scalars; taking its first scalar would be incorrect. Titlecase
+handles the titlecase digraphs. NUL, combining marks, emoji, private-use and
+unassigned characters without a simple mapping are unchanged. Existing string
+`.upcase()`/`.downcase()` calls retain their full string behavior and diagnostics;
+String.titlecase, String.foldcase and locale-sensitive conversions remain gaps.
+
+No dependency or table copy is added. The existing pinned Apache-2.0
+`unicode-case-mapping` 1.0.0 crate supplies Unicode 16 full mappings. For that
+pinned data, simple titlecase uses a one-scalar title mapping or identity; simple
+lowercase uses the first lowercase scalar (the only unconditional expansion is
+dotted I); simple uppercase uses a one-scalar uppercase mapping or a one-scalar
+title mapping for the Greek expansion cases, otherwise identity. These precise
+relationships are version-specific and must be revalidated before upgrading the
+crate. Invalid table output reports an error rather than constructing a non-scalar.
+
+The optional exhaustive oracle builds a standalone native Rust harness and
+compares all Unicode scalars exactly against the public Unicode 16 UnicodeData
+simple mapping fields (12/13/14). Set `RHOMBUS_UNICODE_DATA` to a downloaded
+[Unicode 16 UnicodeData.txt](https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt)
+and run from this directory:
+
+```sh
+cargo test -p rhombus-rust-compiler --test reference \
+  exported_simple_character_case_matches_public_unicode_data --locked --offline -- --ignored
+```
+
+This test is optional, reads only the supplied public data file and performs no
+network access. Neither the UCD file nor Racket is needed by the compiler,
+builds or runtime. Normal regressions additionally check idempotence and scalar
+preservation across every Unicode scalar, known exceptional mappings, namespace
+contracts and unchanged string dispatch. `examples/character-case.rhm` covers
+public-reference agreement, imports/shadows, callbacks, errors/effects and 10,000
+checked tail calls. Other Unicode releases can differ for new assignments.
+References: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode special casing](https://www.unicode.org/Public/16.0.0/ucd/SpecialCasing.txt)
+and [the pinned mapping API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/).
