@@ -1363,9 +1363,9 @@ list patterns. Keywords remain distinct from both symbols and strings. A bare
 `Symbol.from_string` and `Keyword.from_string` accept one string with arbitrary
 Unicode content, including spaces, an empty name and NUL. `Keyword.from_symbol`
 accepts one symbol, preserving its character content without a leading `~`.
-Within each supported value kind, equality compares names without normalization;
+For ordinary symbols and keywords, equality compares names without normalization;
 equal names represent the same interned symbol/keyword for the supported
-operations. Values of different kinds are unequal even with the same name.
+operations. Symbols and keywords are unequal even with the same name.
 `<`, `<=`, `>` and `>=` compare names lexically within one kind; mixed-kind
 comparisons are language errors. Membership, list operations and sorting use
 these same equality/comparison rules.
@@ -1383,8 +1383,9 @@ including callback arity checking on empty inputs, defaults, composition,
 splices and tail calls. `examples/symbols-keywords.rhm` covers these forms,
 module-prefix shadowing, Unicode names, patterns and 10,000 tail transfers,
 and runs in the optional public-reference comparison. Uninterned/unreadable
-symbols, generated symbols, identity operators, escaped Shrubbery identifiers,
-annotations, syntax objects, and keyword call/binding protocols remain gaps.
+symbols are supported as described below. Generated symbols, identity operators,
+escaped Shrubbery identifiers, general annotation protocols, syntax objects and
+keyword call/binding protocols remain gaps.
 
 ## Immutable list operations
 
@@ -4038,3 +4039,54 @@ strict type/arity errors, empty callback validation, source sites and one-time
 receiver/argument effects. Public references:
 [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
 and [the Unicode category crate](https://github.com/yeslogic/unicode-general-category).
+
+
+### Uninterned and unreadable symbols
+
+```rhombus
+def unique = Symbol.uninterned_from_string("ready")
+check unique == unique ~is #true
+check unique == Symbol.uninterned_from_string("ready") ~is #false
+check Symbol.unreadable_from_string("ready") == #'ready ~is #false
+def hidden = Symbol.unreadable_from_string("ready")
+check hidden == Symbol.unreadable_from_string("ready") ~is #true
+```
+
+`Symbol.uninterned_from_string` allocates a fresh symbol identity on each call,
+even for an empty name. Assignments, list elements, box contents, callbacks and
+checked argument/result paths retain that identity when cloning the value.
+`Symbol.unreadable_from_string` produces symbols equal only to unreadable symbols
+with exactly the same name. Neither kind equals an ordinary interned symbol,
+each other, a keyword or a string. Names may contain Unicode, combining marks,
+spaces and NUL; no normalization is applied.
+
+Both constructors are strict, first-class unary namespace functions accepting a
+native immutable String. All three symbol kinds satisfy the Symbol annotation
+in every supported contract/probe context. List equality, membership, removal
+and immutable-box equality use the same symbol equality rules. Ordinary symbol
+literal patterns still match only ordinary symbols with the same name.
+
+Strict `<` and `>` compare names across all three symbol kinds. In accordance
+with the public Symbol comparators, `<=` and `>=` accept either actual symbol
+equality or a strict name comparison. Distinct same-name symbols therefore
+satisfy neither `<=` nor `>=`; aliases satisfy both. These relations do not
+provide a total order over distinct same-name identities. Symbols still cannot
+be compared with keywords or strings. Numeric comparisons retain their existing
+rules, including mixed exact/inexact equality for ordering.
+
+`Keyword.from_symbol` accepts any symbol kind and returns the interned keyword
+with that name. `to_string`, printing and `+&` likewise use just the name. Quoted
+list/diagnostic output does not encode symbol identity or unreadability, so it
+cannot reconstruct either property. There is no global symbol interning arena:
+ordinary and unreadable symbols compare immutable names, while uninterned
+symbols compare their shared Rc allocation. The language still lacks `===`,
+generated symbols (`Symbol.gen`), syntax objects and escaped datum readers.
+
+`examples/symbol-kinds.rhm` covers imports/shadows, Unicode and NUL names,
+identity aliases, all equality domains, name ties, annotations, literal probes,
+list/box behavior, saved callbacks, splices/composition and 10,000 checked tail
+transfers; it is also in the optional public differential suite. Native
+regressions preserve source sites, strict type/arity failures and argument
+effects. No dependency or Scheme/Racket build/runtime path is added. Public
+references: [Rhombus symbols](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl)
+and [the public Symbol comparators](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/symbol.rkt).

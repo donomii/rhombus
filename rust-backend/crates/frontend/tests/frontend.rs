@@ -2141,7 +2141,7 @@ fn malformed_symbol_quotation_and_unsupported_keyword_calls_remain_diagnostics()
         "#'\nx",
         "~key",
         "fun f(~key: x): x",
-        "Symbol.uninterned_from_string(\"x\")",
+        "Symbol.gen(\"x\")",
         "Keyword.from_symbol(missing)",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -4311,5 +4311,24 @@ fn character_categories_validate_arguments_and_keep_unsupported_protocols_closed
         "Char.titlecase(Char\"a\")",
     ] {
         assert!(check(source).is_err());
+    }
+}
+
+#[test]
+fn symbol_kind_constructors_resolve_saved_functions_callbacks_and_shadowed_imports() {
+    for name in ["uninterned_from_string", "unreadable_from_string"] {
+        check(&format!("def f = Symbol.{name}\nf(& [\"a\"])\n[].map(f)\n(Keyword.from_symbol compose f)(\"a\")\nfun use(s, f = Symbol.{name}) :: Symbol: f(s)")).unwrap();
+        let program = check(&format!("import \"user.rhm\" as Symbol\nSymbol.{name}(1)")).unwrap();
+        let seen = std::cell::Cell::new(false);
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            assert_eq!(path.join("."), format!("Symbol.{name}"));
+            seen.set(true);
+            Ok(())
+        })
+        .unwrap();
+        assert!(seen.get());
+        assert!(check(&format!("Symbol.{name}(missing)")).is_err());
+        assert!(check(&format!("Symbol.{name}(\"a\", ~extra: 1)")).is_err());
+        assert!(check(&format!("\"a\".{name}()")).is_err());
     }
 }

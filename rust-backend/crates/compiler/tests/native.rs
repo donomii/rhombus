@@ -6564,3 +6564,87 @@ fn native_character_categories_reject_types_wrong_arity_and_preserve_evaluation_
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_symbol_kinds_support_identity_patterns_imports_callbacks_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/symbol-kinds.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native symbol kind checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_symbol_kinds_preserve_type_arity_pattern_errors_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "Symbol.uninterned_from_string(1)",
+            "case.rhm:1:1: expected a string",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(#'ready)",
+            "expected a string",
+            "",
+        ),
+        (
+            "Symbol.uninterned_from_string()",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(print(\"first\"), print(\"second\"))",
+            "expected 1 arguments; got 2",
+            "firstsecond",
+        ),
+        (
+            "Function.map(Symbol.uninterned_from_string, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nSymbol.unreadable_from_string(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "def #'ready = Symbol.uninterned_from_string(\"ready\")",
+            "binding pattern",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(\"ready\") < #'~ready",
+            "comparison expected two symbols or two keywords",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

@@ -75,6 +75,8 @@ pub enum Value {
     String(Rc<str>),
     Char(char),
     Symbol(Rc<str>),
+    UninternedSymbol(Rc<str>),
+    UnreadableSymbol(Rc<str>),
     Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
     Box(Rc<BoxValue>),
@@ -146,6 +148,13 @@ impl Value {
     }
     pub fn symbol(name: &str) -> Self {
         Self::Symbol(name.into())
+    }
+    /// A fresh identity on each construction; clones retain that identity.
+    pub fn uninterned_symbol(name: &str) -> Self {
+        Self::UninternedSymbol(name.into())
+    }
+    pub fn unreadable_symbol(name: &str) -> Self {
+        Self::UnreadableSymbol(name.into())
     }
     pub fn keyword(name: &str) -> Self {
         Self::Keyword(name.into())
@@ -221,7 +230,10 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
             (Self::Char(a), Self::Char(b)) => a == b,
-            (Self::Symbol(a), Self::Symbol(b)) | (Self::Keyword(a), Self::Keyword(b)) => a == b,
+            (Self::Symbol(a), Self::Symbol(b))
+            | (Self::UnreadableSymbol(a), Self::UnreadableSymbol(b))
+            | (Self::Keyword(a), Self::Keyword(b)) => a == b,
+            (Self::UninternedSymbol(a), Self::UninternedSymbol(b)) => Rc::ptr_eq(a, b),
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
@@ -330,6 +342,8 @@ impl Value {
                 | "math.numerator"
                 | "math.denominator"
                 | "Symbol.from_string"
+                | "Symbol.uninterned_from_string"
+                | "Symbol.unreadable_from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
                 "List.cons"
@@ -412,7 +426,9 @@ impl Value {
         match self {
             Self::String(s) => format!("{s:?}"),
             Self::Char(c) => format!("Char{:?}", c.to_string()),
-            Self::Symbol(name) => quoted_name(name, false),
+            Self::Symbol(name) | Self::UninternedSymbol(name) | Self::UnreadableSymbol(name) => {
+                quoted_name(name, false)
+            }
             Self::Keyword(name) => quoted_name(name, true),
             _ => self.to_string(),
         }
@@ -448,7 +464,10 @@ impl fmt::Display for Value {
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
-            Self::Symbol(name) | Self::Keyword(name) => write!(f, "{name}"),
+            Self::Symbol(name)
+            | Self::UninternedSymbol(name)
+            | Self::UnreadableSymbol(name)
+            | Self::Keyword(name) => write!(f, "{name}"),
             Self::Void => write!(f, "#void"),
             Self::Function(_) | Self::Composed(_) => write!(f, "#<function>"),
             Self::Module(_) => write!(f, "#<module>"),
@@ -586,7 +605,11 @@ impl<'a> Runtime<'a> {
                 ],
                 &[("pi", Value::Number(Number::Inexact(std::f64::consts::PI)))],
             ),
-            native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
+            native_symbol: Value::native_namespace(&[
+                ("from_string", "Symbol.from_string"),
+                ("uninterned_from_string", "Symbol.uninterned_from_string"),
+                ("unreadable_from_string", "Symbol.unreadable_from_string"),
+            ]),
             native_keyword: Value::native_namespace(&[
                 ("from_string", "Keyword.from_string"),
                 ("from_symbol", "Keyword.from_symbol"),
@@ -1182,6 +1205,15 @@ impl<'a> Runtime<'a> {
                     Number::Inexact(number.as_f64())
                 }))
             }
+            "Symbol.uninterned_from_string" | "Symbol.unreadable_from_string" => {
+                arity(&args, 1)?;
+                let text = args[0].as_string()?;
+                Ok(if name == "Symbol.uninterned_from_string" {
+                    Value::uninterned_symbol(text)
+                } else {
+                    Value::unreadable_symbol(text)
+                })
+            }
             "Symbol.from_string" | "Keyword.from_string" => {
                 arity(&args, 1)?;
                 let name_value = args[0].as_string()?;
@@ -1193,7 +1225,10 @@ impl<'a> Runtime<'a> {
             }
             "Keyword.from_symbol" => {
                 arity(&args, 1)?;
-                let Value::Symbol(name) = &args[0] else {
+                let (Value::Symbol(name)
+                | Value::UninternedSymbol(name)
+                | Value::UnreadableSymbol(name)) = &args[0]
+                else {
                     return Err(Error::new("expected a symbol"));
                 };
                 Ok(Value::Keyword(name.clone()))
@@ -1750,7 +1785,10 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Char" => matches!(value, Value::Char(_)),
         "String" | "ReadableString" => matches!(value, Value::String(_)),
         "StringNoNull" => matches!(value, Value::String(text) if !text.contains('\0')),
-        "Symbol" => matches!(value, Value::Symbol(_)),
+        "Symbol" => matches!(
+            value,
+            Value::Symbol(_) | Value::UninternedSymbol(_) | Value::UnreadableSymbol(_)
+        ),
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
         "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
@@ -1919,11 +1957,25 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {
             let order = match (&left, &right) {
-                (Value::Symbol(a), Value::Symbol(b)) | (Value::Keyword(a), Value::Keyword(b)) => {
-                    Some(a.cmp(b))
-                }
-                (Value::Symbol(_) | Value::Keyword(_), _)
-                | (_, Value::Symbol(_) | Value::Keyword(_)) => {
+                (
+                    Value::Symbol(a) | Value::UninternedSymbol(a) | Value::UnreadableSymbol(a),
+                    Value::Symbol(b) | Value::UninternedSymbol(b) | Value::UnreadableSymbol(b),
+                )
+                | (Value::Keyword(a), Value::Keyword(b)) => Some(a.cmp(b)),
+                (
+                    Value::Symbol(_)
+                    | Value::UninternedSymbol(_)
+                    | Value::UnreadableSymbol(_)
+                    | Value::Keyword(_),
+                    _,
+                )
+                | (
+                    _,
+                    Value::Symbol(_)
+                    | Value::UninternedSymbol(_)
+                    | Value::UnreadableSymbol(_)
+                    | Value::Keyword(_),
+                ) => {
                     return Err(Error::new(
                         "comparison expected two symbols or two keywords of the same kind",
                     ));
@@ -1938,11 +1990,20 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
                 _ => left.as_number()?.compare(right.as_number()?),
             };
             use std::cmp::Ordering::*;
+            // Symbols with the same spelling can be unequal. As in the public
+            // Symbol comparators, <= and >= require symbol equality at a tie;
+            // strict ordering still compares names across all symbol kinds.
+            let equal = match &left {
+                Value::Symbol(_) | Value::UninternedSymbol(_) | Value::UnreadableSymbol(_) => {
+                    left.equals(&right)
+                }
+                _ => order == Some(Equal),
+            };
             Ok(Value::Bool(match op {
                 "<" => order == Some(Less),
-                "<=" => matches!(order, Some(Less | Equal)),
+                "<=" => order == Some(Less) || equal,
                 ">" => order == Some(Greater),
-                _ => matches!(order, Some(Greater | Equal)),
+                _ => order == Some(Greater) || equal,
             }))
         }
         "+&" => Ok(Value::string(&(left.to_string() + &right.to_string()))),

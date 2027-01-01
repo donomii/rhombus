@@ -496,7 +496,10 @@ impl Resolver<'_> {
                     | "is_graphic"
                     | "general_category"
             ),
-            "Symbol" => member == "from_string",
+            "Symbol" => matches!(
+                member,
+                "from_string" | "uninterned_from_string" | "unreadable_from_string"
+            ),
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "ReadableString" => member == "to_string",
             "String" => matches!(

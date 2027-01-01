@@ -8783,3 +8783,139 @@ fn character_category_functions_enforce_unary_callbacks_types_and_source_sites()
             .is_err());
     }
 }
+
+#[test]
+fn symbol_kinds_preserve_alias_identity_and_separate_name_equality_domains() {
+    for name in ["", "ready", "λ🙂", "e\u{301}", "é", "a\0b", "~name", "a b"] {
+        let interned = Value::symbol(name);
+        let unique = Value::uninterned_symbol(name);
+        let hidden = Value::unreadable_symbol(name);
+        assert!(interned.equals(&Value::symbol(name)));
+        assert!(hidden.equals(&Value::unreadable_symbol(name)));
+        assert!(!unique.equals(&Value::uninterned_symbol(name)));
+        for (index, value) in [&interned, &unique, &hidden].into_iter().enumerate() {
+            assert!(value.equals(&value.clone()));
+            assert!(annotation_matches(value, "Symbol").unwrap());
+            assert!(!annotation_matches(value, "Keyword").unwrap());
+            assert_eq!(value.to_string(), name);
+            assert!(!value.equals(&Value::keyword(name)));
+            for (other_index, other) in [&interned, &unique, &hidden].into_iter().enumerate() {
+                assert_eq!(value.equals(other), index == other_index);
+            }
+            let alias = check_annotation(value.clone(), "Symbol", SITE).unwrap();
+            let alias = check_result_annotation(alias, "Symbol", SITE).unwrap();
+            assert!(value.equals(&alias));
+            assert!(Value::list(vec![value.clone()]).equals(&Value::list(vec![alias])));
+        }
+        let distinct = Value::uninterned_symbol(name);
+        assert!(!Value::list(vec![unique.clone()]).equals(&Value::list(vec![distinct])));
+        assert!(!Value::unreadable_symbol("é").equals(&Value::unreadable_symbol("e\u{301}")));
+    }
+}
+
+#[test]
+fn symbol_kinds_compare_names_without_collapsing_identity_or_mixing_value_domains() {
+    for left in [
+        Value::symbol("λ"),
+        Value::uninterned_symbol("λ"),
+        Value::unreadable_symbol("λ"),
+    ] {
+        for right in [
+            Value::symbol("λ"),
+            Value::uninterned_symbol("λ"),
+            Value::unreadable_symbol("λ"),
+        ] {
+            for (operator, expected) in [
+                ("<", false),
+                (">", false),
+                ("<=", left.equals(&right)),
+                (">=", left.equals(&right)),
+            ] {
+                assert!(binary(operator, left.clone(), right.clone(), SITE)
+                    .unwrap()
+                    .equals(&Value::Bool(expected)));
+            }
+        }
+        for right in [
+            Value::symbol("🙂"),
+            Value::uninterned_symbol("🙂"),
+            Value::unreadable_symbol("🙂"),
+        ] {
+            assert!(binary("<", left.clone(), right.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+            assert!(binary(">", right, left.clone(), SITE)
+                .unwrap()
+                .equals(&Value::Bool(true)));
+        }
+        for other in [
+            Value::keyword("λ"),
+            Value::string("λ"),
+            Value::Char('λ'),
+            n("1"),
+        ] {
+            for (a, b) in [(left.clone(), other.clone()), (other, left.clone())] {
+                assert!(binary("<", a, b, SITE).is_err());
+            }
+        }
+        assert!(binary(".=", left.clone(), left, SITE).is_err());
+    }
+}
+
+#[test]
+fn symbol_kind_constructors_are_strict_unary_callbacks_and_keywords_erase_symbol_kind() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (name, unique) in [
+        ("uninterned_from_string", true),
+        ("unreadable_from_string", false),
+    ] {
+        let namespace = rt.get(env, "Symbol", SITE).unwrap();
+        let constructor = rt.member(namespace, name, SITE).unwrap();
+        let a = rt
+            .call(constructor.clone(), vec![Value::string("ready")], SITE)
+            .unwrap();
+        let b = rt
+            .call(constructor.clone(), vec![Value::string("ready")], SITE)
+            .unwrap();
+        assert_eq!(a.equals(&b), !unique);
+        let key = rt
+            .call(Value::Builtin("Keyword.from_symbol"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(key.equals(&Value::keyword("ready")));
+        let opaque = rt
+            .call(Value::Builtin("Function.black_box"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(a.equals(&opaque));
+        rt.method(Value::list(vec![]), "map", vec![constructor.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![
+                    constructor.clone(),
+                    Value::list(vec![]),
+                    Value::list(vec![])
+                ],
+                SITE
+            )
+            .is_err());
+        for args in [
+            vec![],
+            vec![Value::string("a"), Value::string("b")],
+            vec![Value::symbol("a")],
+            vec![Value::keyword("a")],
+            vec![Value::Char('a')],
+            vec![n("1")],
+        ] {
+            let error = rt
+                .call(constructor.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+        assert!(rt.method(Value::string("a"), name, vec![], SITE).is_err());
+    }
+}

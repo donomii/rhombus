@@ -749,3 +749,39 @@ fn character_categories_validate_shadowed_and_nested_import_paths() {
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn symbol_kind_constructors_preserve_import_export_checks_and_namespace_shadows() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(
+        &dependency,
+        "fun uninterned_from_string(x): x\nexport uninterned_from_string",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Symbol\nSymbol.uninterned_from_string(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Symbol\nwhen #false | Symbol.unreadable_from_string(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nSymbol.uninterned_from_string(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}
