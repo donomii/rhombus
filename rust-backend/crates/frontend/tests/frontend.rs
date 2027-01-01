@@ -2537,3 +2537,43 @@ fn unsupported_function_result_annotations_fail_at_the_header_without_panics() {
     let error = check(&source).unwrap_err();
     assert!(error.message.contains("nesting"));
 }
+
+#[test]
+fn character_property_methods_and_first_class_namespace_values_resolve() {
+    for member in [
+        "is_alphabetic",
+        "is_lowercase",
+        "is_uppercase",
+        "is_numeric",
+        "is_whitespace",
+        "is_blank",
+        "to_int",
+        "utf8_length",
+    ] {
+        check(&format!("def operation = Char.{member}\noperation(Char\"λ\")\nChar\"λ\".{member}()\n[].map(operation)")).unwrap();
+    }
+    assert!(check("Char.is_numeric(missing)").is_err());
+    assert!(check("Char.is_blank(1, ~extra: 2)").is_err());
+    assert!(check("Char.is_titlecase(Char\"a\")").is_err());
+}
+
+#[test]
+fn character_namespace_import_shadowing_still_checks_module_exports() {
+    use std::cell::RefCell;
+    let program = check("import \"support.rhm\" as Char\nChar.is_alphabetic(Char.from_int(955))\nChar.utf8_length(Char.from_int(97))").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        [
+            "Char.is_alphabetic",
+            "Char.from_int",
+            "Char.utf8_length",
+            "Char.from_int"
+        ]
+    );
+}

@@ -1,0 +1,11 @@
+#lang rhombus
+def is_alphabetic = Char.is_alphabetic
+def is_lowercase = Char.is_lowercase
+def is_uppercase = Char.is_uppercase
+def is_numeric = Char.is_numeric
+def is_whitespace = Char.is_whitespace
+def is_blank = Char.is_blank
+def to_int = Char.to_int
+def utf8_length = Char.utf8_length
+def from_int = Char.from_int
+export is_alphabetic is_lowercase is_uppercase is_numeric is_whitespace is_blank to_int utf8_length from_int

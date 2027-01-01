@@ -44,6 +44,12 @@ pub const METHODS: &[&str] = &[
     "canonicalize",
     "step_by",
     "to_int",
+    "is_alphabetic",
+    "is_lowercase",
+    "is_uppercase",
+    "is_numeric",
+    "is_whitespace",
+    "is_blank",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -356,7 +362,18 @@ impl Resolver<'_> {
                     | "gcd"
                     | "lcm"
             ),
-            "Char" => member == "from_int",
+            "Char" => matches!(
+                member,
+                "from_int"
+                    | "to_int"
+                    | "utf8_length"
+                    | "is_alphabetic"
+                    | "is_lowercase"
+                    | "is_uppercase"
+                    | "is_numeric"
+                    | "is_whitespace"
+                    | "is_blank"
+            ),
             "Symbol" => member == "from_string",
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "String" => matches!(

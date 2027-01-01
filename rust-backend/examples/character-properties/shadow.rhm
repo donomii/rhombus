@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as Char
+def observed = [Char.is_alphabetic(Char.from_int(955)), Char.to_int(Char.from_int(955)), Char.utf8_length(Char.from_int(0x1F600))]
+export observed
