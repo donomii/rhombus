@@ -204,7 +204,7 @@ impl Value {
             Self::Composed(f) => Some((f.required, f.arity)),
             Self::Builtin(name) => match *name {
                 "print" | "println" | "List" | "math.sum" | "math.product" | "math.gcd"
-                | "math.lcm" => Some((0, None)),
+                | "math.lcm" | "String.append" => Some((0, None)),
                 "to_string"
                 | "error"
                 | "Char.from_int"
@@ -218,6 +218,9 @@ impl Value {
                 | "Char.is_blank"
                 | "Range.from"
                 | "String.from_list"
+                | "String.length"
+                | "String.to_list"
+                | "String.to_sequence"
                 | "math.abs"
                 | "math.floor"
                 | "math.ceiling"
@@ -230,7 +233,10 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "String.make" => Some((2, Some(2))),
+                "String.make" | "String.get" | "String.find" | "String.contains"
+                | "String.starts_with" | "String.ends_with" => Some((2, Some(2))),
+                "String.substring" | "String.slice" => Some((2, Some(3))),
+                "String.utf8_length" => Some((1, Some(3))),
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
                 "String.replace" => Some((3, Some(3))),
                 "math.min" | "math.max" => Some((1, None)),
@@ -407,6 +413,18 @@ impl<'a> Runtime<'a> {
                 ("replace", "String.replace"),
                 ("split", "String.split"),
                 ("trim", "String.trim"),
+                ("length", "String.length"),
+                ("get", "String.get"),
+                ("append", "String.append"),
+                ("substring", "String.substring"),
+                ("slice", "String.slice"),
+                ("find", "String.find"),
+                ("contains", "String.contains"),
+                ("starts_with", "String.starts_with"),
+                ("ends_with", "String.ends_with"),
+                ("utf8_length", "String.utf8_length"),
+                ("to_list", "String.to_list"),
+                ("to_sequence", "String.to_sequence"),
             ]),
             native_function: Value::native_namespace(&[
                 ("map", "Function.map"),
@@ -711,7 +729,10 @@ impl<'a> Runtime<'a> {
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
             "String.make" | "String.from_list" | "String.join" | "String.replace"
-            | "String.split" | "String.trim" => string::native(name, &args),
+            | "String.split" | "String.trim" | "String.length" | "String.get" | "String.append"
+            | "String.substring" | "String.slice" | "String.find" | "String.contains"
+            | "String.starts_with" | "String.ends_with" | "String.utf8_length"
+            | "String.to_list" | "String.to_sequence" => string::native(name, &args),
             "Char.to_int" | "Char.utf8_length" | "Char.is_alphabetic" | "Char.is_lowercase"
             | "Char.is_uppercase" | "Char.is_numeric" | "Char.is_whitespace" | "Char.is_blank" => {
                 character::native(name, &args)
@@ -815,7 +836,6 @@ impl<'a> Runtime<'a> {
             "length" => {
                 arity(&args, 0)?;
                 let n = match receiver {
-                    Value::String(s) => s.chars().count(),
                     Value::List(xs) => xs.len(),
                     _ => return Err(Error::new("length expects a string or list")),
                 };
@@ -1282,11 +1302,7 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
                 .get(n)
                 .cloned()
                 .ok_or_else(|| Error::new("list index out of range")),
-            Value::String(s) => s
-                .chars()
-                .nth(n)
-                .map(Value::Char)
-                .ok_or_else(|| Error::new("string index out of range")),
+            Value::String(s) => string::scalar_get(&s, n),
             _ => Err(Error::new("value is not indexable")),
         }
     };

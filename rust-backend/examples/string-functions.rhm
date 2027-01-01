@@ -1,0 +1,69 @@
+#lang rhombus
+import "string-functions/support.rhm" as saved
+import "string-functions/shadow.rhm" as user
+check String.length("") ~is 0
+check String.length("aλ😀e\u0301") ~is 5
+check String.get("aλ😀", 2) ~is Char"😀"
+check String.get("aλ😀", 1) ~is "aλ😀"[1]
+check String.append() ~is ""
+check String.append("a", "λ", "😀") ~is "aλ😀"
+check String.append(& ["a", "λ"], "😀", & []) ~is "aλ😀"
+check String.substring("aλ😀z", 1, 3) ~is "λ😀"
+check String.substring("aλ😀z", 1..=2) ~is "λ😀"
+check String.substring("aλ😀z", 2..) ~is "😀z"
+check String.slice("aλ😀z", -3, -1) ~is "λ😀"
+check String.slice("aλ😀z", -2) ~is "😀z"
+check String.find("aλ😀λ", "λ") ~is 1
+check String.find("aλ😀λ", "😀") ~is 2
+check String.find("abc", "x") ~is #false
+check String.find("abc", "") ~is 0
+check String.contains("aλ😀", "λ😀") ~is #true
+check String.contains("aλ😀", "x") ~is #false
+check String.starts_with("aλ😀", "aλ") ~is #true
+check String.ends_with("aλ😀", "😀") ~is #true
+check String.starts_with("", "") ~is #true
+check String.ends_with("", "") ~is #true
+check String.utf8_length("aλ😀z") ~is 8
+check String.utf8_length("aλ😀z", 1) ~is 7
+check String.utf8_length("aλ😀z", 1, 3) ~is 6
+check String.to_list("aλ😀") ~is [Char"a", Char"λ", Char"😀"]
+def sequence = String.to_sequence("aλ😀")
+def first = for List (c in sequence): c
+def second = for List (c in sequence): c
+check first ~is String.to_list("aλ😀")
+check second ~is first
+check ["", "aλ", "😀"].map(String.length) ~is [0, 2, 1]
+check ["a", "λ", "😀"].map(String.utf8_length) ~is [1, 2, 4]
+check ["a", "λ"].map(String.append) ~is ["a", "λ"]
+check Function.map(String.get, ["aλ", "😀x"], [1, 0]) ~is [Char"λ", Char"😀"]
+check Function.map(String.find, ["aλ", "😀x", "abc"], ["λ", "?", ""]) ~is [1, #false, 0]
+check Function.map(String.substring, ["aλ😀", "xyz"], [1, 0], [3, 2]) ~is ["λ😀", "xy"]
+check Function.map(String.slice, ["aλ😀", "xyz"], [-1, -2]) ~is ["😀", "yz"]
+check Function.map(String.append, ["a", "λ"], ["b", "😀"]) ~is ["ab", "λ😀"]
+check (String.length compose String.append)("a", "λ", "😀") ~is 3
+check saved.measure("λ😀") ~is 2
+check saved.character("a😀", 1) ~is Char"😀"
+check saved.cut("aλ😀", 1, 3) ~is "λ😀"
+check user.measured ~is 2
+check user.character ~is Char"😀"
+def mutable trace = ""
+fun observe(mark, value):
+  trace := trace +& mark
+  value
+fun callee():
+  trace := trace +& "c"
+  String.append
+check callee()(observe("a", "λ"), observe("b", "😀")) ~is "λ😀"
+check trace ~is "cab"
+trace := ""
+check callee()(& observe("a", ["λ"]), observe("b", "😀"), & observe("d", [])) ~is "λ😀"
+check trace ~is "abdc"
+// Existing receiver dispatch for lists and characters remains distinct.
+check [10, 20].length() ~is 2
+check [10, 20].get(1) ~is 20
+check [10, 20].find(fun (n): n == 20) ~is 20
+check Char"😀".utf8_length() ~is 4
+fun relay(n, text): if n == 0 | String.utf8_length(text) | relay(n - 1, text)
+check relay(10000, "λ😀") ~is 6
+check [10000].map(fun (n): relay(n, "λ😀")) ~is [6]
+println("native string function checks passed")

@@ -1,0 +1,5 @@
+#lang rhombus
+import "support.rhm" as String
+def measured = String.measure("λ😀")
+def character = String.character("a😀", 1)
+export measured character

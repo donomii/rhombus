@@ -4296,3 +4296,207 @@ fn character_functions_validate_receivers_arities_and_empty_callback_contracts()
         );
     }
 }
+
+#[test]
+fn string_namespace_functions_match_receiver_results_on_unicode_scalar_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    let text = Value::string("aλ😀z");
+    for (member, args, expected) in [
+        ("length", vec![], n("4")),
+        ("get", vec![n("2")], Value::Char('😀')),
+        ("append", vec![Value::string("!")], Value::string("aλ😀z!")),
+        ("substring", vec![n("1"), n("3")], Value::string("λ😀")),
+        (
+            "substring",
+            vec![binary("..=", n("1"), n("2"), SITE).unwrap()],
+            Value::string("λ😀"),
+        ),
+        ("slice", vec![n("-3"), n("-1")], Value::string("λ😀")),
+        ("slice", vec![n("-2")], Value::string("😀z")),
+        ("find", vec![Value::string("😀")], n("2")),
+        ("contains", vec![Value::string("λ😀")], Value::Bool(true)),
+        ("starts_with", vec![Value::string("aλ")], Value::Bool(true)),
+        ("ends_with", vec![Value::string("z")], Value::Bool(true)),
+        ("utf8_length", vec![n("1"), n("3")], n("6")),
+        (
+            "to_list",
+            vec![],
+            Value::list(vec![
+                Value::Char('a'),
+                Value::Char('λ'),
+                Value::Char('😀'),
+                Value::Char('z'),
+            ]),
+        ),
+    ] {
+        let function = rt.member(namespace.clone(), member, SITE).unwrap();
+        let mut arguments = vec![text.clone()];
+        arguments.extend(args.clone());
+        let native = rt.call(function, arguments, SITE).unwrap();
+        let method = rt.method(text.clone(), member, args, SITE).unwrap();
+        assert!(native.equals(&expected), "{member}: {native}");
+        assert!(method.equals(&expected), "{member}: {method}");
+    }
+    let function = rt.member(namespace, "to_sequence", SITE).unwrap();
+    let sequence = rt.call(function, vec![text.clone()], SITE).unwrap();
+    for _ in 0..2 {
+        let values = Value::list(
+            iteration_sequence(sequence.clone(), SITE)
+                .unwrap()
+                .collect(),
+        );
+        assert!(values.equals(&rt.method(text.clone(), "to_list", vec![], SITE).unwrap()));
+    }
+    for (text, scalar) in [
+        ("\0", '\0'),
+        ("\u{10ffff}", '\u{10ffff}'),
+        ("e\u{301}", 'e'),
+    ] {
+        let expected = Value::Char(scalar);
+        assert!(rt
+            .call(
+                Value::Builtin("String.get"),
+                vec![Value::string(text), n("0")],
+                SITE
+            )
+            .unwrap()
+            .equals(&expected));
+        assert!(index(Value::string(text), n("0"), SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+}
+
+const STRING_SELECTOR_FUNCTIONS: &[(&str, &str, usize, Option<usize>)] = &[
+    ("length", "String.length", 1, Some(1)),
+    ("get", "String.get", 2, Some(2)),
+    ("append", "String.append", 0, None),
+    ("substring", "String.substring", 2, Some(3)),
+    ("slice", "String.slice", 2, Some(3)),
+    ("find", "String.find", 2, Some(2)),
+    ("contains", "String.contains", 2, Some(2)),
+    ("starts_with", "String.starts_with", 2, Some(2)),
+    ("ends_with", "String.ends_with", 2, Some(2)),
+    ("utf8_length", "String.utf8_length", 1, Some(3)),
+    ("to_list", "String.to_list", 1, Some(1)),
+    ("to_sequence", "String.to_sequence", 1, Some(1)),
+];
+
+#[test]
+fn string_namespace_function_arities_cover_empty_callbacks_and_variadic_composition() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    for &(member, name, required, maximum) in STRING_SELECTOR_FUNCTIONS {
+        let function = rt.member(namespace.clone(), member, SITE).unwrap();
+        assert!(function.equals(&Value::Builtin(name)));
+        for count in 1..=4 {
+            let mut arguments = vec![function.clone()];
+            arguments.extend((0..count).map(|_| Value::list(vec![])));
+            let result = rt.call(Value::Builtin("Function.map"), arguments, SITE);
+            let accepts = required <= count && maximum.is_none_or(|n| count <= n);
+            assert_eq!(result.is_ok(), accepts, "{name}: {count}");
+            if let Err(error) = result {
+                assert!(error.message.contains("function accepting"));
+            }
+        }
+        if required != 0 {
+            let error = rt.call(function.clone(), vec![], SITE).err().unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7: expected"));
+        }
+        if let Some(maximum) = maximum {
+            let error = rt
+                .call(function, vec![Value::Void; maximum + 1], SITE)
+                .err()
+                .unwrap();
+            assert!(error.to_string().starts_with("unit.rhm:3:7: expected"));
+        }
+    }
+    let append = Value::Builtin("String.append");
+    assert!(rt
+        .call(append.clone(), vec![], SITE)
+        .unwrap()
+        .equals(&Value::string("")));
+    let composed = rt
+        .compose(Value::Builtin("String.length"), append, SITE)
+        .unwrap();
+    assert!(rt
+        .call(composed.clone(), vec![], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    assert!(rt
+        .call(
+            composed,
+            vec![Value::string("λ"), Value::string("😀")],
+            SITE
+        )
+        .unwrap()
+        .equals(&n("2")));
+}
+
+#[test]
+fn string_namespace_functions_keep_string_contracts_and_existing_list_char_dispatch() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for &(_, name, required, _) in STRING_SELECTOR_FUNCTIONS {
+        let mut arguments = vec![Value::Bool(false)];
+        arguments.extend((1..required).map(|_| n("0")));
+        let error = rt
+            .call(Value::Builtin(name), arguments, SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: expected a string",
+            "{name}"
+        );
+    }
+    for (name, arguments, expected) in [
+        (
+            "String.get",
+            vec![Value::string("λ"), n("1")],
+            "string index out of range",
+        ),
+        (
+            "String.substring",
+            vec![Value::string("aλ"), n("0"), n("3")],
+            "string index out of range",
+        ),
+        (
+            "String.find",
+            vec![Value::string("λ"), Value::Char('λ')],
+            "expected a string",
+        ),
+        (
+            "String.append",
+            vec![Value::string("a"), n("1")],
+            "expected a string",
+        ),
+    ] {
+        let error = rt
+            .call(Value::Builtin(name), arguments, SITE)
+            .err()
+            .unwrap();
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+        assert!(error.message.contains(expected), "{name}: {error}");
+    }
+    let list = Value::list(vec![n("10"), n("20")]);
+    assert!(rt
+        .method(list.clone(), "length", vec![], SITE)
+        .unwrap()
+        .equals(&n("2")));
+    assert!(rt
+        .method(list, "get", vec![n("1")], SITE)
+        .unwrap()
+        .equals(&n("20")));
+    assert!(rt
+        .method(Value::Char('😀'), "utf8_length", vec![], SITE)
+        .unwrap()
+        .equals(&n("4")));
+    let error = index(Value::string("λ"), n("1"), SITE).err().unwrap();
+    assert_eq!(error.to_string(), "unit.rhm:3:7: string index out of range");
+}

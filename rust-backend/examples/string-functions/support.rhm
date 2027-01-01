@@ -1,0 +1,5 @@
+#lang rhombus
+def measure = String.length
+def character = String.get
+def cut = String.substring
+export measure character cut

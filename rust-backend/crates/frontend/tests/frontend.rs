@@ -2694,3 +2694,53 @@ fn character_namespace_import_shadowing_still_checks_module_exports() {
         ]
     );
 }
+
+#[test]
+fn string_namespace_operations_resolve_calls_saved_values_and_callbacks() {
+    for member in [
+        "length",
+        "get",
+        "append",
+        "substring",
+        "slice",
+        "find",
+        "contains",
+        "starts_with",
+        "ends_with",
+        "utf8_length",
+        "to_list",
+        "to_sequence",
+    ] {
+        check(&format!("def f = String.{member}\nf(\"a\")\n[].map(f)")).unwrap();
+        assert!(check(&format!("String.{member}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check("String.append(& [], \"a\", & [])\nFunction.map(String.get, [], [])\nString.substring(\"aλ\", 0..=1)").unwrap();
+    assert!(check("String.unknown(\"a\")").is_err());
+    assert!(check("String.upcase(\"a\")").is_err());
+}
+
+#[test]
+fn string_namespace_operations_respect_import_shadowing_and_visit_arguments() {
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as String\ndef f = String.length\nString.get(\"a\", 0)\nString.append(String.value)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        paths.into_inner(),
+        [
+            "String.length",
+            "String.get",
+            "String.append",
+            "String.value"
+        ]
+    );
+    check("def String = [1, 2]\nString.length()\nString.get(0)").unwrap();
+    check("fun f(String): String.length()\nf(\"abc\")").unwrap();
+}

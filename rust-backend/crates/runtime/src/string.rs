@@ -24,6 +24,29 @@ fn construction_storage(bytes: usize) -> Result<String> {
 
 pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
     let text = match name {
+        "String.append" => {
+            return match args.split_first() {
+                Some((receiver, args)) => call(receiver, "append", args),
+                None => Ok(Value::string("")),
+            };
+        }
+        "String.length" | "String.to_list" | "String.to_sequence" => {
+            arity(args, 1)?;
+            return call(&args[0], &name[7..], &args[1..]);
+        }
+        "String.get" | "String.find" | "String.contains" | "String.starts_with"
+        | "String.ends_with" => {
+            arity(args, 2)?;
+            return call(&args[0], &name[7..], &args[1..]);
+        }
+        "String.substring" | "String.slice" => {
+            arity_range(args, 2, 3)?;
+            return call(&args[0], &name[7..], &args[1..]);
+        }
+        "String.utf8_length" => {
+            arity_range(args, 1, 3)?;
+            return call(&args[0], "utf8_length", &args[1..]);
+        }
         "String.make" => {
             arity(args, 2)?;
             let count = args[0].index()?;
@@ -106,7 +129,9 @@ pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Res
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
         | "trim" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
-        "append" | "slice" | "to_list" | "to_sequence" => matches!(receiver, Value::String(_)),
+        "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
+            matches!(receiver, Value::String(_))
+        }
         _ => false,
     };
     supported.then(|| call(receiver, name, args))
@@ -118,6 +143,14 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     };
     let text = storage.as_ref();
     match name {
+        "length" => {
+            arity(args, 0)?;
+            Ok(Value::Number(Number::integer(text.chars().count())))
+        }
+        "get" => {
+            arity(args, 1)?;
+            scalar_get(text, args[0].index()?)
+        }
         "replace" => replace_first(text, args),
         "split" | "trim" => segment(text, name == "split", args),
         "to_list" => {
@@ -183,6 +216,14 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         }
         _ => unreachable!(),
     }
+}
+
+/// Shared by namespace/receiver get and the implicit indexing operation.
+pub(crate) fn scalar_get(text: &str, index: usize) -> Result<Value> {
+    text.chars()
+        .nth(index)
+        .map(Value::Char)
+        .ok_or_else(|| Error::new("string index out of range"))
 }
 
 /// Validate scalar bounds and translate them to valid UTF-8 boundaries. Appending

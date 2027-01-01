@@ -378,7 +378,24 @@ impl Resolver<'_> {
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "String" => matches!(
                 member,
-                "make" | "from_list" | "join" | "replace" | "split" | "trim"
+                "make"
+                    | "from_list"
+                    | "join"
+                    | "replace"
+                    | "split"
+                    | "trim"
+                    | "length"
+                    | "get"
+                    | "append"
+                    | "substring"
+                    | "slice"
+                    | "find"
+                    | "contains"
+                    | "starts_with"
+                    | "ends_with"
+                    | "utf8_length"
+                    | "to_list"
+                    | "to_sequence"
             ),
             "Range" => member == "from",
             "Function" => matches!(member, "map" | "for_each"),

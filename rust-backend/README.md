@@ -985,9 +985,10 @@ bounds must be nonnegative exact integers. Search and bound translation scan
 UTF-8 text with Rust's standard library, without new dependencies. Substrings and
 concatenations currently allocate copied strings rather than shared string views.
 
-These are receiver-style operations on immutable strings. Finite range
-`substring` overloads are supported as described below. `String.method(...)` namespace forms, mutable strings, grapheme operations,
-normalization, regex matching and the rest of the string API remain unimplemented.
+These operations work on immutable strings through receiver calls and the
+first-class `String` functions described below. Range `substring` overloads are
+supported as described below. Mutable strings, grapheme operations, normalization,
+regex matching and the rest of the string API remain unimplemented.
 See `examples/strings.rhm` for Unicode boundaries, empty patterns, encoded byte
 counts, source-order effects and imported values/functions.
 
@@ -1057,9 +1058,9 @@ encoded bytes, so four-byte characters reach it at 4,194,304 characters. It is a
 native resource limit, not a public Rhombus language restriction; other existing string operations retain their allocation behavior.
 
 `String.make`, `String.from_list`, `String.join`, and `String.replace` are
-available under this native prefix. Bare namespace values, other
-`String.method(...)` forms, mutable strings, and the full String API remain
-unsupported. `examples/string-constructors.rhm` covers round trips, scalar boundaries, exports, callbacks, splices, evaluation
+available under this native prefix, alongside the supported segmentation and
+string-operation functions described elsewhere in this document. Bare namespace
+values, mutable strings and the full String API remain unsupported. `examples/string-constructors.rhm` covers round trips, scalar boundaries, exports, callbacks, splices, evaluation
 order, and 10,000 native tail transfers, with an optional public-reference check.
 
 ### Joining and replacing strings
@@ -2098,3 +2099,54 @@ short-circuiting, evaluation count, precedence and 10,000 tail transfers. The
 optional differential suite includes this example. Semantics were checked
 against the public Rhombus implementation and its
 [match and binding-test reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/match.scrbl).
+
+## First-class string operations
+
+```rhombus
+check ["a", "λ", "😀"].map(String.utf8_length) ~is [1, 2, 4]
+check String.substring("aλ😀z", 1..=2) ~is "λ😀"
+check String.slice("aλ😀z", -2) ~is "😀z"
+check Function.map(String.get, ["aλ", "😀x"], [1, 0]) ~is [Char"λ", Char"😀"]
+check (String.length compose String.append)("a", "λ", "😀") ~is 3
+```
+
+The following namespace functions share the existing immutable string receiver
+implementations. All indices and search positions count Unicode scalar values,
+and UTF-8 lengths count encoded bytes. Search remains literal and case-sensitive.
+
+| Function | Positional arguments |
+| --- | --- |
+| `String.length` | `text` |
+| `String.get` | `text, index` |
+| `String.append` | zero or more strings |
+| `String.substring` | `text, range` or `text, start, end` |
+| `String.slice` | `text, start, end = text.length()` |
+| `String.find` | `text, substring` |
+| `String.contains` | `text, substring` |
+| `String.starts_with` | `text, prefix` |
+| `String.ends_with` | `text, suffix` |
+| `String.utf8_length` | `text, start = 0, end = text.length()` |
+| `String.to_list` | `text` |
+| `String.to_sequence` | `text` |
+
+Function values can be saved, exported, composed, passed to callbacks and called
+through positional splices. Their required/optional/variadic arities apply even
+when a callback visits no elements. Lexical bindings and imported prefixes named
+`String` keep their usual precedence over the native namespace.
+
+`append` with no arguments returns the empty string. `get` returns a character,
+`to_list` produces a list of characters, and `to_sequence` produces a reusable
+lazy scalar sequence. Namespaced functions require actual immutable string
+values; they do not implicitly convert lists, characters or other values. List
+receiver methods and character UTF-8 lengths retain their separate behavior.
+
+Append and slices copy their results; append has no additional result-size budget
+in this implementation. This increment adds no mutable strings, generalized
+`ReadableString` protocol, normalization, grapheme operations, regex matching, or
+bound receiver method values. Other String members remain explicit gaps.
+
+`examples/string-functions.rhm` covers Unicode, optional bounds, rest/spliced
+arguments, imports, prefix shadowing, callbacks, composition, evaluation order and
+10,000 surrounding tail transfers. It is included in the optional differential
+suite and was checked against the public Rhombus implementation and
+[string reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
