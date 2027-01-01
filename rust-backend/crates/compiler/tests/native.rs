@@ -3382,3 +3382,73 @@ fn native_range_relations_errors_validate_late_arguments_sites_and_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_expt_identities_preserve_exactness_effects_callbacks_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/expt-identities.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native exponent identity checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_expt_identities_keep_domains_number_checks_and_argument_effects() {
+    for (source, expected, output) in [
+        ("math.expt(0, -1.0)", "case.rhm:1:1: division by zero", ""),
+        (
+            "0 ** (-1 / (10 ** 400))",
+            "case.rhm:1:1: division by zero",
+            "",
+        ),
+        (
+            "math.expt(1, print(\"power\"))",
+            "case.rhm:1:1: expected a number",
+            "power",
+        ),
+        (
+            "print(\"base\") ** 0",
+            "case.rhm:1:1: expected a number",
+            "base",
+        ),
+        (
+            "0 ** print(\"power\")",
+            "case.rhm:1:1: expected a number",
+            "power",
+        ),
+        (
+            "fun fail(): error(\"power failed\")\n1 ** fail()",
+            "case.rhm:1:13: power failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

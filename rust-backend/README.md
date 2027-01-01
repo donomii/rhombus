@@ -117,7 +117,8 @@ are dynamic Rust data structures; this is not yet a typed/optimized IR pipeline.
 
 Important limits: environments live in a process-owned arena and are not yet
 garbage-collected; non-tail calls are limited to depth 256;
-exact exponents are bounded to absolute value 1,000,000; exact fractional
+general exact exponents are bounded to absolute value 1,000,000; constant
+zero/one identities are handled directly. General exact fractional
 exponentiation and complex numbers are not implemented. Number/string printing is
 an initial printer rather than the complete Rhombus pretty printer. Most standard
 libraries and the language extension system remain to be ported.
@@ -2163,18 +2164,16 @@ check (to_string compose math.expt)(2, 10) ~is "1024"
 `math.expt(base, power)` is a first-class function accepting exactly two
 positional numbers. It shares the native `**` arithmetic implementation,
 including exact rational results for exact integer powers, inexact powers,
-source-located errors, and the absolute exact exponent limit of 1,000,000.
+source-located errors, and the absolute exact exponent limit of 1,000,000
+for general exact powers (constant zero/one identities are evaluated directly).
 Aliases, exported function values, call splices, function iteration, and tail
 calls work without a Scheme runtime. See `examples/expt.rhm`.
 
 This exposes the existing exponentiation subset; it does not complete the
-public numeric API. Exact fractional powers (even perfect roots) and complex
-results remain unsupported. Mixed exact/inexact inputs use Rust `f64::powf`
-after float conversion, so large exact operands can overflow or underflow
-before exponentiation. Public Rhombus also preserves exactness for some mixed
-identity cases where the current native arithmetic returns an inexact result:
-`math.expt(0, 2.0)` returns native `0.0` instead of exact `0`, and
-`math.expt(1, #nan)` returns native `1.0` instead of exact `1`. Float results
+public numeric API. General exact fractional powers (even perfect roots) and
+complex results remain unsupported. Outside the exact constant identities below,
+mixed exact/inexact inputs use Rust `f64::powf` after float conversion, so large
+exact operands can overflow or underflow before exponentiation. Float results
 otherwise follow the host's floating-point exponentiation implementation.
 The API reference is the public
 [Rhombus number documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
@@ -2240,3 +2239,30 @@ operations, and general range protocols remain unsupported. This increment does
 not change range equality, canonicalization, slicing, or iteration. See
 `examples/range-relations.rhm` and the public
 [Rhombus Range documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
+
+
+### Exact exponentiation identities
+
+The shared `**` and `math.expt` arithmetic preserves exact constant results:
+
+```rhombus
+check (0 ** 2.0) ~is 0
+check math.expt(1, #nan) ~is 1
+check (#inf ** 0) ~is 1
+check math.expt(0, 1 / (10 ** 400)) ~is 0
+```
+
+An exact zero exponent returns exact one for every supported numeric base.
+Exact one raised to any supported numeric exponent returns exact one. Exact
+zero raised to a positive real exponent returns exact zero; a negative exponent
+reports division by zero, including an inexact negative exponent. Sign tests on
+exact exponents use the exact rational value, so tiny fractions do not underflow
+before the test. These constant results bypass the general exact exponent
+resource guard, without constructing an enormous power.
+
+Inexact zero exponents retain inexact results unless the base is exact one.
+For example, `0 ** -0.0` returns `1.0`; `0 ** #nan` remains NaN. Inexact zero
+bases keep their ordinary float behavior, including `-0.0 ** 3` and
+`math.expt(0.0, -1)`. Both operands are still evaluated and validated as numbers
+before applying an identity. Other fractional exact powers and complex results
+remain unsupported. See `examples/expt-identities.rhm`.

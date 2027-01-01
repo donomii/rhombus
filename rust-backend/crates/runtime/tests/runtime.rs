@@ -4806,3 +4806,79 @@ fn range_relations_validate_all_arguments_arities_and_empty_callback_contracts()
     )
     .unwrap();
 }
+
+#[test]
+fn exponentiation_identities_preserve_exactness_before_float_conversion() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let huge = format!("1{}", "0".repeat(400));
+    let tiny = format!("1/{huge}");
+    for (base, power, expected) in [
+        ("0", "2.0", "0"),
+        ("0", "1/2", "0"),
+        ("0", "#inf", "0"),
+        ("0", tiny.as_str(), "0"),
+        ("0", huge.as_str(), "0"),
+        ("1", "#nan", "1"),
+        ("1", "#neginf", "1"),
+        ("1", "1/2", "1"),
+        ("1", huge.as_str(), "1"),
+        ("#nan", "0", "1"),
+        ("#inf", "0", "1"),
+        ("#neginf", "0", "1"),
+        ("-0.0", "0", "1"),
+        ("1.0", "0", "1"),
+        ("0", "-0.0", "1.0"),
+        ("0", "#nan", "#nan"),
+        ("1.0", "#nan", "1.0"),
+        ("-0.0", "3", "-0.0"),
+        ("0.0", "-1", "#inf"),
+    ] {
+        let actual = op("**", base, power);
+        assert!(actual.equals(&n(expected)), "{base} ** {power}");
+        let actual = rt
+            .call(Value::Builtin("math.expt"), vec![n(base), n(power)], SITE)
+            .unwrap();
+        assert!(actual.equals(&n(expected)), "math.expt({base}, {power})");
+    }
+}
+
+#[test]
+fn exponentiation_identity_domains_do_not_skip_number_validation_or_general_limits() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let huge = format!("1{}", "0".repeat(400));
+    for power in [
+        "-1".to_owned(),
+        "-1.0".to_owned(),
+        "#neginf".to_owned(),
+        "-1/2".to_owned(),
+        format!("-1/{huge}"),
+    ] {
+        let error = binary("**", n("0"), n(&power), SITE).err().unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: division by zero");
+        let error = rt
+            .call(Value::Builtin("math.expt"), vec![n("0"), n(&power)], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: division by zero");
+    }
+    for (base, power) in [("2", "1000001"), ("-1", "1000001"), ("4", "1/2")] {
+        assert!(binary("**", n(base), n(power), SITE).is_err());
+    }
+    for (base, power) in [
+        (n("1"), Value::Bool(false)),
+        (n("0"), Value::string("2")),
+        (Value::string("base"), n("0")),
+    ] {
+        let error = binary("**", base.clone(), power.clone(), SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+        let error = rt
+            .call(Value::Builtin("math.expt"), vec![base, power], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "unit.rhm:3:7: expected a number");
+    }
+}

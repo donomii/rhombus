@@ -1,0 +1,36 @@
+#lang rhombus
+check math.expt(0, 2.0) ~is 0
+check (0 ** 2.0) ~is 0
+check math.expt(0, 1/2) ~is 0
+check (0 ** #inf) ~is 0
+check math.expt(1, #nan) ~is 1
+check (1 ** #nan) ~is 1
+check math.expt(1, #neginf) ~is 1
+check (1 ** 1/2) ~is 1
+check math.expt(#nan, 0) ~is 1
+check (#inf ** 0) ~is 1
+check (-0.0 ** 0) ~is 1
+check math.expt(0, -0.0) ~is 1.0
+check (0 ** #nan) ~is #nan
+check math.expt(1.0, #nan) ~is 1.0
+check (-0.0 ** 3) ~is -0.0
+check math.expt(0.0, -1) ~is #inf
+def huge = 10 ** 400
+check math.expt(0, 1 / huge) ~is 0
+check math.expt(1, huge) ~is 1
+check (0 ** huge) ~is 0
+check math.expt(1, -huge) ~is 1
+check Function.map(math.expt, [0, 1, #nan], [2.0, #nan, 0]) ~is [0, 1, 1]
+check (to_string compose math.expt)(1, #nan) ~is "1"
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check math.expt(record("base ", 1), record("power ", #nan)) ~is 1
+check trace ~is "base power "
+trace := ""
+check (record("base ", #nan) ** record("power ", 0)) ~is 1
+check trace ~is "base power "
+fun tail(n): if n == 0 | math.expt(0, 2.0) | tail(n - 1)
+check tail(10000) ~is 0
+println("native exponent identity checks passed")
