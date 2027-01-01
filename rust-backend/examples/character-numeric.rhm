@@ -1,0 +1,17 @@
+#lang rhombus
+import "character-numeric/support.rhm" as user
+for (c in [Char"0", Char"٩", Char"²", Char"½", Char"Ⅻ", Char"一", Char"二", Char"億", Char"\U20001"]):
+  check Char.is_numeric(c) ~is #true
+  check c.is_numeric() ~is #true
+  check user.numeric(c) ~is #true
+for (c in [Char"\0", Char"a", Char"。", Char"🙂", Char"\u0301", Char"\U10ffff"]):
+  check Char.is_numeric(c) ~is #false
+  check c.is_numeric() ~is #false
+check [Char"一", Char"a", Char"²"].map(user.numeric) ~is [#true, #false, #true]
+check Function.map(user.numeric, []) ~is []
+check Char.is_numeric(& [Char"一"]) ~is #true
+check (to_string compose user.numeric)(Char"一") ~is "#true"
+fun use(c, classify = user.numeric) :: Boolean: classify(c)
+check use(Char"一") ~is #true
+check user.tail(10000, Char"一") ~is #true
+println("native Unicode numeric character checks passed")

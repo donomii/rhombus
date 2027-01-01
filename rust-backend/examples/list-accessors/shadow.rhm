@@ -1,0 +1,5 @@
+#lang rhombus
+fun first(xs): xs.first + 11
+fun rest(xs): [9]
+export first
+export rest

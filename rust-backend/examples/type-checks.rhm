@@ -1,0 +1,53 @@
+#lang rhombus
+import "type-checks/support.rhm" as user
+check #void ~is_a Any
+check #false ~is_a Boolean
+check 0 ~is_a True
+check #false ~is_a False
+check 1/3 ~is_a Number
+check #inf ~is_a Real
+check 2/3 ~is_a Rational
+check 7 ~is_a Exact
+check -0.0 ~is_a Inexact
+check -3 ~is_a Int
+check 0 ~is_a Nat
+check 2.0 ~is_a Integral
+check #nan ~is_a Flonum
+check Char"λ" ~is_a Char
+check "text" ~is_a String
+check #'name ~is_a Symbol
+check #'~name ~is_a Keyword
+check [] ~is_a List
+check [1] ~is_a NonemptyList
+check math.abs ~is_a Function
+check 1 .. 3 ~is_a Range
+check #void ~is_a Void
+check user.number ~is_a (Int)
+check user.checked(3) ~is 4
+def mutable evaluations = 0
+fun once():
+  evaluations := evaluations + 1
+  -0.0
+check once() ~is_a Flonum
+check evaluations ~is 1
+fun returns_void(x):
+  check x ~is_a Int
+check returns_void(1) ~is_a Void
+fun use(x = 1):
+  check x ~is_a Int
+  x
+check use() ~is 1
+def scoped:
+  def local = 4
+  check local ~is_a Int
+  local + 1
+check scoped ~is 5
+def loop_result = for List (i in 0 .. 4):
+  check i ~is_a Nat
+  i + 1
+check loop_result ~is [1, 2, 3, 4]
+fun tail(n):
+  check n ~is_a Nat
+  if n == 0 | #void | tail(n - 1)
+check tail(10000) ~is_a Void
+println("native type check checks passed")

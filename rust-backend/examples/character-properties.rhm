@@ -12,7 +12,7 @@ check Char"中".is_alphabetic() ~is #true
 check Char"😀".is_alphabetic() ~is #false
 check Char"²".is_numeric() ~is #true
 check Char"Ⅷ".is_numeric() ~is #true
-check Char"四".is_numeric() ~is #false
+check Char"中".is_numeric() ~is #false
 check Char"\t".is_whitespace() ~is #true
 check Char"\u0085".is_whitespace() ~is #true
 check Char"\u2028".is_whitespace() ~is #true
@@ -59,4 +59,20 @@ check select()(& [], record("argument ", Char"²")) ~is #true
 check trace ~is "argument callee "
 fun tail(n): if n == 0 | Char"λ".is_alphabetic() | tail(n - 1)
 check tail(10000) ~is #true
+for ([c, alpha, lower, upper] in [
+  [Char"ª", #true, #true, #false],
+  [Char"Ⅷ", #true, #false, #true],
+  [Char"ⅷ", #true, #true, #false],
+  [Char"\u0345", #true, #true, #false],
+  [Char"\u05b0", #true, #false, #false],
+  [Char"ǅ", #true, #false, #false],
+  [Char"中", #true, #false, #false],
+  [Char"\u0301", #false, #false, #false],
+  [Char"\u200d", #false, #false, #false]]):
+  check Char.is_alphabetic(c) ~is alpha
+  check c.is_alphabetic() ~is alpha
+  check Char.is_lowercase(c) ~is lower
+  check c.is_lowercase() ~is lower
+  check Char.is_uppercase(c) ~is upper
+  check c.is_uppercase() ~is upper
 println("native character property checks passed")

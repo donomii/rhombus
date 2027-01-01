@@ -1,0 +1,39 @@
+#lang rhombus
+import "list-filter/support.rhm" as saved
+import "list-filter/shadow.rhm" as user
+check List.filter([1, 2, 3]) ~is [1, 2, 3]
+check [].filter() ~is []
+check [0, -1, 2].filter(~keep: math.abs) ~is [0, -1, 2]
+check [0, -1, 2].filter(~skip: math.abs) ~is []
+check [1, 2, 3, 4].filter(~keep: fun (x): x > 1, ~skip: fun (x): x == 3) ~is [2, 4]
+check saved.filter(& [[1, 2, 3]], ~keep: fun (x): x != 2) ~is [1, 3]
+check Function.map(saved.filter, [[1], [], [2, 3]]) ~is [[1], [], [2, 3]]
+check saved.tail(10000, [0, -2]) ~is [0, -2]
+check user.filter([1], ~keep: math.abs) ~is [1]
+fun identity(xs) :: List: xs
+check (identity compose saved.filter)([1, 2], ~skip: fun (x): x == 1) ~is [2]
+
+def mutable trace = ""
+fun keep(x):
+  trace := trace ++ String.from_int(x)
+  x != 2
+fun skip(x):
+  trace := trace ++ "s"
+  x == 3
+check [1, 2, 3, 4].filter(~skip: skip, ~keep: keep) ~is [1, 4]
+check trace ~is "1s23s4s"
+def cell = Box(1)
+def xs = [cell, Box(2)]
+def ys = xs.filter(~keep: fun (x): x.value == 1)
+cell.value := 7
+check ys[0].value ~is 7
+check xs.length() ~is 2
+
+def mutable count = 10000
+fun post(xs :: List) :: List:
+  if count == 0
+  | xs
+  | count := count - 1
+    (post compose saved.filter)(xs, ~keep: math.abs)
+check post([0, 2]) ~is [0, 2]
+println("native list filter checks passed")
