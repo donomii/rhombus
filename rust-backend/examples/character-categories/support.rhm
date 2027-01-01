@@ -1,0 +1,6 @@
+#lang rhombus
+def category = Char.general_category
+def graphic = Char.is_graphic
+fun tail(n :: Nat, c :: Char) :: Symbol:
+  if n == 0 | category(c) | tail(n - 1, c)
+export category graphic tail

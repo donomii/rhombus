@@ -1,0 +1,13 @@
+#lang rhombus
+export clean
+export classify
+export convert
+export tail
+def convert = ReadableString.to_string
+fun clean(s :: ReadableString) :: StringNoNull: s
+fun classify(s):
+  match s
+  | (_ :: StringNoNull): #true
+  | ~else: #false
+fun tail(n, s :: ReadableString) :: StringNoNull:
+  if n == 0 | s | tail(n - 1, convert(s))

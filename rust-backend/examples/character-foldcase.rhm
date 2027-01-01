@@ -1,0 +1,22 @@
+#lang rhombus
+import "character-foldcase/support.rhm" as user
+import "character-foldcase/shadow.rhm" as shadow
+check shadow.result ~is 5
+def original = "AZΣςKſµẞßIİıﬃǅᎠꭰ\0\u0301🙂"
+def folded = "azσσksμßßiİıﬃǆᎠᎠ\0\u0301🙂"
+for (c in original.to_list(), expected in folded.to_list()):
+  check Char.foldcase(c) ~is expected
+  check c.foldcase() ~is expected
+  check user.fold(c) ~is expected
+  check c.foldcase().foldcase() ~is expected
+check original.to_list().map(Char.foldcase) ~is folded.to_list()
+check Function.map(user.fold, []) ~is []
+check [].map(Char.foldcase) ~is []
+check Char.foldcase(& [Char"Σ"]) ~is Char"σ"
+check (to_string compose user.fold)(Char"ẞ") ~is "ß"
+check String.upcase("ß") ~is "SS"
+check Char.foldcase(Char"ß") ~is Char"ß"
+fun use(c, fold = user.fold) :: Char: fold(c)
+check use(Char"Σ") ~is Char"σ"
+check user.tail(10000, Char"Σ") ~is Char"σ"
+println("native character foldcase checks passed")
