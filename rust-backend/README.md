@@ -1094,6 +1094,8 @@ check String.join(["Hello", "World"]) ~is "Hello World"
 check String.join(["a", "b", "c"], "-") ~is "a-b-c"
 check "aaaa".replace("aa", "x") ~is "xaa"
 check String.replace("λ😀λ", "λ", "x") ~is "x😀λ"
+check String.join(["a", "b", "c"], ", ", ~before_last: " and ") ~is "a, b and c"
+check "aaaaa".replace("aa", "x", ~all: #true) ~is "xxa"
 ```
 
 `String.join(parts, separator = " ")` accepts an immutable list of strings and
@@ -1102,8 +1104,8 @@ between adjacent elements. Empty input produces an empty string; singleton
 input produces the sole string's content. All elements must be strings, and an
 explicit separator must be a string even for empty or singleton input.
 
-`text.replace(from, to)` and `String.replace(text, from, to)` replace only the
-first literal, non-overlapping match. Both pattern and replacement must be
+By default, `text.replace(from, to)` and `String.replace(text, from, to)` replace
+the first literal, non-overlapping match. Both pattern and replacement must be
 strings, even if the pattern is absent. Replacement text is inserted verbatim;
 backslashes and `$` have no special meaning. An empty pattern inserts the
 replacement at the start, including in an empty string. No match preserves the
@@ -1117,12 +1119,26 @@ defaults, composition, positional splices and tail transfers use the normal
 native function paths. Receiver `.replace` follows the existing method evaluation
 order, including delayed receiver evaluation for non-final call splices.
 
-Keyword arguments (`~before_last` and `~all`) and regexp patterns are not yet
-implemented. Replacement therefore always uses the default first-match behavior;
-a fourth positional argument is an arity error. `examples/string-composition.rhm`
-covers the supported forms, module-prefix shadowing, callback arities, evaluation
-order and 10,000 tail transfers, and is registered in the optional comparison
-against the public string implementation.
+`String.join(parts, separator, ~before_last: last_separator)` uses the named
+separator only between the next-to-last and last elements. Its default is the
+ordinary separator. The contract is checked even for empty/singleton lists, but
+unused separators do not contribute to the result-byte budget.
+
+`replace` accepts `~all: value` in both namespace and receiver calls. Only `#false`
+selects the default first match; every other value replaces all non-overlapping
+literal matches. Matching uses the original input, so inserted text is not
+searched again. An empty pattern matches every Unicode scalar boundary, including
+both ends. Replacement text is always literal; regexp patterns remain unsupported.
+Both modes count the final UTF-8 byte length before allocating/copying output;
+inputs larger than the budget may shrink to an allowed result. A fourth positional
+argument remains an arity error.
+
+`examples/string-composition.rhm` and `examples/string-keyword-options.rhm` cover
+these forms, saved/native and receiver calls, module-prefix shadowing, callback
+arities, argument evaluation order and 10,000 checked keyword tail transfers.
+Both are registered in the optional public-reference comparison. The public
+[String reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+defines these contracts; no upstream implementation code is copied.
 
 ## Quoted string and character escapes
 
@@ -1391,7 +1407,7 @@ module-prefix shadowing, Unicode names, patterns and 10,000 tail transfers,
 and runs in the optional public-reference comparison. Uninterned/unreadable
 symbols and generated symbols are supported as described below. Identity operators,
 escaped Shrubbery identifiers, general annotation protocols, syntax objects and
-keyword call/binding protocols remain gaps.
+user-defined keyword parameter/binding protocols remain gaps.
 
 ## Immutable list operations
 
@@ -2485,8 +2501,8 @@ check Function.map(Function.count, [1, 2], [3, 4]) ~is [2, 2]
 
 Calls currently construct ordinary argument vectors, including `pass` and
 `count`; repetition-specific call elimination is not implemented. Keyword
-arguments, keyword splices, repetition arguments, and static-information
-propagation remain outside the native subset. In particular, `pass` currently
+arguments for these operations, keyword splices, repetition arguments, and
+static-information propagation remain outside the native subset. In particular, `pass` currently
 supports positional arguments only. These are namespace functions, not bound
 methods on arbitrary values. See the public
 [Rhombus Function documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
@@ -3536,9 +3552,10 @@ functions and composed functions carry keywords normally, with composition
 forwarding them only to `pre`. Native tail transfers retain keywords and deferred
 result predicates without growing the Rust call stack.
 
-Currently only `String.from_int` accepts a keyword (`~radix`); other native and
-user functions report unsupported keywords at the call site after evaluating
-arguments. User-defined keyword parameter declarations, keyword-map splices
+Native keyword support currently covers `String.from_int` (`~radix`),
+`String.join` (`~before_last`) and both forms of `String.replace` (`~all`). Other
+native and user functions report unsupported keywords at the call site after
+evaluating arguments. User-defined keyword parameter declarations, keyword-map splices
 (`~&`), repetition splices, receiver-style integer conversion, `String.from_number`,
 string-to-number parsing, and converter annotations remain outside this subset.
 The existing immutable String annotation and namespace-shadowing rules are unchanged. No dependencies are added.

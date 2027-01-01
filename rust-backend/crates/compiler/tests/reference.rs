@@ -55,6 +55,7 @@ fn native_output_matches_the_public_reference() {
         "range-precedence",
         "numeric-conversions",
         "string-composition",
+        "string-keyword-options",
         "symbols-keywords",
         "symbol-kinds",
         "generated-symbols",

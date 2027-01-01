@@ -100,39 +100,14 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             }
             text
         }
-        "String.join" => {
-            arity_range(args, 1, 2)?;
-            let Value::List(parts) = &args[0] else {
-                return Err(Error::new("String.join expected a list of strings"));
-            };
-            // Validate all elements even for an empty separator or a singleton.
-            for part in parts.iter() {
-                if !matches!(part, Value::String(_)) {
-                    return Err(Error::new("String.join expected a list of strings"));
-                }
-            }
-            let separator = args.get(1).map_or(Ok(" "), Value::as_string)?;
-            let mut bytes =
-                construction_length(separator.len().checked_mul(parts.len().saturating_sub(1)))?;
-            for part in parts.iter() {
-                bytes = construction_length(bytes.checked_add(part.as_string()?.len()))?;
-            }
-            let mut text = construction_storage(bytes)?;
-            for (index, part) in parts.iter().enumerate() {
-                if index != 0 {
-                    text.push_str(separator);
-                }
-                text.push_str(part.as_string()?);
-            }
-            text
-        }
+        "String.join" => return join(args, None),
         "String.split" | "String.trim" => {
             arity_range(args, 1, 2)?;
             return segment(args[0].as_string()?, name == "String.split", &args[1..]);
         }
         "String.replace" => {
             arity(args, 3)?;
-            return replace_first(args[0].as_string()?, &args[1..]);
+            return replace(args[0].as_string()?, &args[1..], false);
         }
         _ => unreachable!(),
     };
@@ -187,7 +162,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
             arity(args, 0)?;
             normalize(text, name).map(|text| Value::String(text.into()))
         }
-        "replace" => replace_first(text, args),
+        "replace" => replace(text, args, false),
         "split" | "trim" => segment(text, name == "split", args),
         "to_list" => {
             arity(args, 0)?;
@@ -289,27 +264,113 @@ fn byte_bounds(text: &str, start: usize, end: usize) -> Result<Range<usize>> {
     Ok(start..end)
 }
 
-/// Literal replacement inserts the replacement verbatim. `find` returns UTF-8
-/// boundaries, including byte zero for an empty pattern, so slicing never splits
-/// a Unicode scalar and the non-overlapping first match is replaced only once.
-fn replace_first(text: &str, args: &[Value]) -> Result<Value> {
+/// Literal replacements are non-overlapping and insert replacement text verbatim.
+/// Empty patterns match scalar boundaries (including both ends), never UTF-8 bytes.
+fn replace(text: &str, args: &[Value], all: bool) -> Result<Value> {
     arity(args, 2)?;
     let from = args[0].as_string()?;
     let to = args[1].as_string()?;
-    let found = text.find(from);
-    let bytes = construction_length(match found {
-        Some(_) => (text.len() - from.len()).checked_add(to.len()),
-        None => Some(text.len()),
-    })?;
+    let matches = text
+        .match_indices(from)
+        .take(if all { usize::MAX } else { 1 });
+    let count = matches.clone().count();
+    // Check the final result only: a large input can shrink below the budget.
+    let bytes = construction_length(
+        from.len()
+            .checked_mul(count)
+            .and_then(|removed| text.len().checked_sub(removed))
+            .and_then(|remaining| {
+                to.len()
+                    .checked_mul(count)
+                    .and_then(|added| remaining.checked_add(added))
+            }),
+    )?;
     let mut result = construction_storage(bytes)?;
-    if let Some(start) = found {
-        result.push_str(&text[..start]);
+    let mut end = 0;
+    for (start, matched) in matches {
+        result.push_str(&text[end..start]);
         result.push_str(to);
-        result.push_str(&text[start + from.len()..]);
-    } else {
-        result.push_str(text);
+        end = start + matched.len();
     }
+    result.push_str(&text[end..]);
     Ok(Value::String(result.into()))
+}
+
+fn join(args: &[Value], before_last: Option<&Value>) -> Result<Value> {
+    arity_range(args, 1, 2)?;
+    let Value::List(parts) = &args[0] else {
+        return Err(Error::new("String.join expected a list of strings"));
+    };
+    // Validate every contract even when a separator/element is unused.
+    for part in parts.iter() {
+        if !matches!(part, Value::String(_)) {
+            return Err(Error::new("String.join expected a list of strings"));
+        }
+    }
+    let separator = args.get(1).map_or(Ok(" "), Value::as_string)?;
+    let before_last = before_last.map_or(Ok(separator), Value::as_string)?;
+    let mut bytes =
+        construction_length(separator.len().checked_mul(parts.len().saturating_sub(2)))?;
+    if parts.len() > 1 {
+        bytes = construction_length(bytes.checked_add(before_last.len()))?;
+    }
+    for part in parts.iter() {
+        bytes = construction_length(bytes.checked_add(part.as_string()?.len()))?;
+    }
+    let mut text = construction_storage(bytes)?;
+    for (index, part) in parts.iter().enumerate() {
+        if index != 0 {
+            text.push_str(if index + 1 == parts.len() {
+                before_last
+            } else {
+                separator
+            });
+        }
+        text.push_str(part.as_string()?);
+    }
+    Ok(Value::String(text.into()))
+}
+
+/// The caller rejects duplicate labels before selecting a native implementation.
+fn keyword_value<'a>(
+    keywords: &'a [(&str, Value)],
+    label: &str,
+    operation: &str,
+) -> Result<Option<&'a Value>> {
+    for (name, _) in keywords {
+        if *name != label {
+            return Err(Error::new(format!(
+                "{operation} does not accept keyword ~{name}"
+            )));
+        }
+    }
+    Ok(keywords.first().map(|(_, value)| value))
+}
+
+pub(crate) fn native_keywords(
+    name: &str,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    match name {
+        "String.from_int" => from_int_keywords(args, keywords),
+        "String.join" => join(args, keyword_value(keywords, "before_last", name)?),
+        "String.replace" => {
+            arity(args, 3)?;
+            replace_keywords(&args[0], &args[1..], keywords)
+        }
+        _ => unreachable!(),
+    }
+}
+
+pub(crate) fn replace_keywords(
+    receiver: &Value,
+    args: &[Value],
+    keywords: &[(&str, Value)],
+) -> Result<Value> {
+    let text = receiver.as_string()?;
+    let all = keyword_value(keywords, "all", "String.replace")?.is_some_and(Value::truthy);
+    replace(text, args, all)
 }
 
 // Match the public default string methods, not Rust's Unicode whitespace set.

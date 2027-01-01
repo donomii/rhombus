@@ -9510,3 +9510,221 @@ fn keyword_tail_result_checks_keep_inner_precedence_and_restore_call_depth() {
         "15"
     );
 }
+
+#[test]
+fn string_join_keyword_uses_only_the_final_separator_and_checks_unused_contracts() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (parts, separator, before_last, expected) in [
+        (vec![], ", ", " and ", ""),
+        (vec!["one"], ", ", " and ", "one"),
+        (vec!["one", "two"], ", ", " and ", "one and two"),
+        (
+            vec!["one", "two", "three"],
+            ", ",
+            ", and ",
+            "one, two, and three",
+        ),
+        (vec!["", "", ""], "-", "", "-"),
+        (vec!["λ", "😀", "\0"], "\u{301}", "終", "λ\u{301}😀終\0"),
+    ] {
+        let result = rt
+            .call_keywords(
+                Value::Builtin("String.join"),
+                vec![
+                    Value::list(parts.into_iter().map(Value::string).collect()),
+                    Value::string(separator),
+                ],
+                vec![("before_last", Value::string(before_last))],
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(result.to_string(), expected);
+    }
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    for receiver in [namespace, Value::list(vec![Value::Builtin("String.join")])] {
+        let member = if matches!(receiver, Value::List(_)) {
+            "first"
+        } else {
+            "join"
+        };
+        let value = rt
+            .method_keywords(
+                receiver,
+                member,
+                vec![Value::list(vec![Value::string("a"), Value::string("b")])],
+                vec![("before_last", Value::string("/"))],
+                SITE,
+            )
+            .unwrap();
+        assert_eq!(value.to_string(), "a/b");
+    }
+    for parts in [Value::list(vec![]), Value::list(vec![Value::string("one")])] {
+        let error = rt
+            .call_keywords(
+                Value::Builtin("String.join"),
+                vec![parts],
+                vec![("before_last", n("1"))],
+                SITE,
+            )
+            .err()
+            .unwrap();
+        assert!(error.message.contains("expected a string"));
+        assert!(error.to_string().starts_with("unit.rhm:3:7:"));
+    }
+    assert!(rt
+        .call_keywords(
+            Value::Builtin("String.join"),
+            vec![Value::list(vec![Value::string("a"), n("1")])],
+            vec![("before_last", Value::string(""))],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn string_replace_keyword_is_truthy_non_overlapping_literal_and_scalar_safe() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (text, from, to, expected) in [
+        ("aaaaa", "aa", "x", "xxa"),
+        ("aaa", "a", "aa", "aaaaaa"),
+        ("aaa", "a", "", ""),
+        ("λ😀", "", "x", "xλx😀x"),
+        ("a\u{301}", "", "x", "xax\u{301}x"),
+        ("", "", "😀", "😀"),
+        ("a\u{301}a", "a", "$1\\1", "$1\\1\u{301}$1\\1"),
+        ("λ\0λ", "λ", "😀", "😀\0😀"),
+        ("text", "missing", "x", "text"),
+    ] {
+        for all in [
+            Value::Bool(true),
+            n("0"),
+            Value::string(""),
+            Value::list(vec![]),
+        ] {
+            let args = vec![Value::string(from), Value::string(to)];
+            let keywords = vec![("all", all)];
+            let actual = rt
+                .method_keywords(
+                    Value::string(text),
+                    "replace",
+                    args.clone(),
+                    keywords.clone(),
+                    SITE,
+                )
+                .unwrap();
+            assert_eq!(actual.to_string(), expected);
+            let mut positional = vec![Value::string(text)];
+            positional.extend(args);
+            assert_eq!(
+                rt.call_keywords(Value::Builtin("String.replace"), positional, keywords, SITE)
+                    .unwrap()
+                    .to_string(),
+                expected
+            );
+        }
+    }
+    assert_eq!(
+        rt.method_keywords(
+            Value::string("aaa"),
+            "replace",
+            vec![Value::string("a"), Value::string("x")],
+            vec![("all", Value::Bool(false))],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "xaa"
+    );
+    let error = rt
+        .method_keywords(
+            Value::string("aaa"),
+            "replace",
+            vec![Value::string("a"), Value::string("x")],
+            vec![("all", Value::Bool(true)), ("all", Value::Bool(false))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("duplicate keyword argument ~all"));
+    assert!(rt
+        .method_keywords(
+            Value::string("aaa"),
+            "replace",
+            vec![Value::string("a"), Value::string("x")],
+            vec![("before_last", Value::string(""))],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn string_keyword_results_enforce_final_byte_budgets_without_limiting_unused_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let limit = 16 * 1024 * 1024;
+    let boundary = Value::string(&"😀".repeat(limit / 4));
+    let parts = Value::list(vec![Value::string(""), Value::string("")]);
+    assert!(rt
+        .call_keywords(
+            Value::Builtin("String.join"),
+            vec![parts.clone(), Value::string(&"x".repeat(limit + 1))],
+            vec![("before_last", boundary.clone())],
+            SITE
+        )
+        .unwrap()
+        .equals(&boundary));
+    assert!(rt
+        .call_keywords(
+            Value::Builtin("String.join"),
+            vec![parts],
+            vec![("before_last", Value::string(&"x".repeat(limit + 1)))],
+            SITE
+        )
+        .is_err());
+    let exact = rt
+        .method_keywords(
+            Value::string(&"a".repeat(limit / 2)),
+            "replace",
+            vec![Value::string("a"), Value::string("aa")],
+            vec![("all", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(matches!(exact, Value::String(ref text) if text.len() == limit));
+    let error = rt
+        .method_keywords(
+            Value::string(&"a".repeat(limit / 2 + 1)),
+            "replace",
+            vec![Value::string("a"), Value::string("aa")],
+            vec![("all", Value::Bool(true))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("16777216 UTF-8 bytes"));
+    let empty = rt
+        .method_keywords(
+            Value::string(&"a".repeat(limit + 1)),
+            "replace",
+            vec![Value::string("a"), Value::string("")],
+            vec![("all", Value::Bool(true))],
+            SITE,
+        )
+        .unwrap();
+    assert!(empty.equals(&Value::string("")));
+    // Empty-pattern insertion counts scalar boundaries, not UTF-8 bytes.
+    let error = rt
+        .method_keywords(
+            boundary,
+            "replace",
+            vec![Value::string(""), Value::string("x")],
+            vec![("all", Value::Bool(true))],
+            SITE,
+        )
+        .err()
+        .unwrap();
+    assert!(error.message.contains("16777216 UTF-8 bytes"));
+}

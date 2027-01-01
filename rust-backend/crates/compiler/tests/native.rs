@@ -7202,3 +7202,97 @@ fn native_keyword_radix_reports_contracts_shadowing_and_argument_errors() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_string_keyword_options_support_saved_values_receivers_exports_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-keyword-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native string keyword option checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_keyword_option_errors_preserve_contracts_sources_and_effects() {
+    for (source, expected, output) in [
+        (
+            "String.join([], ~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        (
+            "String.replace(\"a\", \"a\", \"b\", ~before_last: \"\")",
+            "does not accept keyword ~before_last",
+            "",
+        ),
+        (
+            "\"a\".replace(\"a\", \"b\", ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        ("String.join([], ~before_last: 0)", "expected a string", ""),
+        (
+            "String.join([0], ~before_last: \"\")",
+            "expected a list of strings",
+            "",
+        ),
+        (
+            "String.join(~before_last: \"\")",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.replace(\"a\", \"a\", ~all: #true)",
+            "expected 3 arguments; got 2",
+            "",
+        ),
+        (
+            "(1).replace(\"a\", \"b\", ~all: #true)",
+            "expected a string",
+            "",
+        ),
+        (
+            "fun f() :: Int: \"aaa\".replace(\"a\", \"b\", ~all: #true)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "String.join(print(\"p\"), ~before_last: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
