@@ -87,6 +87,7 @@ pub struct Module {
 enum Export {
     Binding(EnvId),
     Native(&'static str),
+    Constant(Value),
 }
 
 // Handles retain arity and identity without recursively owning composition
@@ -167,10 +168,21 @@ impl Value {
     // Reuse immutable export lookup internally; the frontend permits only
     // qualified native members, never bare namespace values.
     fn native_namespace(members: &[(&str, &'static str)]) -> Self {
+        Self::native_namespace_with_constants(members, &[])
+    }
+    fn native_namespace_with_constants(
+        members: &[(&str, &'static str)],
+        constants: &[(&str, Value)],
+    ) -> Self {
         Self::Module(Rc::new(Module {
             exports: members
                 .iter()
                 .map(|(member, function)| ((*member).to_owned(), Export::Native(function)))
+                .chain(
+                    constants
+                        .iter()
+                        .map(|(name, value)| ((*name).to_owned(), Export::Constant(value.clone()))),
+                )
                 .collect(),
         }))
     }
@@ -245,6 +257,7 @@ impl Value {
                 | "String.normalize_nfkd"
                 | "math.abs"
                 | "math.sqrt"
+                | "math.exp"
                 | "math.asin"
                 | "math.acos"
                 | "math.sin"
@@ -409,36 +422,40 @@ impl<'a> Runtime<'a> {
                 ("length", "bits.length"),
                 ("field", "bits.field"),
             ]),
-            native_math: Value::native_namespace(&[
-                ("sum", "math.sum"),
-                ("product", "math.product"),
-                ("min", "math.min"),
-                ("max", "math.max"),
-                ("abs", "math.abs"),
-                ("sqrt", "math.sqrt"),
-                ("sin", "math.sin"),
-                ("asin", "math.asin"),
-                ("acos", "math.acos"),
-                ("atan", "math.atan"),
-                ("cos", "math.cos"),
-                ("tan", "math.tan"),
-                ("floor", "math.floor"),
-                ("ceiling", "math.ceiling"),
-                ("round", "math.round"),
-                ("truncate", "math.truncate"),
-                ("exact", "math.exact"),
-                ("inexact", "math.inexact"),
-                ("numerator", "math.numerator"),
-                ("denominator", "math.denominator"),
-                ("gcd", "math.gcd"),
-                ("lcm", "math.lcm"),
-                ("expt", "math.expt"),
-                ("equal", "math.equal"),
-                ("less", "math.less"),
-                ("less_or_equal", "math.less_or_equal"),
-                ("greater", "math.greater"),
-                ("greater_or_equal", "math.greater_or_equal"),
-            ]),
+            native_math: Value::native_namespace_with_constants(
+                &[
+                    ("sum", "math.sum"),
+                    ("product", "math.product"),
+                    ("min", "math.min"),
+                    ("max", "math.max"),
+                    ("abs", "math.abs"),
+                    ("sqrt", "math.sqrt"),
+                    ("exp", "math.exp"),
+                    ("sin", "math.sin"),
+                    ("asin", "math.asin"),
+                    ("acos", "math.acos"),
+                    ("atan", "math.atan"),
+                    ("cos", "math.cos"),
+                    ("tan", "math.tan"),
+                    ("floor", "math.floor"),
+                    ("ceiling", "math.ceiling"),
+                    ("round", "math.round"),
+                    ("truncate", "math.truncate"),
+                    ("exact", "math.exact"),
+                    ("inexact", "math.inexact"),
+                    ("numerator", "math.numerator"),
+                    ("denominator", "math.denominator"),
+                    ("gcd", "math.gcd"),
+                    ("lcm", "math.lcm"),
+                    ("expt", "math.expt"),
+                    ("equal", "math.equal"),
+                    ("less", "math.less"),
+                    ("less_or_equal", "math.less_or_equal"),
+                    ("greater", "math.greater"),
+                    ("greater_or_equal", "math.greater_or_equal"),
+                ],
+                &[("pi", Value::Number(Number::Inexact(std::f64::consts::PI)))],
+            ),
             native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
             native_keyword: Value::native_namespace(&[
                 ("from_string", "Keyword.from_string"),
@@ -556,6 +573,7 @@ impl<'a> Runtime<'a> {
         match export {
             Export::Binding(env) => self.get(*env, name, site),
             Export::Native(function) => Ok(Value::Builtin(function)),
+            Export::Constant(value) => Ok(value.clone()),
         }
     }
     /// A module prints each non-void expression result in expression mode.
@@ -815,6 +833,10 @@ impl<'a> Runtime<'a> {
                     .as_number()?
                     .trigonometric(&name[5..])
                     .map(Value::Number)
+            }
+            "math.exp" => {
+                arity(&args, 1)?;
+                Ok(Value::Number(args[0].as_number()?.exponential()))
             }
             "math.sqrt" => {
                 arity(&args, 1)?;

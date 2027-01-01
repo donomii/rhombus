@@ -141,6 +141,15 @@ impl Number {
         Ok(Self::Inexact(operation(self.as_f64())))
     }
 
+    /// The sole exact identity is exp(0) = 1; other inputs use binary64.
+    pub fn exponential(&self) -> Self {
+        if matches!(self, Self::Exact(value) if value.is_zero()) {
+            Self::integer(1)
+        } else {
+            Self::Inexact(self.as_f64().exp())
+        }
+    }
+
     pub fn inverse_trigonometric(&self, op: &str) -> Result<Self> {
         if !matches!(op, "asin" | "acos" | "atan") {
             return Err(Error::new(format!(

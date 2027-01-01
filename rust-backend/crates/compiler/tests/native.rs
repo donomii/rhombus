@@ -4712,3 +4712,69 @@ fn native_inverse_trigonometry_errors_preserve_domains_arity_sources_and_effects
         assert!(!error.contains("panicked"));
     }
 }
+
+#[test]
+fn native_exponential_and_pi_support_exactness_imports_callbacks_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/exponential-constant.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native exponential and constant checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_exponential_and_constant_errors_preserve_types_arity_and_effects() {
+    for (source, expected, output) in [
+        (
+            "math.exp()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        ("math.exp(0, 1)", "expected 1 arguments; got 2", ""),
+        ("math.exp(\"0\")", "expected a number", ""),
+        ("math.pi()", "case.rhm:1:1: value is not callable", ""),
+        (
+            "math.pi(print(\"argument\"))",
+            "value is not callable",
+            "argument",
+        ),
+        ("[].map(math.pi)", "expected a function", ""),
+        (
+            "print(\"before\")\nmath.exp(print(\"argument\"))",
+            "expected a number",
+            "beforeargument",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"));
+    }
+}

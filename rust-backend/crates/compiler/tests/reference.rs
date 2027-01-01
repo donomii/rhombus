@@ -87,6 +87,7 @@ fn native_output_matches_the_public_reference() {
         "square-root",
         "trigonometry",
         "inverse-trigonometry",
+        "exponential-constant",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
