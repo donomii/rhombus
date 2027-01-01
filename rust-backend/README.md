@@ -3232,3 +3232,48 @@ The full `character-controls.rhm` fixture therefore runs as native regression
 coverage; only the explicit agreement cases in `character-controls/reference.rhm`
 are registered in the optional differential suite. The discrepancy is visible in
 the public [character implementation](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt).
+
+
+### Numeric components and angles for real inputs
+
+```rhombus
+check math.real_part(-2/3) ~is -2/3
+check math.imag_part(-0.0) ~is 0
+check math.magnitude(-2/3) ~is 2/3
+check math.angle(-0.0) ~is math.pi
+check math.angle(2.0) ~is 0
+```
+
+`math.real_part`, `math.imag_part`, `math.magnitude`, and `math.angle` are unary
+first-class native functions for all currently supported numbers (exact
+integers/rationals and inexact real numbers). Real part preserves the input's
+representation, including signed zero, infinity and NaN. Imaginary part returns
+exact zero after validating the number argument. Magnitude is absolute value:
+it preserves exact rational precision, retains inexact results, and maps -0.0
+to +0.0 and negative infinity to positive infinity.
+
+For positive reals, +0.0 and positive infinity, angle returns **exact zero**,
+even for inexact input. Negative reals, -0.0 and negative infinity return the
+inexact binary64 pi constant; NaN returns NaN. Exact zero has no angle and reports
+a source-located error. Signs of exact inputs are inspected without conversion
+to binary64, so huge integers and tiny rationals neither overflow nor underflow
+while computing their angles. These rules match the public reference for real
+inputs.
+
+Saved values, imports/exports, namespace shadowing, unary callbacks, composition,
+positional splices, optional defaults and tail calls use existing function
+semantics. Wrong types and arities remain source-located errors; imaginary part
+does not discard argument effects or suppress argument errors. The functions
+are namespace members, not numeric receiver methods. No dependency is added.
+
+This increment does **not** add complex values, `math.i`, `math.complex`,
+`math.complex_polar`, `math.cis`, complex literals, or complex arithmetic and
+transcendental results. The component functions currently cover real inputs only.
+The runtime still has no general complex-number representation.
+
+Regression coverage includes exact/rational and 400-digit extremes, binary64
+subnormal and maximum values, signed zeros, infinities, NaN payload preservation,
+callback arity and diagnostics. `examples/real-components.rhm` exercises native
+execution without compiler/runtime tools in PATH and matches public Rhombus
+stdout/stderr in the optional differential suite. Public specification:
+[Rhombus numeric component operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).

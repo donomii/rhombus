@@ -257,6 +257,10 @@ impl Value {
                 | "String.normalize_nfkc"
                 | "String.normalize_nfkd"
                 | "math.abs"
+                | "math.real_part"
+                | "math.imag_part"
+                | "math.magnitude"
+                | "math.angle"
                 | "math.sqrt"
                 | "math.exp"
                 | "math.asin"
@@ -438,6 +442,10 @@ impl<'a> Runtime<'a> {
                     ("max", "math.max"),
                     ("abs", "math.abs"),
                     ("sqrt", "math.sqrt"),
+                    ("real_part", "math.real_part"),
+                    ("imag_part", "math.imag_part"),
+                    ("magnitude", "math.magnitude"),
+                    ("angle", "math.angle"),
                     ("exp", "math.exp"),
                     ("log", "math.log"),
                     ("sin", "math.sin"),
@@ -822,6 +830,17 @@ impl<'a> Runtime<'a> {
                     Number::Inexact(selected.as_f64())
                 } else {
                     selected.clone()
+                }))
+            }
+            "math.real_part" | "math.imag_part" | "math.magnitude" | "math.angle" => {
+                arity(&args, 1)?;
+                let value = args[0].as_number()?;
+                Ok(Value::Number(match name {
+                    "math.real_part" => value.clone(),
+                    "math.imag_part" => Number::integer(0),
+                    "math.magnitude" => value.unary_math("abs")?,
+                    "math.angle" => value.angle()?,
+                    _ => unreachable!(),
                 }))
             }
             "math.asin" | "math.acos" => {
