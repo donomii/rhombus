@@ -517,3 +517,27 @@ fn list_builders_validate_shadow_exports_and_actual_constructor_arguments() {
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn qualified_list_patterns_reject_imported_binding_prefixes_and_validate_empty_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def empty = []\nexport empty").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.empty").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&entry, "import \"user.rhm\" as List\ndef List.empty = []").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in List prefix"));
+    fs::write(temp.0.join("user.rhm"), "def private = []").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as List\nwhen #false | List.empty",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

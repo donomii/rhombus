@@ -6043,3 +6043,93 @@ fn native_list_builders_reject_bad_counts_receivers_arities_and_retain_argument_
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_qualified_list_patterns_work_in_definitions_parameters_matches_loops_folds_and_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-cons-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list cons pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_qualified_list_patterns_preserve_mismatch_locations_initialization_order_and_effects() {
+    for (source, expected, output) in [
+        (
+            "def List.cons(x, xs) = []",
+            "binding pattern expected at least 1",
+            "",
+        ),
+        (
+            "def List.empty = [1]",
+            "binding pattern expected exactly 0",
+            "",
+        ),
+        ("def List.empty = 1", "binding pattern expected a list", ""),
+        (
+            "fun f(List.cons(x, xs), y = print(\"late\")): x\nf([])",
+            "binding pattern expected at least 1",
+            "",
+        ),
+        (
+            "def List.cons(x, xs) = block:\n  print(\"rhs\")\n  []",
+            "binding pattern expected at least 1",
+            "rhs",
+        ),
+        (
+            "for fold(List.cons(x, List.empty) = [0]) (n in [1, 2]):\n  print(\"body\")\n  []",
+            "binding pattern expected at least 1",
+            "body",
+        ),
+        ("List.empty(print(\"arg\"))", "value is not callable", "arg"),
+        ("Function.map(List.empty, [])", "expected a function", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_qualified_list_empty_probes_reject_nonlists_without_reference_contract_errors() {
+    let (_temp, binary) = native("check 9 matches List.empty ~is #false\ncheck \"x\" matches List.empty ~is #false\ncheck #void !matches List.empty ~is #true\ncheck (match 9 | List.empty: 1 | ~else: 2) ~is 2\nprintln(\"native empty pattern type checks passed\")");
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native empty pattern type checks passed\n");
+    assert!(result.stderr.is_empty());
+}

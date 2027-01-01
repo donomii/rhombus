@@ -91,6 +91,8 @@ pub struct Pattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
+    /// Closed List.cons/List.empty syntax retains its prefix for scope validation.
+    QualifiedList(Box<Pattern>),
     Name {
         name: String,
         mutable: bool,
@@ -124,6 +126,7 @@ impl Pattern {
                 PatternKind::Name { name, mutable } => {
                     bindings.push((name.as_str(), *mutable, pattern.span));
                 }
+                PatternKind::QualifiedList(pattern) => pending.push(pattern),
                 PatternKind::Discard | PatternKind::Literal(_) => {}
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {

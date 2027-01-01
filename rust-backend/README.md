@@ -2096,7 +2096,8 @@ check [1, 2] matches [x, x] ~is #true
 `value matches pattern` evaluates its operand once and returns whether the
 pattern fits. `!matches` (also spelled `! matches`) negates the result. The
 closed pattern subset includes names, `mutable` names, `_`, scalar literals,
-nested lists, and a single final `&` rest pattern. Parentheses group patterns,
+nested lists, a single final `&` rest pattern, and the qualified built-in
+List forms described below. Parentheses group patterns,
 including within lists and existing binding contexts. Pattern names do not
 refer to existing variables, introduce variables, or enforce equality between
 repeated names. A list shape or literal mismatch returns a boolean; operand
@@ -2106,8 +2107,8 @@ The operators have equivalence precedence. Following expression operators
 consume the boolean result: `1 matches x && #false` is false, and
 `1 matches x :: Boolean` checks the result. A preceding ordinary comparison
 requires grouping, as in `(1 == 2) matches #false`. Use explicit grouping before
-postfix expression operators; binding applications and qualified patterns are
-rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
+postfix expression operators. Beyond the closed `List.cons`/`List.empty` forms
+described below, binding applications and qualified patterns are rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
 repetitions, custom binding macros, and general binding protocols remain
 unsupported.
 
@@ -3752,8 +3753,8 @@ or Racket build/runtime path.
 `List.cons(element, list)` prepends an element to an immutable list. It is a
 binary first-class function; the result is a new vector retaining the original
 element handles, and the source list is unchanged. Construction takes linear
-time/storage in the source list length. This is the function form only; the
-`List.cons` binding pattern and persistent tree representation remain unsupported.
+time/storage in the source list length. The binding pattern is described below;
+the persistent tree representation remains unsupported.
 
 `List.iota(count)` is a unary first-class function producing exact integers from
 zero up to count (exclusive). Count must be an exact nonnegative integer;
@@ -3773,3 +3774,38 @@ and lexical/import shadows follow the other List namespace rules. Shared fixture
 `examples/list-builders.rhm`. Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
 or Racket build/runtime execution path.
+
+
+### Qualified list binding patterns and the empty value
+
+`List.cons(head_pattern, tail_pattern)` matches a nonempty immutable list: its
+head matches the first element and its tail matches the remaining list. Nested
+forms, literals, discards, mutable leaves and existing list/rest patterns work.
+`List.empty` matches exactly an empty list and introduces no bindings. Both forms
+work in definitions, let, positional/default/rest parameters, match clauses,
+`matches` probes, loop bindings and fold accumulators. Existing duplicate-name,
+checked-binding, initialization and 128-level pattern-depth rules still apply.
+
+The frontend preserves the qualified prefix, validates that List is unshadowed,
+and lowers these closed forms to the existing list matcher. Pattern probes do
+not initialize bindings; committed bindings become visible only after the whole
+pattern succeeds. This does not implement user-defined binding macros, imported
+binding namespaces, aliases of pattern prefixes or static element information.
+Value and import bindings named List prevent using these built-in patterns.
+
+In expressions, `List.empty` is an immutable empty List value, suitable for saving,
+exporting and passing as an argument. It is not a function. Expression-prefix
+shadowing follows the existing List namespace rules. Cons-pattern matching uses
+the native vector-backed list matcher: rest extraction copies element handles
+in linear time/storage. Repeated traversal by cons patterns can therefore be
+quadratic; no persistent-tail-sharing or garbage-collection improvement is implied.
+
+Native `List.empty` probes return no match for non-list values. The current
+public reference instead raises a `treelist-empty?` contract error in that case.
+The shared fixture excludes that reference quirk, which has separate native-only
+regression coverage.
+
+Shared fixture: `examples/list-cons-patterns.rhm`. Public reference:
+[Rhombus List binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied, new dependencies,
+or Racket compiler/runtime dependency.
