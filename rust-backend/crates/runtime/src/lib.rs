@@ -3,6 +3,7 @@ pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
 mod character;
+mod numeric_data;
 mod string;
 
 use num_traits::Signed;

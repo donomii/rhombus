@@ -2054,7 +2054,7 @@ composition and positional splices.
 | `is_alphabetic` | Unicode alphabetic property |
 | `is_lowercase` | Unicode lowercase property, including non-letter lowercase characters |
 | `is_uppercase` | Unicode uppercase property, including non-letter uppercase characters |
-| `is_numeric` | Numeric character categories supported by Rust `char::is_numeric` |
+| `is_numeric` | Unicode 16 Numeric_Type=Decimal, Digit or Numeric |
 | `is_whitespace` | Unicode whitespace property |
 | `is_blank` | Tab or a space separator (general category Zs) |
 | `to_int` | Exact Unicode scalar value |
@@ -2064,11 +2064,12 @@ Whitespace and blank are distinct: line separators, newline, vertical tab, form
 feed and NEL are whitespace but are not blanks. Nonbreaking space is both.
 Zero-width space and the Mongolian vowel separator are neither. Numeric
 classification includes superscript digits and Roman numerals; a CJK character
-such as `四` is alphabetic but is not numeric under the supported classification.
+such as `四` is both alphabetic and numeric under the documented Numeric_Type
+classification (see the compatibility note in the later numeric section).
 Character and string `utf8_length` methods coexist; the latter still counts the
 whole string's UTF-8 bytes.
 
-Alphabetic, lower/uppercase, numeric and whitespace classifications use the Rust
+Alphabetic, lower/uppercase and whitespace classifications use the Rust
 standard library's Unicode tables. Their Unicode version follows the Rust
 compiler used to build the runtime; it is not pinned independently. Results for
 recently assigned or reclassified scalars can therefore differ between Rust
@@ -4028,10 +4029,11 @@ These operations use `unicode-general-category` 1.1.0, a public Apache-2.0 crate
 by YesLogic, with Unicode 16.0.0 data and no external dependencies. Its license
 ships with exported projects; both lockfiles pin its version and checksum.
 Results for characters newly assigned or reclassified in later Unicode releases
-can differ from newer reference implementations. Existing alphabetic, numeric,
+can differ from newer reference implementations. Existing alphabetic,
 lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
 tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
-The category source does not change those existing operations. Character case
+Numeric classification is separately pinned to Unicode 16 as described below.
+The category source does not change the remaining operations. Character case
 conversions are described below. Extended-pictographic/grapheme-property
 functions and multi-value grapheme stepping remain unsupported.
 
@@ -4237,3 +4239,59 @@ checked tail calls. Other Unicode releases can differ for new assignments.
 References: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
 [Unicode special casing](https://www.unicode.org/Public/16.0.0/ucd/SpecialCasing.txt)
 and [the pinned mapping API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/).
+
+
+## Unicode numeric character classification
+
+```rhombus
+check Char.is_numeric(Char"一") ~is #true
+check Char"億".is_numeric() ~is #true
+check [Char"½", Char"一", Char"a"].map(Char.is_numeric) ~is [#true, #true, #false]
+```
+
+`Char.is_numeric` now follows Unicode 16.0.0 Numeric_Type=Decimal, Digit or
+Numeric for all 2,002 numeric scalars, including Han numeric ideographs. The
+previous use of Rust's general-category-based `char::is_numeric` omitted those
+ideographs. This property is pinned independently of the Rust toolchain, matching
+the version of the existing native general-category and scalar case tables.
+Other classifications that use the standard library retain their documented
+Rust-toolchain-dependent Unicode versions. This does not add numeric parsing or
+convert characters to their numeric values; `Char.to_int` still returns the code
+point. Strict Char arguments, Boolean results, receiver arity, saved namespace
+functions, imports, callbacks and tail calls keep their existing behavior.
+
+The generated, sorted, merged property ranges are checked in and embedded in
+exported projects alongside their Unicode License V3 notice. Builds and native
+executables need neither a Unicode data file nor a network connection. See
+[THIRD_PARTY.md](THIRD_PARTY.md) for attribution. Public references:
+[Rhombus Char](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [Unicode 16 Numeric_Type](https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedNumericType.txt).
+
+For maintenance, obtain that exact public Unicode data file and regenerate with
+Rust alone from the `rust-backend` directory:
+
+```sh
+rustc --edition=2021 tools/generate_numeric.rs -o /tmp/generate-numeric
+/tmp/generate-numeric /path/to/DerivedNumericType.txt > crates/runtime/src/numeric_data.rs
+cargo fmt --all
+RHOMBUS_NUMERIC_DATA=/path/to/DerivedNumericType.txt cargo test -p rhombus-rust-compiler --test reference exported_numeric_characters_match_public_unicode_property_data --locked --offline -- --ignored
+```
+
+The optional oracle checks the actual embedded runtime over every valid Unicode
+scalar, including negative results. It never invokes Racket. The native
+`examples/character-numeric.rhm` fixture separately exercises language lowering.
+The `character-numeric/reference.rhm` subset agrees with the public Rhombus
+implementation for established non-Han characters. Unicode 16 digits
+newer than that optional reference implementation are covered by native unit
+checks and the complete Unicode data oracle.
+
+
+Compatibility difference: the current public implementation delegates
+`Char.is_numeric` to Racket's `char-numeric?`, returning false for `一`, `四`,
+`億` and other numeric Han ideographs. This backend deliberately follows the
+public Rhombus documentation's Numeric_Type rule instead. The native-only Han
+regressions and Unicode oracle verify that choice; the optional differential
+suite uses the explicitly named agreement subset and does not claim that Han
+results match Racket. The earlier `character-properties` agreement fixture uses
+nonnumeric `中` rather than asserting the old result for `四`. Public
+[implementation reference](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt).

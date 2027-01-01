@@ -94,7 +94,7 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "is_alphabetic" => Value::Bool(c.is_alphabetic()),
         "is_lowercase" => Value::Bool(c.is_lowercase()),
         "is_uppercase" => Value::Bool(c.is_uppercase()),
-        "is_numeric" => Value::Bool(c.is_numeric()),
+        "is_numeric" => Value::Bool(is_numeric(*c)),
         "is_whitespace" => Value::Bool(c.is_whitespace()),
         // ISO controls are exactly C0 and C1, independent of Unicode version.
         "is_iso_control" => Value::Bool(matches!(*c as u32, 0..=0x1f | 0x7f..=0x9f)),
@@ -115,5 +115,80 @@ fn single_mapping(mapping: [u32; 3]) -> u32 {
         mapping[0]
     } else {
         0
+    }
+}
+
+// Numeric_Type includes Han numeric ideographs, unlike Rust char::is_numeric
+// (general categories N only). Pin the property to the same Unicode version as
+// the category and scalar case tables, independently of the Rust toolchain.
+fn is_numeric(c: char) -> bool {
+    let code = c as u32;
+    let ranges = crate::numeric_data::NUMERIC_RANGES;
+    let index = ranges.partition_point(|(first, _)| *first <= code);
+    index > 0 && code <= ranges[index - 1].1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_table_is_sorted_disjoint_scalar_only_and_complete_in_count() {
+        let ranges = crate::numeric_data::NUMERIC_RANGES;
+        let mut previous = None;
+        let mut count = 0;
+        for &(first, last) in ranges {
+            assert!(first <= last && last <= 0x10ffff);
+            assert!(last < 0xd800 || first > 0xdfff);
+            if let Some(previous) = previous {
+                assert!(previous + 1 < first, "ranges must be maximally merged");
+            }
+            assert!(is_numeric(char::from_u32(first).unwrap()));
+            assert!(is_numeric(char::from_u32(last).unwrap()));
+            if let Some(c) = first.checked_sub(1).and_then(char::from_u32) {
+                assert!(!is_numeric(c));
+            }
+            if let Some(c) = char::from_u32(last + 1) {
+                assert!(!is_numeric(c));
+            }
+            count += last - first + 1;
+            previous = Some(last);
+        }
+        assert_eq!(count, 2002);
+    }
+
+    #[test]
+    fn numeric_type_includes_han_and_unicode_16_digits_without_widening_other_types() {
+        for c in [
+            '0',
+            '٩',
+            '²',
+            '½',
+            'Ⅻ',
+            '一',
+            '億',
+            '\u{20001}',
+            '\u{116d0}',
+            '\u{1ccf0}',
+        ] {
+            let Value::Bool(numeric) = native("Char.is_numeric", &[Value::Char(c)]).unwrap() else {
+                panic!("numeric classification must return Boolean");
+            };
+            assert!(numeric, "U+{:04X}", c as u32);
+            assert!(matches!(
+                method(&Value::Char(c), "is_numeric", &[]),
+                Some(Ok(Value::Bool(true)))
+            ));
+        }
+        for c in ['\0', 'a', '。', '🙂', '\u{0301}', '\u{10ffff}'] {
+            assert!(!is_numeric(c), "U+{:04X}", c as u32);
+        }
+        assert!(native("Char.is_numeric", &[Value::string("一")]).is_err());
+        assert!(native("Char.is_numeric", &[]).is_err());
+        assert!(
+            method(&Value::Char('一'), "is_numeric", &[Value::Char('一')])
+                .unwrap()
+                .is_err()
+        );
     }
 }

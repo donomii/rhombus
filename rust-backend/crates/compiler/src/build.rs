@@ -29,6 +29,10 @@ pub fn export_project(directory: &Path, rust: &str) -> io::Result<()> {
     fs::create_dir(directory.join("licenses"))?;
     for (name, text) in [
         (
+            "Unicode-3.0.txt",
+            include_str!("../../../licenses/Unicode-3.0.txt"),
+        ),
+        (
             "unicode-case-mapping-APACHE.txt",
             include_str!("../../../licenses/unicode-case-mapping-APACHE.txt"),
         ),
@@ -92,6 +96,10 @@ pub fn export_project(directory: &Path, rust: &str) -> io::Result<()> {
     fs::write(
         directory.join("runtime/src/string.rs"),
         include_str!("../../runtime/src/string.rs"),
+    )?;
+    fs::write(
+        directory.join("runtime/src/numeric_data.rs"),
+        include_str!("../../runtime/src/numeric_data.rs"),
     )?;
     fs::write(
         directory.join("runtime/src/character.rs"),

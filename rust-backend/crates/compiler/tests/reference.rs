@@ -69,6 +69,7 @@ fn native_output_matches_the_public_reference() {
         "character-categories",
         "character-foldcase",
         "character-case",
+        "character-numeric/reference",
         // The full controls fixture follows the documented C0/C1 definition;
         // the current public implementation mistakenly calls char-blank?.
         "character-controls/reference",
@@ -227,4 +228,71 @@ fn main() {
             "U+{code:04X} simple mappings"
         );
     }
+}
+
+#[test]
+#[ignore = "set RHOMBUS_NUMERIC_DATA to public Unicode 16.0.0 DerivedNumericType.txt"]
+fn exported_numeric_characters_match_public_unicode_property_data() {
+    use std::{collections::BTreeSet, fs};
+    let path = std::env::var_os("RHOMBUS_NUMERIC_DATA").expect("RHOMBUS_NUMERIC_DATA is required");
+    let data = fs::read_to_string(path).unwrap();
+    assert!(data.starts_with("# DerivedNumericType-16.0.0.txt\n"));
+    let mut expected = BTreeSet::new();
+    for line in data.lines() {
+        let record = line.split('#').next().unwrap().trim();
+        if record.is_empty() {
+            continue;
+        }
+        let fields: Vec<_> = record.split(';').map(str::trim).collect();
+        assert_eq!(fields.len(), 2);
+        assert!(["Decimal", "Digit", "Numeric"].contains(&fields[1]));
+        let bounds: Vec<_> = fields[0]
+            .split("..")
+            .map(|s| u32::from_str_radix(s, 16).unwrap())
+            .collect();
+        let last = *bounds.last().unwrap();
+        for code in bounds[0]..=last {
+            assert!(char::from_u32(code).is_some());
+            assert!(expected.insert(code));
+        }
+    }
+    assert_eq!(expected.len(), 2002, "incomplete Unicode 16 input");
+    // Exercise the actual exported runtime for every Unicode scalar. Printing
+    // every true result and comparing exact sets also checks every false result.
+    let rust = r#"
+use rhombus_rust_runtime::{Runtime, Site, Value};
+fn main() {
+    let mut sink = std::io::sink();
+    let mut rt = Runtime::new(&mut sink);
+    let site = Site { file: "DerivedNumericType", line: 1, column: 1 };
+    for code in 0..=0x10ffff {
+        let Some(c) = char::from_u32(code) else { continue; };
+        let Value::Bool(numeric) = rt.call(Value::Builtin("Char.is_numeric"), vec![Value::Char(c)], site).unwrap() else {
+            panic!("numeric classification must return Boolean");
+        };
+        if numeric { println!("{code}"); }
+    }
+}
+"#;
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("numeric-data{}", std::env::consts::EXE_SUFFIX));
+    build::build(rust, &binary, true).unwrap();
+    let output = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let actual: BTreeSet<u32> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|s| s.parse().unwrap())
+        .collect();
+    assert_eq!(actual, expected);
 }

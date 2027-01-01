@@ -57,3 +57,16 @@ character case folding. We use its public `case_folded` API without copying
 implementation or data. It has no external dependencies. Its Apache-2.0 license
 is in `licenses/` and accompanies standalone exports. Public API:
 https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html
+
+
+The native `Char.is_numeric` table is derived from the public Unicode 16.0.0
+Character Database, `extracted/DerivedNumericType.txt` (Copyright © 2024 Unicode,
+Inc.), distributed under Unicode License V3. Its Numeric_Type property includes
+Decimal, Digit and Numeric values, including numeric Han ideographs. The merged
+ranges are checked in at `crates/runtime/src/numeric_data.rs`; regeneration uses
+our standard-library-only `tools/generate_numeric.rs`. The complete Unicode
+copyright and permission notice is retained in `licenses/Unicode-3.0.txt` and
+included in exported projects. No network access or generator is used at build
+or runtime. Public source and license:
+https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedNumericType.txt
+https://www.unicode.org/license.txt

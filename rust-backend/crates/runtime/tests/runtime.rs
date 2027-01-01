@@ -4197,7 +4197,7 @@ fn character_properties_cover_unicode_letters_numbers_combining_marks_and_horizo
         ('ª', [true, true, false, false, false, false]),
         ('Ⅷ', [true, false, true, true, false, false]),
         ('²', [false, false, false, true, false, false]),
-        ('四', [true, false, false, false, false, false]),
+        ('四', [true, false, false, true, false, false]),
         ('\u{0345}', [true, true, false, false, false, false]),
         ('\u{0301}', [false; 6]),
         ('😀', [false; 6]),
