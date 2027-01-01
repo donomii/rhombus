@@ -4654,3 +4654,61 @@ fn native_grapheme_errors_preserve_contracts_source_locations_and_effect_order()
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_inverse_trigonometry_supports_domains_imports_callbacks_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/inverse-trigonometry.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native inverse trigonometry checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_inverse_trigonometry_errors_preserve_domains_arity_sources_and_effects() {
+    for (source, expected, output) in [
+        ("math.asin(2)", "complex results are not implemented", ""),
+        ("math.acos(#inf)", "complex results are not implemented", ""),
+        ("math.atan(0, 0)", "undefined for two exact zeros", ""),
+        ("math.atan()", "expected 1 to 2 arguments; got 0", ""),
+        ("math.asin(0, 1)", "expected 1 arguments; got 2", ""),
+        ("math.atan(0, print(\"x\"))", "expected a number", "x"),
+        (
+            "fun use(a,b): a\nuse(math.asin(2), print(\"unreached\"))",
+            "complex results are not implemented",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"));
+    }
+}

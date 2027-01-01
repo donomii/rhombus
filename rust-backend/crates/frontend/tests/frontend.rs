@@ -3433,3 +3433,20 @@ fn grapheme_operations_resolve_values_bounds_receivers_and_import_shadowing() {
         assert_eq!(paths.into_inner(), [format!("String.{name}")]);
     }
 }
+
+#[test]
+fn inverse_trigonometry_resolves_aliases_optional_atan_and_shadowed_imports() {
+    check("def operations = [math.asin, math.acos, math.atan]\nmath.atan(& [1], 2)\n[].map(math.asin)\n[].sort(math.atan)").unwrap();
+    for name in ["asin", "acos", "atan"] {
+        assert!(check(&format!("math.{name}(missing)")).is_err());
+        assert!(check(&format!("math.{name}(0, ~extra: 1)")).is_err());
+        let program = check(&format!("import \"user.rhm\" as math\nmath.{name}(0)")).unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("math.{name}")]);
+    }
+}

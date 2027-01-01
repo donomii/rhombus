@@ -6450,3 +6450,140 @@ fn grapheme_functions_validate_bounds_types_sources_and_optional_callback_arity(
             .is_err());
     }
 }
+
+#[test]
+fn inverse_trigonometry_checks_exact_domains_and_preserves_real_identities() {
+    use number::Number;
+    for (op, input) in [("asin", "0"), ("acos", "1"), ("atan", "0")] {
+        assert!(Number::parse(input)
+            .unwrap()
+            .inverse_trigonometric(op)
+            .unwrap()
+            .equals(&Number::integer(0)));
+    }
+    for (op, function) in [
+        ("asin", f64::asin as fn(f64) -> f64),
+        ("acos", f64::acos),
+        ("atan", f64::atan),
+    ] {
+        for value in [-1.0, -0.5, -0.0, 0.0, 0.5, 1.0, f64::NAN] {
+            let Number::Inexact(actual) = Number::Inexact(value).inverse_trigonometric(op).unwrap()
+            else {
+                panic!()
+            };
+            let expected = function(value);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+    for op in ["asin", "acos"] {
+        let denominator = num_bigint::BigInt::from(10u8).pow(400);
+        let near_one =
+            num_rational::BigRational::new(&denominator + num_bigint::BigInt::from(1), denominator);
+        for input in [
+            Number::Exact(near_one.clone()),
+            Number::Exact(-near_one),
+            Number::Inexact(f64::INFINITY),
+            Number::Inexact(f64::NEG_INFINITY),
+        ] {
+            assert!(input
+                .inverse_trigonometric(op)
+                .unwrap_err()
+                .message
+                .contains("complex results"));
+        }
+    }
+    assert!(Number::integer(0).inverse_trigonometric("unknown").is_err());
+}
+
+#[test]
+fn two_argument_atan_scales_exact_coordinates_and_preserves_signed_axes() {
+    use number::Number;
+    let huge = num_bigint::BigInt::from(10u8).pow(400);
+    for scale in [
+        num_rational::BigRational::from_integer(huge.clone()),
+        num_rational::BigRational::new(num_bigint::BigInt::from(1), huge),
+    ] {
+        for (y, x) in [(1, 2), (-1, 2), (1, -2), (-1, -2), (1, 0), (-1, 0), (0, -1)] {
+            let a = Number::Exact(&scale * num_bigint::BigInt::from(y));
+            let b = Number::Exact(&scale * num_bigint::BigInt::from(x));
+            let Number::Inexact(actual) = a.arctangent2(&b).unwrap() else {
+                panic!()
+            };
+            assert!((actual - (y as f64).atan2(x as f64)).abs() < 1e-15);
+        }
+    }
+    assert!(Number::integer(0).arctangent2(&Number::integer(0)).is_err());
+    assert!(Number::integer(0)
+        .arctangent2(&Number::Inexact(0.0))
+        .unwrap()
+        .equals(&Number::integer(0)));
+    for y in [
+        -0.0,
+        0.0,
+        1.0,
+        -1.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        for x in [
+            -0.0,
+            0.0,
+            1.0,
+            -1.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            let Number::Inexact(actual) =
+                Number::Inexact(y).arctangent2(&Number::Inexact(x)).unwrap()
+            else {
+                panic!()
+            };
+            let expected = y.atan2(x);
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+        }
+    }
+}
+
+#[test]
+fn inverse_trigonometry_checks_source_contracts_and_callback_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["asin", "acos", "atan"] {
+        let namespace = rt.get(env, "math", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        let sorted = rt.method(Value::list(vec![]), "sort", vec![function.clone()], SITE);
+        assert_eq!(sorted.is_ok(), name == "atan");
+        for args in [
+            vec![],
+            vec![n("0"), n("1"), n("2")],
+            vec![Value::string("0")],
+        ] {
+            assert!(rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unit.rhm:3:7:"));
+        }
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("math.atan"),
+            vec![n("0"), Value::string("1")],
+            SITE
+        )
+        .is_err());
+}
