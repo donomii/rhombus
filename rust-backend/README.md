@@ -3591,7 +3591,7 @@ Native keyword support currently covers `String.from_int` (`~radix`),
 `String.trim` (`~start`, `~end`, `~repeat`) and `String.split` (`~trim`, `~repeat`). Other
 native and user functions report unsupported keywords at the call site after
 evaluating arguments. User-defined keyword parameter declarations, keyword-map splices
-(`~&`), repetition splices, receiver-style integer conversion, `String.from_number`,
+(`~&`), repetition splices, receiver-style integer conversion,
 string-to-number parsing, and converter annotations remain outside this subset.
 The existing immutable String annotation and namespace-shadowing rules are unchanged. No dependencies are added.
 
@@ -4566,4 +4566,32 @@ Shared regression fixture: `examples/list-filter.rhm`, checked against the publi
 reference implementation. Technical reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 publicly available under the component MIT/Apache-2.0 dual license. No source was
 copied, no dependencies were added, and no Racket compiler/build/runtime path was
+introduced.
+
+
+### Formatting numbers as strings
+
+`String.from_number(number)` is a first-class unary function for native exact
+integers, exact rationals and binary64 values. Exact values retain arbitrary
+precision and reduced fractions. Inexact whole values retain a decimal marker,
+negative zero retains its sign, and special values produce `+inf.0`, `-inf.0`
+and `+nan.0`. Positive scientific exponents include `+`. The namespace function
+supports imports/shadows, positional splices, callbacks, composition and checked
+tail transfers. It rejects nonnumbers and all keyword arguments; `~radix` belongs
+to `String.from_int`.
+
+Finite inexact values use the existing Rust shortest formatting, with a positive
+exponent sign added. The choice between fixed and scientific notation can differ
+from the public reference (for example native `100000000000000.0` versus reference
+`1e+14`); byte-for-byte agreement for all finite floats is not promised. The
+16 MiB final string construction budget applies after numeric formatting, as for
+`from_int`; the temporary formatting allocation is not preflighted. General
+numeric reader/converter annotations, `String.to_int`/`to_number`, complex numbers
+and a Racket-compatible float printer remain gaps.
+
+Shared regression fixture: `examples/string-from-number.rhm`, verified against
+the public reference. Public technical references: [Rhombus String documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+and [Rust f64 formatting](https://doc.rust-lang.org/std/primitive.f64.html).
+The Rhombus component is MIT/Apache-2.0 dual licensed. No implementation source
+was copied, no dependencies were added, and no Racket build/runtime path was
 introduced.

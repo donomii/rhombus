@@ -10203,3 +10203,102 @@ fn list_filter_preserves_truthiness_order_and_shared_elements() {
         panic!("expected list and Box");
     }
 }
+
+#[test]
+fn string_from_number_formats_exact_values_specials_and_native_finite_round_trips() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let ns = rt.get_member_prefix(env, "String", SITE).unwrap();
+    let show = rt.member(ns, "from_number", SITE).unwrap();
+    for (input, expected) in [
+        (
+            "1000000000000000000000000000000000001",
+            "1000000000000000000000000000000000001",
+        ),
+        ("-2/6", "-1/3"),
+        ("4/2", "2"),
+        ("-0.0", "-0.0"),
+        ("#inf", "+inf.0"),
+        ("#neginf", "-inf.0"),
+        ("#nan", "+nan.0"),
+        ("1e20", "1e+20"),
+        // Documented native fixed/scientific notation difference.
+        ("1e14", "100000000000000.0"),
+    ] {
+        assert_eq!(
+            rt.call(show.clone(), vec![n(input)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    // Deterministic binary64 samples cover subnormals, both signs and extremes;
+    // parse with Rust only to verify exact round trips, not Rhombus source syntax.
+    let mut state = 0x1234_5678_9abc_def0u64;
+    for bits in [
+        0,
+        1,
+        (1u64 << 63),
+        f64::MAX.to_bits(),
+        f64::MIN_POSITIVE.to_bits(),
+    ]
+    .into_iter()
+    .chain((0..10000).map(|_| {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        state
+    })) {
+        let number = f64::from_bits(bits);
+        if !number.is_finite() {
+            continue;
+        }
+        let result = rt
+            .call(
+                show.clone(),
+                vec![Value::Number(
+                    rhombus_rust_runtime::number::Number::Inexact(number),
+                )],
+                SITE,
+            )
+            .unwrap();
+        let text = result.to_string();
+        assert_eq!(text.parse::<f64>().unwrap().to_bits(), bits, "{text}");
+    }
+}
+
+#[test]
+fn string_from_number_checks_contracts_positional_arity_and_keywords() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let show = Value::Builtin("String.from_number");
+    for args in [
+        vec![],
+        vec![n("1"), n("2")],
+        vec![Value::Bool(false)],
+        vec![Value::string("1")],
+        vec![Value::list(vec![])],
+    ] {
+        let error = rt.call(show.clone(), args, SITE).err().unwrap();
+        assert!(error.to_string().contains("unit.rhm:3:7"), "{error}");
+    }
+    assert!(rt
+        .call_keywords(show.clone(), vec![n("1")], vec![("radix", n("16"))], SITE)
+        .is_err());
+    assert_eq!(
+        rt.call(
+            Value::Builtin("Function.map"),
+            vec![show.clone(), Value::list(vec![])],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "[]"
+    );
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![show, Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+}

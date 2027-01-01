@@ -334,6 +334,7 @@ impl Value {
                 | "Char.titlecase"
                 | "Range.from"
                 | "String.from_int"
+                | "String.from_number"
                 | "String.to_string"
                 | "String.snapshot"
                 | "String.from_list"
@@ -681,6 +682,7 @@ impl<'a> Runtime<'a> {
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
                 ("from_int", "String.from_int"),
+                ("from_number", "String.from_number"),
                 ("to_string", "String.to_string"),
                 ("snapshot", "String.snapshot"),
                 ("join", "String.join"),
@@ -1377,6 +1379,7 @@ impl<'a> Runtime<'a> {
             }
             "String.make"
             | "String.from_int"
+            | "String.from_number"
             | "String.to_string"
             | "String.snapshot"
             | "String.from_list"

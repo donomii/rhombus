@@ -518,6 +518,7 @@ impl Resolver<'_> {
                 member,
                 "make"
                     | "from_int"
+                    | "from_number"
                     | "to_string"
                     | "snapshot"
                     | "from_list"

@@ -3617,7 +3617,8 @@ fn integer_string_formatter_resolves_values_callbacks_and_shadowed_import_member
         .unwrap_err()
         .message
         .contains("unbound identifier missing"));
-    for source in ["(1).from_int()", "String.from_number(1)"] {
+    check("String.from_number(1)").unwrap();
+    for source in ["(1).from_int()", "(1).from_number()"] {
         assert!(check(source).is_err(), "{source}");
     }
     use std::cell::RefCell;
@@ -4455,4 +4456,18 @@ fn list_filter_resolves_native_values_receivers_predicates_and_import_shadows() 
     })
     .unwrap();
     assert_eq!(paths.into_inner(), ["List.filter", "List.keep"]);
+}
+
+#[test]
+fn string_from_number_resolves_first_class_exports_and_lexical_shadows() {
+    check("def show = String.from_number\nshow(1/3)\nFunction.map(show, [1, 2.0])\nfun f(n) :: String: String.from_number(n)").unwrap();
+    assert!(check("String.from_number(missing)").is_err());
+    let program = check("import \"user.rhm\" as String\nString.from_number(1)").unwrap();
+    let paths = std::cell::RefCell::new(Vec::new());
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.from_number"]);
 }

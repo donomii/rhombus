@@ -60,6 +60,10 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             arity_range(args, 1, 3)?;
             return call(&args[0], &name[7..], &args[1..]);
         }
+        "String.from_number" => {
+            arity(args, 1)?;
+            number_string(&args[0])?
+        }
         "String.from_int" => {
             arity(args, 1)?;
             integer_string(&args[0], 10)?
@@ -732,6 +736,30 @@ fn integer_string(value: &Value, radix: u32) -> Result<String> {
     }
     // Format the arbitrary-precision numerator directly without narrowing.
     let text = n.numer().to_str_radix(radix);
+    construction_length(Some(text.len()))?;
+    Ok(text)
+}
+
+fn number_string(value: &Value) -> Result<String> {
+    let Value::Number(number) = value else {
+        return Err(Error::new("String.from_number expected a number"));
+    };
+    let text = match number {
+        Number::Inexact(n) if n.is_nan() => "+nan.0".to_owned(),
+        Number::Inexact(n) if *n == f64::INFINITY => "+inf.0".to_owned(),
+        Number::Inexact(n) if *n == f64::NEG_INFINITY => "-inf.0".to_owned(),
+        // Exact integers/rationals never pass through binary64. Finite inexact
+        // values retain native shortest formatting, including negative zero.
+        _ => {
+            let mut text = number.to_string();
+            if let Some(exponent) = text.find('e') {
+                if !text[exponent + 1..].starts_with(['+', '-']) {
+                    text.insert(exponent + 1, '+');
+                }
+            }
+            text
+        }
+    };
     construction_length(Some(text.len()))?;
     Ok(text)
 }
