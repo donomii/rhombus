@@ -1,8 +1,9 @@
 //! String operations use Unicode scalar positions, never UTF-8 byte indices.
 use crate::{arity, arity_range, number::Number, Error, Result, Value};
 use std::ops::Range;
+use unicode_normalization::UnicodeNormalization;
 
-// Constructors, join, replace, segmentation and case conversion share a checked
+// Constructors, join, replace, segmentation, case conversion and normalization share a checked
 // result-byte budget. Other operations retain their existing allocation behavior.
 const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SPLIT_FIELDS: usize = 1_000_000;
@@ -30,8 +31,15 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
                 None => Ok(Value::string("")),
             };
         }
-        "String.length" | "String.to_list" | "String.to_sequence" | "String.upcase"
-        | "String.downcase" => {
+        "String.length"
+        | "String.to_list"
+        | "String.to_sequence"
+        | "String.upcase"
+        | "String.downcase"
+        | "String.normalize_nfc"
+        | "String.normalize_nfd"
+        | "String.normalize_nfkc"
+        | "String.normalize_nfkd" => {
             arity(args, 1)?;
             return call(&args[0], &name[7..], &args[1..]);
         }
@@ -128,7 +136,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "substring" | "starts_with" | "ends_with" | "utf8_length" | "replace" | "split"
-        | "trim" | "upcase" | "downcase" => true,
+        | "trim" | "upcase" | "downcase" | "normalize_nfc" | "normalize_nfd" | "normalize_nfkc"
+        | "normalize_nfkd" => true,
         "find" | "contains" => !matches!(receiver, Value::List(_)),
         "length" | "get" | "append" | "slice" | "to_list" | "to_sequence" => {
             matches!(receiver, Value::String(_))
@@ -155,6 +164,10 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
         "upcase" | "downcase" => {
             arity(args, 0)?;
             convert_case(text, name == "upcase").map(|text| Value::String(text.into()))
+        }
+        "normalize_nfc" | "normalize_nfd" | "normalize_nfkc" | "normalize_nfkd" => {
+            arity(args, 0)?;
+            normalize(text, name).map(|text| Value::String(text.into()))
         }
         "replace" => replace_first(text, args),
         "split" | "trim" => segment(text, name == "split", args),
@@ -371,5 +384,26 @@ fn convert_case(text: &str, uppercase: bool) -> Result<String> {
         text.to_lowercase()
     };
     construction_length(Some(result.len()))?;
+    Ok(result)
+}
+
+fn normalize(text: &str, form: &str) -> Result<String> {
+    match form {
+        "normalize_nfc" => normalized_storage(text.nfc()),
+        "normalize_nfd" => normalized_storage(text.nfd()),
+        "normalize_nfkc" => normalized_storage(text.nfkc()),
+        "normalize_nfkd" => normalized_storage(text.nfkd()),
+        _ => unreachable!(),
+    }
+}
+
+fn normalized_storage(scalars: impl Iterator<Item = char> + Clone) -> Result<String> {
+    // Normalize in both passes: input byte length does not bound the normalized
+    // output, and composition can reduce it. Do not insert stream-safe joiners.
+    let bytes = scalars.clone().try_fold(0usize, |bytes, scalar| {
+        construction_length(bytes.checked_add(scalar.len_utf8()))
+    })?;
+    let mut result = construction_storage(bytes)?;
+    result.extend(scalars);
     Ok(result)
 }

@@ -1,0 +1,40 @@
+#lang rhombus
+import "string-normalization/support.rhm" as saved
+import "string-normalization/shadow.rhm" as shadow
+check "".normalize_nfc() ~is ""
+check String.normalize_nfc("e\u0301") ~is "é"
+check "é".normalize_nfd() ~is "e\u0301"
+check "\u212b".normalize_nfc() ~is "Å"
+check "\u212b".normalize_nfd() ~is "A\u030a"
+check "①ﬃＡ\u3000".normalize_nfc() ~is "①ﬃＡ\u3000"
+check "①ﬃＡ\u3000".normalize_nfd() ~is "①ﬃＡ\u3000"
+check "①ﬃＡ\u3000".normalize_nfkc() ~is "1ffiA "
+check "①ﬃＡ\u3000".normalize_nfkd() ~is "1ffiA "
+check "각".normalize_nfd() ~is "\u1100\u1161\u11a8"
+check "\u1100\u1161\u11a8".normalize_nfc() ~is "각"
+check "a\u0315\u0300".normalize_nfd() ~is "a\u0300\u0315"
+check "a\u0315\u0300".normalize_nfc() ~is "à\u0315"
+check "\u0344".normalize_nfc() ~is "\u0308\u0301"
+check "\U0001D15E".normalize_nfc() ~is "\U0001D157\U0001D165"
+check "😀\0\u200d\ufe0f".normalize_nfkd() ~is "😀\0\u200d\ufe0f"
+check String.make(64, Char"\u0301").normalize_nfc() ~is String.make(64, Char"\u0301")
+check "é" == "e\u0301" ~is #false
+check saved.nfc("e\u0301") ~is "é"
+check saved.nfd(& ["é"]) ~is "e\u0301"
+check saved.nfkc("ﬃ") ~is "ffi"
+check saved.nfkd("Å") ~is "A\u030a"
+check ["e\u0301", "Å"].map(String.normalize_nfd) ~is ["e\u0301", "A\u030a"]
+check ["ﬃ", "Ａ"].map(saved.nfkc) ~is ["ffi", "A"]
+check (String.length compose saved.nfkd)("ﬃ") ~is 3
+check shadow.result ~is "shadow:e\u0301"
+fun defaults(text = "e\u0301", operation = String.normalize_nfc): operation(text)
+check defaults() ~is "é"
+check defaults("é", saved.nfd) ~is "e\u0301"
+def mutable count = 0
+fun once():
+  count := count + 1
+  "e\u0301"
+check once().normalize_nfc() ~is "é"
+check count ~is 1
+check saved.tail(10000, "e\u0301") ~is "é"
+println("native string normalization checks passed")

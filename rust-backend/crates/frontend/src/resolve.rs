@@ -32,6 +32,10 @@ pub const METHODS: &[&str] = &[
     "trim",
     "upcase",
     "downcase",
+    "normalize_nfc",
+    "normalize_nfd",
+    "normalize_nfkc",
+    "normalize_nfkd",
     "find",
     "contains",
     "starts_with",
@@ -430,6 +434,10 @@ impl Resolver<'_> {
                     | "trim"
                     | "upcase"
                     | "downcase"
+                    | "normalize_nfc"
+                    | "normalize_nfd"
+                    | "normalize_nfkc"
+                    | "normalize_nfkd"
                     | "length"
                     | "get"
                     | "append"

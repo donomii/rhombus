@@ -3332,3 +3332,30 @@ fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocol
         assert!(check(&source).unwrap_err().message.contains("nesting"));
     }
 }
+
+#[test]
+fn normalization_resolves_saved_values_receiver_calls_and_shadowed_imports() {
+    for method in [
+        "normalize_nfc",
+        "normalize_nfd",
+        "normalize_nfkc",
+        "normalize_nfkd",
+    ] {
+        check(&format!("def operation = String.{method}\noperation(\"text\")\n[].map(operation)\n\"text\".{method}()\nfun shadow(String): String(\"text\")")).unwrap();
+        assert!(check(&format!("String.{method}(missing)")).is_err());
+        assert!(check(&format!("\"text\".{method}(missing)")).is_err());
+        let program = check(&format!(
+            "import \"user.rhm\" as String\nString.{method}(\"text\")"
+        ))
+        .unwrap();
+        let paths = std::cell::RefCell::new(Vec::new());
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            paths.borrow_mut().push(path.join("."));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(paths.into_inner(), [format!("String.{method}")]);
+    }
+    assert!(check("String.normalize_unknown(\"text\")").is_err());
+    assert!(check("\"text\".normalize_nfc(~extra: 1)").is_err());
+}

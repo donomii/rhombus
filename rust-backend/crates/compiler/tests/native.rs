@@ -4293,3 +4293,96 @@ fn native_binding_annotations_check_discards_before_patterns_and_keep_initialize
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_normalization_supports_forms_imports_callbacks_splices_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-normalization.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native string normalization checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_normalization_errors_keep_contracts_order_sources_and_result_limits() {
+    for (source, expected, output) in [
+        (
+            "String.normalize_nfc()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "\"\".normalize_nfd(1)",
+            "case.rhm:1:1: expected 0 arguments; got 1",
+            "",
+        ),
+        (
+            "String.normalize_nfkc(1)",
+            "case.rhm:1:1: expected a string",
+            "",
+        ),
+        (
+            "(1).normalize_nfkd()",
+            "case.rhm:1:1: expected a string",
+            "",
+        ),
+        ("Char\"a\".normalize_nfc()", "expected a string", ""),
+        (
+            "String.normalize_nfkc(error(\"operand failure\"))",
+            "case.rhm:1:23: operand failure",
+            "",
+        ),
+        (
+            "fun use(a, b): a\nuse(String.normalize_nfd(1), print(\"unreached\"))",
+            "expected a string",
+            "",
+        ),
+        (
+            "[].sort(String.normalize_nfc)",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "String.make(1398102, Char\"㍿\").normalize_nfkd()",
+            "string construction exceeds the current limit",
+            "",
+        ),
+        (
+            "print(\"before\")\nString.normalize_nfc(print(\"argument\"))",
+            "expected a string",
+            "beforeargument",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

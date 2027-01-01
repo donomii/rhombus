@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+def result = String.normalize_nfc("e\u0301")
+export result

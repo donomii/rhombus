@@ -9,7 +9,7 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "[package]\nname = \"rhombus-native-program\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n[dependencies]\nrhombus-rust-runtime = { path = \"runtime\" }\n";
-const RUNTIME_MANIFEST: &str = "[package]\nname = \"rhombus-rust-runtime\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\nnum-bigint = \"=0.4.6\"\nnum-rational = \"=0.4.2\"\nnum-traits = \"=0.2.19\"\n";
+const RUNTIME_MANIFEST: &str = "[package]\nname = \"rhombus-rust-runtime\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\nnum-bigint = \"=0.4.6\"\nnum-rational = \"=0.4.2\"\nnum-traits = \"=0.2.19\"\nunicode-normalization = \"=0.1.25\"\n";
 
 /// The directory must not already exist. Embedding the runtime sources makes
 /// both the compiler binary and exported projects independent of checkout paths.
@@ -43,6 +43,18 @@ pub fn export_project(directory: &Path, rust: &str) -> io::Result<()> {
         (
             "num-integer-MIT.txt",
             include_str!("../../../licenses/num-integer-MIT.txt"),
+        ),
+        (
+            "unicode-normalization-MIT.txt",
+            include_str!("../../../licenses/unicode-normalization-MIT.txt"),
+        ),
+        (
+            "unicode-normalization-COPYRIGHT.txt",
+            include_str!("../../../licenses/unicode-normalization-COPYRIGHT.txt"),
+        ),
+        (
+            "tinyvec-MIT.txt",
+            include_str!("../../../licenses/tinyvec-MIT.txt"),
         ),
         (
             "autocfg-MIT.txt",
