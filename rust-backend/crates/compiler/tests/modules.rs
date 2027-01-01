@@ -380,3 +380,38 @@ fn list_property_selection_checks_export_visibility_including_dead_branches() {
         );
     }
 }
+
+#[test]
+fn box_property_assignment_validates_exported_receivers_and_replacements() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(
+        temp.0.join("state.rhm"),
+        "def shared = Box(1)\ndef private_box = Box(0)\nexport shared",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"state.rhm\"\nstate.shared.value := 2\nstate.shared.value",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for (source, expected) in [
+        (
+            "import \"state.rhm\"\nstate.private_box.value := 2",
+            "module does not export private_box",
+        ),
+        (
+            "import \"state.rhm\"\nstate.shared.value := state.missing",
+            "module does not export missing",
+        ),
+        (
+            "import \"state.rhm\"\nwhen #false | state.private_box.value := 2",
+            "module does not export private_box",
+        ),
+    ] {
+        fs::write(&entry, source).unwrap();
+        let error = modules::load(&entry).err().unwrap();
+        assert!(error.contains(expected), "{source}: {error}");
+    }
+}

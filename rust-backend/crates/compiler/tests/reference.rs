@@ -100,6 +100,7 @@ fn native_output_matches_the_public_reference() {
         "list-sequences",
         "sequence-annotations",
         "integer-strings",
+        "mutable-boxes",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

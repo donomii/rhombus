@@ -7,7 +7,7 @@ mod string;
 
 use num_traits::Signed;
 use number::Number;
-use std::{collections::HashMap, fmt, io::Write, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
@@ -77,6 +77,7 @@ pub enum Value {
     Symbol(Rc<str>),
     Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
+    Box(Rc<RefCell<Value>>),
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
@@ -207,6 +208,7 @@ impl Value {
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
+            (Self::Box(a), Self::Box(b)) => Rc::ptr_eq(a, b),
             (Self::Range(a), Self::Range(b)) => a == b,
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
@@ -241,6 +243,7 @@ impl Value {
                 | "math.greater"
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
+                | "Box"
                 | "error"
                 | "Function.black_box"
                 | "bits.length"
@@ -386,6 +389,8 @@ impl fmt::Display for Value {
             Self::RangeSequence(_) | Self::StringSequence(_) | Self::ListSequence(_) => {
                 write!(f, "Sequence.make(...)")
             }
+            // Opaque until the public graph/cycle-aware box printer is ported.
+            Self::Box(_) => write!(f, "Box(...)"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
@@ -573,13 +578,20 @@ impl<'a> Runtime<'a> {
     /// arguments, or after arguments for general-splice calls. A property can
     /// contain any value; call dispatch diagnoses non-functions afterwards.
     pub fn call_member(&self, receiver: &Value, name: &str, site: Site) -> Result<Option<Value>> {
-        if matches!(name, "first" | "last" | "rest") {
+        if matches!(name, "first" | "last" | "rest" | "value") {
             self.member(receiver.clone(), name, site).map(Some)
         } else {
             self.module_member(receiver, name, site)
         }
     }
     pub fn member(&self, receiver: Value, name: &str, site: Site) -> Result<Value> {
+        if name == "value" && !matches!(receiver, Value::Module(_)) {
+            let Value::Box(cell) = receiver else {
+                return Err(Error::new("box property expected a box").at(site));
+            };
+            let value = cell.borrow().clone();
+            return Ok(value);
+        }
         if matches!(name, "first" | "last" | "rest") && !matches!(receiver, Value::Module(_)) {
             return (|| {
                 let Value::List(values) = receiver else {
@@ -672,6 +684,7 @@ impl<'a> Runtime<'a> {
             "println" => Ok(Value::Builtin("println")),
             "to_string" => Ok(Value::Builtin("to_string")),
             "List" => Ok(Value::Builtin("List")),
+            "Box" => Ok(Value::Builtin("Box")),
             "error" => Ok(Value::Builtin("error")),
             _ => Err(Error::new(format!("unbound identifier {name}")).at(site)),
         }
@@ -688,6 +701,15 @@ impl<'a> Runtime<'a> {
             return Err(Error::new(format!("{name} assigned before initialization")).at(site));
         }
         binding.value = Some(value);
+        Ok(())
+    }
+    /// The receiver and replacement are evaluated before this operation, and
+    /// no RefCell borrow survives a Rhombus call or value clone.
+    pub fn assign_box(&mut self, receiver: Value, value: Value, site: Site) -> Result<()> {
+        let Value::Box(cell) = receiver else {
+            return Err(Error::new("box property assignment expected a mutable box").at(site));
+        };
+        *cell.borrow_mut() = value;
         Ok(())
     }
     pub fn compose(&mut self, post: Value, pre: Value, site: Site) -> Result<Value> {
@@ -798,6 +820,12 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "Box" => {
+                arity(&args, 1)?;
+                Ok(Value::Box(Rc::new(RefCell::new(
+                    args.into_iter().next().unwrap(),
+                ))))
+            }
             "Function.pass" => Ok(Value::Void),
             "Function.count" => Ok(Value::Number(Number::integer(args.len()))),
             "Function.black_box" => {
@@ -1506,6 +1534,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
         "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
+        "Box" | "MutableBox" => matches!(value, Value::Box(_)),
         // A predicate only: checking must not instantiate or advance a cursor.
         "Sequence" => matches!(
             value,
