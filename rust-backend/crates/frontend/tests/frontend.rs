@@ -1086,20 +1086,8 @@ fn finite_range_tokens_and_arithmetic_bounds_preserve_source_locations() {
 #[test]
 fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
     for source in [
-        "..3",
-        "..",
-        "..=3",
-        "1 <.. 3",
-        "1 <..= 3",
-        "3 >=.. 1",
-        "3 >..= 1",
-        "1..2..3",
-        "1..=2..3",
-        "1 < 2..3",
-        "1..2 < 3",
-        "-3..-1",
-        "1...3",
-        "def 1..3 = 2",
+        "..3", "..", "..=3", "1 <.. 3", "1 <..= 3", "3 >=.. 1", "3 >..= 1", "1..2..3", "1..=2..3",
+        "1 < 2..3", "1..2 < 3", "-3..-1", "1...3",
     ] {
         assert!(
             check(source).is_err(),
@@ -1875,7 +1863,6 @@ fn unbounded_ranges_keep_unsupported_forms_and_nesting_as_diagnostics() {
         "1..2..",
         "1 .. ..",
         "Range.full()",
-        "def x.. = 1",
         "(1 ..) + 2 .. 3 ..",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -4093,7 +4080,6 @@ fn range_patterns_reject_unknown_shapes_bad_arities_duplicates_and_excessive_dep
         "def Range.from_to(a, a) = 1..3",
         "def Range.from(mutable a) :: Range = 1..",
         "def Range.from(a :: Missing) = 1..",
-        "def a..b = 1..3",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -4122,6 +4108,94 @@ fn range_patterns_require_an_unshadowed_prefix_in_every_binding_context() {
                 .message
                 .contains("unshadowed built-in Range"),
             "{source}"
+        );
+    }
+}
+
+#[test]
+fn range_operator_patterns_resolve_names_defaults_rest_loops_and_shadowed_range_names() {
+    for source in [
+        "def a..b = 1..3\na + b",
+        "def a..matches = 1..3\na + matches",
+        "def mutable a ..= b = 1..=3\na := 2",
+        "def a.. = 1..\na",
+        "def (a :: Int)..(b :: Int) :: Range = 1..3",
+        "fun f(a..b, c = b): a + c",
+        "fun f(& [a..]): a",
+        "for List (a.. in [1..]): a",
+        "for fold(a..b = 0..1) (n in [1]): a..b + n",
+        "def Range = 9\ndef a..b = 1..3\nRange + a + b",
+        "fun f(Range):\n  let a.. = 1..\n  a + Range",
+        "match 1..3 | a..b: b - a | _: 0",
+        "def Box([a..b]) = Box([1..3])",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn range_operator_pattern_precedence_preserves_probe_results_and_grouped_bounds() {
+    let expr = expression("(1..) matches (_..) == #true");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "==");
+    let ExprKind::Matches { pattern, .. } = left.kind else {
+        panic!()
+    };
+    assert!(matches!(
+        pattern.kind,
+        PatternKind::Range {
+            qualified: false,
+            kind: RangePatternKind::From,
+            ..
+        }
+    ));
+    let ExprKind::Binary { op, left, .. } = expression("1 matches x .. 3").kind else {
+        panic!()
+    };
+    assert_eq!(op, "..");
+    assert!(matches!(left.kind, ExprKind::Matches { .. }));
+    let program = check("def a..b :: Range = 1..3").unwrap();
+    let StmtKind::Define {
+        pattern,
+        annotation,
+        ..
+    } = &program.body[0].kind
+    else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert_eq!(annotation.as_ref().unwrap().name, "Range");
+    assert!(check("(1..) matches (_..) && #true").is_ok());
+}
+
+#[test]
+fn range_operator_patterns_reject_chains_duplicates_missing_bounds_and_bound_deep_syntax() {
+    for source in [
+        "def a..b..c = 1..3",
+        "def a..=b..c = 1..3",
+        "def a..= = 1..3",
+        "def ..b = 1..3",
+        "def a <.. b = 1..3",
+        "def a..a = 1..3",
+        "def (mutable a)..b :: Range = 1..3",
+        "fun f(a..b): a\na",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    for (open, close) in [("Box(", ")"), ("[", "]"), ("(", ")"), ("Range.from(", ")")] {
+        let source = format!("def {}a..b{} = 1..3", open.repeat(300), close.repeat(300));
+        assert!(
+            check(&source).unwrap_err().message.contains("nesting"),
+            "{open}"
         );
     }
 }

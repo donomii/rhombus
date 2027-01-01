@@ -627,3 +627,25 @@ fn range_patterns_reject_imported_prefixes_and_validate_initializer_exports() {
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn range_operator_patterns_allow_imported_range_names_and_validate_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def bounds = 1..3\nexport bounds").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\ndef a..b = Range.bounds\nexport a",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\nwhen #false | def a..b = Range.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

@@ -6313,3 +6313,83 @@ fn native_range_patterns_preserve_shape_errors_operand_effects_and_skipped_defau
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_range_operator_patterns_preserve_bounds_precedence_shadows_loops_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-operator-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native range operator pattern checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_operator_patterns_preserve_failures_effects_defaults_and_single_evaluation() {
+    for (source, expected, output) in [
+        (
+            "def a..b = 1..=3",
+            "case.rhm:1:5: binding pattern expected the matching range constructor shape",
+            "",
+        ),
+        ("def a.. = 1..3", "matching range constructor shape", ""),
+        (
+            "def 0..b = 1..3",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "fun f(a.., b = print(\"late\")): a\nf(1)",
+            "matching range constructor shape",
+            "",
+        ),
+        (
+            "fun rhs():\n  print(\"rhs\")\n  1\ndef a..b = rhs()",
+            "matching range constructor shape",
+            "rhs",
+        ),
+        (
+            "for List (a..b in [1..3, 1..=3]): println(a)",
+            "matching range constructor shape",
+            "1\n",
+        ),
+        (
+            "fun once():\n  print(\"once\")\n  1..3\ncheck once() matches (1..3) ~is #true",
+            "",
+            "once",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(
+            result.status.success(),
+            expected.is_empty(),
+            "{source}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

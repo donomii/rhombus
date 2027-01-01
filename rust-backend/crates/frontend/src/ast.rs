@@ -92,6 +92,8 @@ pub struct Pattern {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
     Range {
+        /// Qualified constructor syntax requires an unshadowed Range prefix.
+        qualified: bool,
         kind: RangePatternKind,
         elements: Vec<Pattern>,
     },

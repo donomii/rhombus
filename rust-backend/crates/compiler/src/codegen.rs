@@ -177,7 +177,7 @@ impl Generator {
                     self.pattern_checks(pattern, checked, out, bindings, probe);
                 }
             }
-            PatternKind::Range { kind, elements } => {
+            PatternKind::Range { kind, elements, .. } => {
                 let parts = self.temp();
                 if probe {
                     writeln!(out, "let Some({parts}) = range::try_destructure_range(&({value}), range::RangePatternKind::{kind:?}) else {{ return Ok(None); }};").unwrap();

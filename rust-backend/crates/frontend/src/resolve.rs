@@ -590,12 +590,17 @@ impl Resolver<'_> {
                     }
                     pending.push(inner);
                 }
-                PatternKind::Range { elements, .. } => {
-                    if self
-                        .scopes
-                        .iter()
-                        .rev()
-                        .any(|scope| scope.contains_key("Range"))
+                PatternKind::Range {
+                    qualified,
+                    elements,
+                    ..
+                } => {
+                    if *qualified
+                        && self
+                            .scopes
+                            .iter()
+                            .rev()
+                            .any(|scope| scope.contains_key("Range"))
                     {
                         return Err(Diagnostic::new(
                             pattern.span,
