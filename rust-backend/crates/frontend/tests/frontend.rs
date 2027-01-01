@@ -3656,3 +3656,28 @@ fn sequence_annotations_resolve_in_contracts_and_reject_shadowed_or_protocol_for
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn integer_string_formatter_resolves_values_callbacks_and_shadowed_import_members() {
+    check("def format = String.from_int\nformat(-42)\nFunction.map(format, [1, 2])\nfun f(n) :: String: String.from_int(n)\nexport format").unwrap();
+    assert!(check("String.from_int(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
+    for source in [
+        "String.from_int(42, ~radix: 16)",
+        "(1).from_int()",
+        "String.from_number(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    use std::cell::RefCell;
+    let program = check("import \"user.rhm\" as String\nString.from_int(1)").unwrap();
+    let paths = RefCell::new(vec![]);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        paths.borrow_mut().push(path.join("."));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(paths.into_inner(), ["String.from_int"]);
+}

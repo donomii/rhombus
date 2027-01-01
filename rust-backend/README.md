@@ -3480,3 +3480,37 @@ contract positions, effects, Unicode strings, bounded/unbounded ranges and
 10,000 checked tail transfers. It runs natively without compiler/runtime tools
 in PATH and is included in the optional public-reference comparison. Public
 specification: [Rhombus sequences](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/sequence.scrbl).
+
+### Exact integer decimal strings
+
+```rhombus
+def format = String.from_int
+check format(9007199254740993) ~is "9007199254740993"
+check Function.map(format, [-2, 0, 3]) ~is ["-2", "0", "3"]
+```
+
+`String.from_int(integer)` supports the public function's default decimal form.
+It accepts one exact integer, including exact rational values that simplify to
+integers, and returns its signed base-10 representation. Zero is `"0"`, positive
+values have no leading plus, and negative values retain their minus sign.
+Formatting uses the arbitrary-precision integer directly, without machine-size
+narrowing or floating-point conversion. Inexact integer-valued numbers, NaN,
+infinities, nonintegral rationals and other value kinds are rejected.
+
+The function is a first-class unary callback: it can be saved, imported,
+exported, captured, called through existing argument splices, or used by
+`Function.map` and tail calls. Existing arity checks apply even to empty callback
+inputs; argument effects and source locations retain their normal behavior.
+Result strings use the existing 16 MiB string-construction result-byte limit;
+formatting temporary storage follows the underlying arbitrary-precision library.
+
+Only the default radix is supported. The public `~radix` keyword, receiver-style
+integer conversion, `String.from_number`, string-to-number parsing, and converter
+annotations remain outside this subset. The existing immutable String annotation
+and namespace-shadowing rules are unchanged. No dependencies are added.
+
+`examples/integer-strings.rhm` exercises precision beyond floating/machine integer
+ranges, signs, callbacks, imports, evaluation effects and checked tail results.
+It runs natively without compiler/runtime tools in PATH and is registered in the
+optional public-reference comparison. Public specification:
+[Rhombus String.from_int](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).

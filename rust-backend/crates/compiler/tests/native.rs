@@ -5459,3 +5459,78 @@ fn native_sequence_annotations_keep_contract_sites_failure_order_and_prior_effec
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_integer_strings_preserve_precision_callbacks_imports_effects_and_tail_results() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/integer-strings.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native integer string checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_integer_strings_preserve_type_arity_and_callback_failure_effects() {
+    for (source, expected, output) in [
+        (
+            "String.from_int(1.0)",
+            "String.from_int expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(1/2)",
+            "String.from_int expected an exact integer",
+            "",
+        ),
+        ("String.from_int()", "expected 1 arguments; got 0", ""),
+        (
+            "String.from_int(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "String.from_int(print(\"argument\"))",
+            "case.rhm:1:1: String.from_int expected an exact integer",
+            "argument",
+        ),
+        (
+            "Function.map(String.from_int, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "def f = String.from_int\nf(error(\"inner failure\"))",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

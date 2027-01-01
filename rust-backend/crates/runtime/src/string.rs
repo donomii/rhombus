@@ -57,6 +57,20 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
             arity_range(args, 1, 3)?;
             return call(&args[0], &name[7..], &args[1..]);
         }
+        "String.from_int" => {
+            arity(args, 1)?;
+            let Value::Number(Number::Exact(n)) = &args[0] else {
+                return Err(Error::new("String.from_int expected an exact integer"));
+            };
+            if !n.is_integer() {
+                return Err(Error::new("String.from_int expected an exact integer"));
+            }
+            // Format the arbitrary-precision numerator directly; never narrow
+            // through a machine integer or an inexact floating value.
+            let text = n.numer().to_str_radix(10);
+            construction_length(Some(text.len()))?;
+            text
+        }
         "String.make" => {
             arity(args, 2)?;
             let count = args[0].index()?;

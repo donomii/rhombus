@@ -450,6 +450,7 @@ impl Resolver<'_> {
             "String" => matches!(
                 member,
                 "make"
+                    | "from_int"
                     | "from_list"
                     | "join"
                     | "replace"

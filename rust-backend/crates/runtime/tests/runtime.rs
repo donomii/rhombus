@@ -7479,3 +7479,93 @@ fn sequence_annotations_reject_noniterables_with_the_original_contract_context()
     }
     assert!(annotation_matches(&Value::list(vec![]), "Sequenceable").is_err());
 }
+
+#[test]
+fn integer_string_formatter_preserves_exact_precision_sign_and_unary_callback_metadata() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "String", SITE).unwrap();
+    let formatter = rt.member(namespace, "from_int", SITE).unwrap();
+    for (source, expected) in [
+        ("0", "0"),
+        ("-0", "0"),
+        ("-42", "-42"),
+        ("+42", "42"),
+        ("0xff", "255"),
+        ("-0x100", "-256"),
+        ("6/3", "2"),
+        ("9007199254740993", "9007199254740993"),
+        ("-18446744073709551616", "-18446744073709551616"),
+    ] {
+        let value = rt.call(formatter.clone(), vec![n(source)], SITE).unwrap();
+        assert!(matches!(value, Value::String(_)));
+        assert_eq!(value.to_string(), expected);
+    }
+    for expected in [
+        format!("1{}7", "0".repeat(400)),
+        format!("-9{}1", "0".repeat(400)),
+    ] {
+        assert_eq!(
+            rt.call(formatter.clone(), vec![n(&expected)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    let mapped = rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![formatter.clone(), Value::list(vec![n("1"), n("-2")])],
+            SITE,
+        )
+        .unwrap();
+    assert!(mapped.equals(&Value::list(vec![Value::string("1"), Value::string("-2")])));
+    // Callback arity validation occurs even when there are no elements.
+    for args in [
+        vec![formatter.clone(), Value::list(vec![]), Value::list(vec![])],
+        vec![formatter],
+    ] {
+        assert!(rt.call(Value::Builtin("Function.map"), args, SITE).is_err());
+    }
+    assert!(output.is_empty());
+}
+
+#[test]
+fn integer_string_formatter_rejects_inexact_numbers_nonintegers_and_wrong_arity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for value in [
+        n("1.0"),
+        n("-0.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::string("1"),
+        Value::Char('1'),
+        Value::Bool(false),
+        Value::Void,
+        Value::list(vec![]),
+        Value::Builtin("List"),
+    ] {
+        let error = rt
+            .call(Value::Builtin("String.from_int"), vec![value], SITE)
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "unit.rhm:3:7: String.from_int expected an exact integer"
+        );
+    }
+    for args in [vec![], vec![n("1"), n("2")]] {
+        let error = rt
+            .call(Value::Builtin("String.from_int"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.starts_with("unit.rhm:3:7: expected 1 arguments; got"),
+            "{error}"
+        );
+    }
+}
