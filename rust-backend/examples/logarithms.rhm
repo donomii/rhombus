@@ -1,0 +1,42 @@
+#lang rhombus
+import "logarithms/support.rhm" as saved
+import "logarithms/shadow.rhm" as shadow
+fun close(actual, expected): math.less(math.abs(actual - expected), 1e-12)
+check math.log(1) ~is 0
+check math.log(1.0) ~is 0.0
+check close(math.log(2), 0.6931471805599453) ~is #true
+check close(math.log(1/2), -0.6931471805599453) ~is #true
+check close(math.log(8, 2), 3.0) ~is #true
+check close(math.log(100, 10), 2.0) ~is #true
+check math.log(1, 2) ~is 0
+check math.log(2, 1.0) ~is #inf
+check math.log(2, 0.0) ~is -0.0
+check math.log(2, #inf) ~is 0.0
+check math.log(1, #nan) ~is 0
+check math.log(0.0) ~is #neginf
+check math.log(-0.0) ~is #neginf
+check math.log(#inf) ~is #inf
+check math.log(#nan) ~is #nan
+def huge = 10 ** 400
+check close(math.log(huge), 921.0340371976183) ~is #true
+check close(math.log(1/huge), -921.0340371976183) ~is #true
+check close(math.log(huge, 10), 400.0) ~is #true
+check close(math.log(2 ** 4096, 2), 4096.0) ~is #true
+check close(math.log(1 / (2 ** 4096), 2), -4096.0) ~is #true
+check math.log(1 + (1 / (2 ** 100))) ~is 0.0
+check saved.logarithm(& [1]) ~is 0
+check saved.logarithm(& [8], 2) ~is math.log(8, 2)
+check shadow.result ~is 11
+check [1, 1.0].map(math.log) ~is [0, 0.0]
+check Function.map(math.log, [1, 8], [2, 2]) ~is [0, math.log(8, 2)]
+check (to_string compose math.log)(1) ~is "0"
+fun defaulted(value = 1, operation = math.log): operation(value)
+check defaulted() ~is 0
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check math.log(record("value ", 1), record("base ", 2)) ~is 0
+check trace ~is "value base "
+check saved.tail(10000, 1) ~is 0
+println("native logarithm checks passed")

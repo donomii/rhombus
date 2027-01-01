@@ -1,0 +1,5 @@
+#lang rhombus
+export snapshot
+export to_string
+fun snapshot(value): "user snapshot"
+fun to_string(value): "user conversion"

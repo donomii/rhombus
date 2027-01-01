@@ -1,0 +1,7 @@
+#lang rhombus
+def arcsine = math.asin
+def arccosine = math.acos
+def arctangent = math.atan
+fun asin(value): value + 10
+fun tail(n, value, operation = arcsine): if n == 0 | operation(value) | tail(n - 1, value, operation)
+export arcsine arccosine arctangent asin tail
