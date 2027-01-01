@@ -1610,6 +1610,19 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
     }
 }
 
+/// Snapshot a box field for matching, releasing the RefCell borrow before
+/// matching nested patterns or executing any subsequent user code.
+pub fn try_destructure_box(value: &Value) -> Option<Value> {
+    let Value::Box(cell) = value else {
+        return None;
+    };
+    Some(cell.contents.borrow().clone())
+}
+
+pub fn destructure_box(value: Value, site: Site) -> Result<Value> {
+    try_destructure_box(&value).ok_or_else(|| Error::new("binding pattern expected a box").at(site))
+}
+
 /// Validate one list-pattern shape before exposing any of its bindings.
 /// A rest match returns one extra value containing the unmatched suffix.
 pub fn destructure_list(
