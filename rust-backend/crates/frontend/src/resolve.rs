@@ -498,7 +498,7 @@ impl Resolver<'_> {
             ),
             "Symbol" => matches!(
                 member,
-                "from_string" | "uninterned_from_string" | "unreadable_from_string"
+                "from_string" | "uninterned_from_string" | "unreadable_from_string" | "gen"
             ),
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "ReadableString" => member == "to_string",

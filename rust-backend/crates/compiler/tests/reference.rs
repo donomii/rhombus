@@ -57,6 +57,7 @@ fn native_output_matches_the_public_reference() {
         "string-composition",
         "symbols-keywords",
         "symbol-kinds",
+        "generated-symbols",
         "type-predicates",
         "checked-expressions",
         "string-segmentation",

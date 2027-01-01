@@ -785,3 +785,27 @@ fn symbol_kind_constructors_preserve_import_export_checks_and_namespace_shadows(
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn generated_symbols_validate_imported_and_shadowed_namespace_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(&dependency, "def gen = Symbol.gen\nexport gen").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as Symbol\nSymbol.gen()").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&dependency, "def other = 1\nexport other").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | Symbol.gen(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

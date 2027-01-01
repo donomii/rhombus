@@ -8919,3 +8919,109 @@ fn symbol_kind_constructors_are_strict_unary_callbacks_and_keywords_erase_symbol
         assert!(rt.method(Value::string("a"), name, vec![], SITE).is_err());
     }
 }
+
+#[test]
+fn generated_symbols_accept_optional_string_or_any_symbol_and_preserve_fresh_identity() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Symbol", SITE).unwrap();
+    let make = rt.member(namespace, "gen", SITE).unwrap();
+    let mut labels = std::collections::HashSet::new();
+    for input in [
+        None,
+        Some(Value::string("")),
+        Some(Value::string("λ🙂\0")),
+        Some(Value::symbol("ordinary")),
+        Some(Value::uninterned_symbol("unique")),
+        Some(Value::unreadable_symbol("hidden")),
+    ] {
+        let expected_stem = input.as_ref().map_or("g".to_owned(), ToString::to_string);
+        let a = rt
+            .call(make.clone(), input.clone().into_iter().collect(), SITE)
+            .unwrap();
+        let b = rt
+            .call(make.clone(), input.into_iter().collect(), SITE)
+            .unwrap();
+        assert!(matches!(a, Value::UninternedSymbol(_)));
+        assert!(a.to_string().starts_with(&expected_stem));
+        assert!(!a.equals(&b));
+        assert!(a.equals(&a.clone()));
+        assert!(annotation_matches(&a, "Symbol").unwrap());
+        assert!(a.equals(&check_result_annotation(a.clone(), "Symbol", SITE).unwrap()));
+        assert!(!a.equals(&Value::symbol(&a.to_string())));
+        assert!(!a.equals(&Value::unreadable_symbol(&a.to_string())));
+        let key = rt
+            .call(Value::Builtin("Keyword.from_symbol"), vec![a.clone()], SITE)
+            .unwrap();
+        assert!(key.equals(&Value::keyword(&a.to_string())));
+        assert!(labels.insert(a.to_string()));
+        assert!(labels.insert(b.to_string()));
+    }
+    for _ in 0..1000 {
+        let value = rt.call(make.clone(), vec![], SITE).unwrap();
+        assert!(labels.insert(value.to_string()));
+    }
+    // Distinct Runtime instances may reuse debug labels, but never identities.
+    let mut first_output = Vec::new();
+    let mut first = Runtime::new(&mut first_output);
+    let a = first
+        .call(make.clone(), vec![Value::string("shared")], SITE)
+        .unwrap();
+    let mut other_output = Vec::new();
+    let mut other = Runtime::new(&mut other_output);
+    let b = other
+        .call(make, vec![Value::string("shared")], SITE)
+        .unwrap();
+    assert_eq!(a.to_string(), b.to_string());
+    assert!(!a.equals(&b));
+}
+
+#[test]
+fn generated_symbols_enforce_zero_or_one_argument_callback_metadata_and_recover_after_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let make = Value::Builtin("Symbol.gen");
+    for bad in [
+        Value::keyword("name"),
+        Value::Char('a'),
+        n("1"),
+        Value::Bool(false),
+        Value::Void,
+        Value::list(vec![]),
+    ] {
+        let error = rt
+            .call(make.clone(), vec![bad], SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("unit.rhm:3:7: Symbol.gen expected a string or symbol"),
+            "{error}"
+        );
+    }
+    let error = rt
+        .call(
+            make.clone(),
+            vec![Value::string("a"), Value::string("b")],
+            SITE,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("expected 0 to 1 arguments; got 2"),
+        "{error}"
+    );
+    rt.method(Value::list(vec![]), "map", vec![make.clone()], SITE)
+        .unwrap();
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![make.clone(), Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let result = rt.call(make, vec![], SITE).unwrap();
+    assert!(matches!(result, Value::UninternedSymbol(_)));
+}

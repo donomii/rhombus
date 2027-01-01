@@ -6648,3 +6648,83 @@ fn native_symbol_kinds_preserve_type_arity_pattern_errors_and_argument_effects()
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_generated_symbols_support_optional_names_imports_callbacks_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/generated-symbols.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native generated symbol checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_generated_symbols_enforce_name_domains_arity_and_evaluation_order() {
+    for (source, expected, output) in [
+        (
+            "Symbol.gen(1)",
+            "case.rhm:1:1: Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(#'~name)",
+            "Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(Char\"a\")",
+            "Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(print(\"first\"), print(\"second\"))",
+            "expected 0 to 1 arguments; got 2",
+            "firstsecond",
+        ),
+        (
+            "Function.map(Symbol.gen, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nSymbol.gen(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "def [#'g, x] = [Symbol.gen(), print(\"rhs\")]",
+            "binding pattern",
+            "rhs",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

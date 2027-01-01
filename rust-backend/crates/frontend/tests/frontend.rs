@@ -2141,7 +2141,7 @@ fn malformed_symbol_quotation_and_unsupported_keyword_calls_remain_diagnostics()
         "#'\nx",
         "~key",
         "fun f(~key: x): x",
-        "Symbol.gen(\"x\")",
+        "Symbol.missing(\"x\")",
         "Keyword.from_symbol(missing)",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -4331,4 +4331,21 @@ fn symbol_kind_constructors_resolve_saved_functions_callbacks_and_shadowed_impor
         assert!(check(&format!("Symbol.{name}(\"a\", ~extra: 1)")).is_err());
         assert!(check(&format!("\"a\".{name}()")).is_err());
     }
+}
+
+#[test]
+fn generated_symbols_resolve_optional_named_saved_spliced_and_shadowed_calls() {
+    check("Symbol.gen()\nSymbol.gen(& [])\nSymbol.gen(& [#'name])\ndef make = Symbol.gen\n[].map(make)\nfun use(make = Symbol.gen) :: Symbol: make()\n(Keyword.from_symbol compose make)(\"name\")").unwrap();
+    let program = check("import \"user.rhm\" as Symbol\nSymbol.gen(1)").unwrap();
+    let seen = std::cell::Cell::new(false);
+    rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+        assert_eq!(path.join("."), "Symbol.gen");
+        seen.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(seen.get());
+    assert!(check("Symbol.gen(missing)").is_err());
+    assert!(check("Symbol.gen(~name: \"a\")").is_err());
+    assert!(check("\"a\".gen()").is_err());
 }

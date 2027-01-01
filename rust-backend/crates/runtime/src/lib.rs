@@ -379,6 +379,7 @@ impl Value {
                 "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
+                "Symbol.gen" => Some((0, Some(1))),
                 _ => None,
             },
             _ => None,
@@ -515,6 +516,7 @@ pub struct Runtime<'a> {
     native_list: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
+    next_symbol: num_bigint::BigUint,
 }
 
 impl<'a> Runtime<'a> {
@@ -607,6 +609,7 @@ impl<'a> Runtime<'a> {
             ),
             native_symbol: Value::native_namespace(&[
                 ("from_string", "Symbol.from_string"),
+                ("gen", "Symbol.gen"),
                 ("uninterned_from_string", "Symbol.uninterned_from_string"),
                 ("unreadable_from_string", "Symbol.unreadable_from_string"),
             ]),
@@ -681,6 +684,7 @@ impl<'a> Runtime<'a> {
             ]),
             output,
             call_depth: 0,
+            next_symbol: num_bigint::BigUint::default(),
         }
     }
     pub fn install_module(&mut self, module: Value) {
@@ -1204,6 +1208,25 @@ impl<'a> Runtime<'a> {
                 } else {
                     Number::Inexact(number.as_f64())
                 }))
+            }
+            "Symbol.gen" => {
+                arity_range(&args, 0, 1)?;
+                let stem = match args.first() {
+                    None => "g",
+                    Some(
+                        Value::String(name)
+                        | Value::Symbol(name)
+                        | Value::UninternedSymbol(name)
+                        | Value::UnreadableSymbol(name),
+                    ) => name,
+                    _ => return Err(Error::new("Symbol.gen expected a string or symbol")),
+                };
+                // The label is a debugging aid, not the source of identity.
+                // BigUint avoids counter overflow; separate Runtime instances
+                // can reuse labels while retaining distinct Rc identities.
+                let label = format!("{stem}{}", self.next_symbol);
+                self.next_symbol += 1u8;
+                Ok(Value::uninterned_symbol(&label))
             }
             "Symbol.uninterned_from_string" | "Symbol.unreadable_from_string" => {
                 arity(&args, 1)?;

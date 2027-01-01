@@ -1383,7 +1383,7 @@ including callback arity checking on empty inputs, defaults, composition,
 splices and tail calls. `examples/symbols-keywords.rhm` covers these forms,
 module-prefix shadowing, Unicode names, patterns and 10,000 tail transfers,
 and runs in the optional public-reference comparison. Uninterned/unreadable
-symbols are supported as described below. Generated symbols, identity operators,
+symbols and generated symbols are supported as described below. Identity operators,
 escaped Shrubbery identifiers, general annotation protocols, syntax objects and
 keyword call/binding protocols remain gaps.
 
@@ -4079,8 +4079,8 @@ with that name. `to_string`, printing and `+&` likewise use just the name. Quote
 list/diagnostic output does not encode symbol identity or unreadability, so it
 cannot reconstruct either property. There is no global symbol interning arena:
 ordinary and unreadable symbols compare immutable names, while uninterned
-symbols compare their shared Rc allocation. The language still lacks `===`,
-generated symbols (`Symbol.gen`), syntax objects and escaped datum readers.
+symbols compare their shared Rc allocation. The language still lacks `===`, syntax objects and escaped datum readers.
+Generated symbols are supported as described below.
 
 `examples/symbol-kinds.rhm` covers imports/shadows, Unicode and NUL names,
 identity aliases, all equality domains, name ties, annotations, literal probes,
@@ -4090,3 +4090,47 @@ regressions preserve source sites, strict type/arity failures and argument
 effects. No dependency or Scheme/Racket build/runtime path is added. Public
 references: [Rhombus symbols](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl)
 and [the public Symbol comparators](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/symbol.rkt).
+
+
+### Generated symbols
+
+```rhombus
+def token = Symbol.gen()
+check token ~is_a Symbol
+check token == token ~is #true
+check token == Symbol.gen() ~is #false
+check Symbol.gen("node") ~is_a Symbol
+check Symbol.gen(#'node) ~is_a Symbol
+```
+
+`Symbol.gen()` and `Symbol.gen(name)` create fresh uninterned symbol identities.
+The optional name accepts a native immutable String or any of the three symbol
+kinds. Keywords, characters, lists and numbers are rejected. Generated symbols
+retain identity through clones, checked Symbol parameters/results, list/box
+storage and callbacks. Converting the generated name back through any symbol
+constructor never recreates its identity. Keyword conversion intentionally
+retains only the name.
+
+The native implementation appends a decimal debug counter to the supplied name,
+or to `g` when omitted. Names are not normalized, including Unicode and embedded
+NUL. The counter is local to one Runtime and uses the existing arbitrary-precision
+integer dependency, avoiding a fixed-width overflow limit. Distinct runtimes
+can reuse debug labels while producing unequal identities. Exact generated
+spellings are debugging details: they need not match the public implementation,
+remain stable across runs, or be globally unique. Equality uses the Rc identity,
+not the counter or label. Ordinary allocation limits still apply.
+
+The namespace function supports zero or one positional argument, saved/exported
+function values, optional function defaults, empty/list call splices, composition
+and callbacks over one list. Empty callback inputs still reject a callback use
+requiring two arguments. Keyword arguments, receiver-style `.gen()` calls,
+identity operators, syntax objects and full macro hygiene remain outside the
+native subset. No new dependency or compiler/runtime execution path is added.
+
+`examples/generated-symbols.rhm` covers defaults, named/unnamed calls, symbol
+name kinds, identity/name separation, annotations, nested storage, imports and
+shadowing, callbacks/splices/composition and 10,000 checked tail transfers. The
+shared fixture compares behavioral properties with the optional public reference
+instead of comparing generated labels. Native regressions cover source sites,
+invalid names/arity, empty callback arity and preceding effects. Reference:
+[Rhombus Symbol.gen](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl).
