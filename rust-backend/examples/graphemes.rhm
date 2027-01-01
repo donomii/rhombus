@@ -1,0 +1,39 @@
+#lang rhombus
+import "graphemes/support.rhm" as saved
+import "graphemes/shadow.rhm" as shadow
+check String.grapheme_count("") ~is 0
+check String.grapheme_span("", 0) ~is 0
+check ["abc", "éx", "🇯🇵🇺🇸", "👨‍👩‍👧‍👦!", "👍🏽a", "각a", "1️⃣x"].map(saved.count) ~is [3, 2, 2, 2, 2, 2, 2]
+check ["abc", "éx", "🇯🇵🇺🇸", "👨‍👩‍👧‍👦!", "👍🏽a", "각a", "1️⃣x"].map(saved.span) ~is [1, 2, 2, 7, 2, 3, 3]
+check "\r\nx".grapheme_count() ~is 2
+check "\r\nx".grapheme_span(0) ~is 2
+check "\0é".grapheme_count() ~is 2
+check "aé🇯🇵z".grapheme_count(1, 6) ~is 3
+check "aé🇯🇵z".grapheme_span(1, 6) ~is 2
+check "aé🇯🇵z".grapheme_count(1, 2) ~is 1
+check "aé🇯🇵z".grapheme_span(1, 2) ~is 1
+check "aé🇯🇵z".grapheme_count(2, 3) ~is 1
+check "aé🇯🇵z".grapheme_count(4, 6) ~is 2
+check "aé🇯🇵z".grapheme_count(6) ~is 0
+check "aé🇯🇵z".grapheme_span(6) ~is 0
+check "é".length() ~is 2
+check "é".utf8_length() ~is 3
+check "é".grapheme_count() ~is 1
+check String.append("a", String.make(1000, Char"́"), "b").grapheme_count() ~is 2
+check String.append("a", String.make(1000, Char"́"), "b").grapheme_span(0) ~is 1001
+check shadow.result ~is 13
+check saved.count(& ["é", 0], 2) ~is 1
+check Function.map(saved.count, ["é", "abc"], [0, 1], [2, 3]) ~is [1, 2]
+check [].map(saved.count) ~is []
+check (to_string compose saved.span)("é") ~is "2"
+fun defaulted(text = "é", operation = saved.count): operation(text)
+check defaulted() ~is 1
+def mutable count = 0
+fun once():
+  count := count + 1
+  "é"
+check String.grapheme_count(once()) ~is 1
+check count ~is 1
+check saved.tail(10000, "é") ~is 1
+check saved.tail(10000, "é", saved.span) ~is 2
+println("native grapheme checks passed")

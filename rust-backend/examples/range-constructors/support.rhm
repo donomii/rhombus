@@ -1,0 +1,7 @@
+#lang rhombus
+def exclusive = Range.from_to
+def inclusive = Range.from_to_inclusive
+fun from_to(start, end): [start, end]
+fun from_to_inclusive(start, end): [start, end, #true]
+fun tail(n, start, end, operation = exclusive): if n == 0 | operation(start, end) | tail(n - 1, start, end, operation)
+export exclusive inclusive from_to from_to_inclusive tail

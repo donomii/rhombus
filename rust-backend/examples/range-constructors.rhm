@@ -1,0 +1,35 @@
+#lang rhombus
+import "range-constructors/support.rhm" as saved
+import "range-constructors/shadow.rhm" as shadow
+check Range.from_to(1, 3) ~is (1..3)
+check Range.from_to_inclusive(1, 3) ~is (1..=3)
+check Range.from_to(-5, -1) ~is (-5.. -1)
+check Range.from_to(0, 0).is_empty() ~is #true
+check Range.from_to_inclusive(0, 0).to_list() ~is [0]
+check Range.from_to(4/2, 6/2).to_list() ~is [2]
+check Range.from_to_inclusive(4/2, 6/2).to_list() ~is [2, 3]
+check Range.from_to(1, 4).to_list() ~is [1, 2, 3]
+check Range.from_to_inclusive(1, 4).to_list() ~is [1, 2, 3, 4]
+check Range.from_to(1, 4).intersect(2..5) ~is (2..4)
+check "abcdef".substring(Range.from_to(1, 4)) ~is "bcd"
+check [0, & Range.from_to(1, 4), 4] ~is [0, 1, 2, 3, 4]
+def huge = 10 ** 400
+check Range.from_to(huge, huge + 2).to_list() ~is [huge, huge + 1]
+check Range.from_to_inclusive(huge, huge + 2).to_list() ~is [huge, huge + 1, huge + 2]
+check saved.exclusive(& [1], 3) ~is (1..3)
+check saved.inclusive(& [1, 3]) ~is (1..=3)
+check Function.map(saved.exclusive, [1, 2], [3, 4]) ~is [1..3, 2..4]
+check Function.map(saved.inclusive, [], []) ~is []
+check shadow.result ~is [[1, 3], [2, 4, #true]]
+check (to_string compose saved.exclusive)(1, 3) ~is "1 .. 3"
+fun defaulted(start = 1, end = 3, operation = Range.from_to): operation(start, end)
+check defaulted() ~is (1..3)
+def mutable trace = ""
+fun record(label, value):
+  trace := trace +& label
+  value
+check Range.from_to(record("start ", 1), record("end ", 3)) ~is (1..3)
+check trace ~is "start end "
+check saved.tail(10000, 1, 3) ~is (1..3)
+check saved.tail(10000, 1, 3, saved.inclusive) ~is (1..=3)
+println("native finite range constructor checks passed")

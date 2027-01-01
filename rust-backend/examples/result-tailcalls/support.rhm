@@ -1,0 +1,4 @@
+#lang rhombus
+fun loop(n :: NonnegInt = 10000, & rest) :: PosInt:
+  if n == 0 | 1 | loop(n - 1, & rest)
+export loop
