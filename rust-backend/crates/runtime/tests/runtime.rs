@@ -8659,3 +8659,127 @@ fn readable_string_namespace_conversion_is_unary_strict_and_preserves_identity_a
     rt.initialize(env, "ReadableString", n("9"));
     assert!(rt.get(env, "ReadableString", SITE).unwrap().equals(&n("9")));
 }
+
+#[test]
+fn character_categories_cover_every_representable_general_category_and_graphic_boundaries() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    // Independent examples of all 29 scalar categories. Cs cannot be a Rust
+    // char or native Char; Unicode surrogates remain rejected by from_int.
+    for (c, category) in [
+        ('A', "lu"),
+        ('a', "ll"),
+        ('ǅ', "lt"),
+        ('ʰ', "lm"),
+        ('中', "lo"),
+        ('\u{301}', "mn"),
+        ('\u{903}', "mc"),
+        ('\u{20dd}', "me"),
+        ('0', "nd"),
+        ('Ⅷ', "nl"),
+        ('²', "no"),
+        ('(', "ps"),
+        (')', "pe"),
+        ('‘', "pi"),
+        ('’', "pf"),
+        ('—', "pd"),
+        ('_', "pc"),
+        ('!', "po"),
+        ('€', "sc"),
+        ('+', "sm"),
+        ('^', "sk"),
+        ('🙂', "so"),
+        (' ', "zs"),
+        ('\u{2029}', "zp"),
+        ('\u{2028}', "zl"),
+        ('\0', "cc"),
+        ('\u{200d}', "cf"),
+        ('\u{e000}', "co"),
+        ('\u{10ffff}', "cn"),
+    ] {
+        for (name, expected) in [
+            ("general_category", Value::symbol(category)),
+            ("is_titlecase", Value::Bool(category == "lt")),
+            (
+                "is_symbolic",
+                Value::Bool(["sc", "sm", "sk", "so"].contains(&category)),
+            ),
+            (
+                "is_punctuation",
+                Value::Bool(["ps", "pe", "pi", "pf", "pd", "pc", "po"].contains(&category)),
+            ),
+            (
+                "is_graphic",
+                Value::Bool(!["zs", "zp", "zl", "cc", "cf", "co", "cn"].contains(&category)),
+            ),
+        ] {
+            let function = rt
+                .member(rt.get(env, "Char", SITE).unwrap(), name, SITE)
+                .unwrap();
+            let actual = rt.call(function, vec![Value::Char(c)], SITE).unwrap();
+            assert!(actual.equals(&expected), "{c:?} {name}");
+            let actual = rt.method(Value::Char(c), name, vec![], SITE).unwrap();
+            assert!(actual.equals(&expected), "{c:?} .{name}");
+        }
+    }
+    // Assigned in Unicode 16. The category source is pinned independently of
+    // the Unicode release used by the host Rust toolchain's std::char tables.
+    assert!(rt
+        .method(Value::Char('\u{1c89}'), "general_category", vec![], SITE)
+        .unwrap()
+        .equals(&Value::symbol("lu")));
+    assert!(rt
+        .method(Value::Char('\u{1c8a}'), "general_category", vec![], SITE)
+        .unwrap()
+        .equals(&Value::symbol("ll")));
+}
+
+#[test]
+fn character_category_functions_enforce_unary_callbacks_types_and_source_sites() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in [
+        "general_category",
+        "is_titlecase",
+        "is_symbolic",
+        "is_punctuation",
+        "is_graphic",
+    ] {
+        let namespace = rt.get(env, "Char", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        rt.method(Value::list(vec![]), "map", vec![function.clone()], SITE)
+            .unwrap();
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![function.clone(), Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+        for bad in [
+            n("0"),
+            Value::string("a"),
+            Value::symbol("a"),
+            Value::Bool(false),
+            Value::list(vec![]),
+            Value::Void,
+        ] {
+            let error = rt
+                .call(function.clone(), vec![bad.clone()], SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+            assert!(error.contains("expected a character"), "{error}");
+            assert!(rt.method(bad, name, vec![], SITE).is_err());
+        }
+        for args in [vec![], vec![Value::Char('a'), Value::Char('b')]] {
+            assert!(rt.call(function.clone(), args, SITE).is_err());
+        }
+        assert!(rt
+            .method(Value::Char('a'), name, vec![Value::Void], SITE)
+            .is_err());
+    }
+}

@@ -2641,7 +2641,7 @@ fn character_property_methods_and_first_class_namespace_values_resolve() {
     }
     assert!(check("Char.is_numeric(missing)").is_err());
     assert!(check("Char.is_blank(1, ~extra: 2)").is_err());
-    assert!(check("Char.is_titlecase(Char\"a\")").is_err());
+    assert!(check("Char.grapheme_break_property(Char\"a\")").is_err());
 }
 
 #[test]
@@ -4267,5 +4267,49 @@ fn text_contracts_preserve_annotation_shadowing_and_reject_converter_and_mutable
         "def s :: MutableString = \"a\"",
     ] {
         assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn character_categories_resolve_function_values_receiver_calls_and_import_shadows() {
+    for name in [
+        "general_category",
+        "is_titlecase",
+        "is_symbolic",
+        "is_punctuation",
+        "is_graphic",
+    ] {
+        check(&format!("def f = Char.{name}\nf(& [Char\"a\"])\nChar\"a\".{name}()\n[].map(f)\n(to_string compose f)(Char\"a\")\nfun use(c, f = Char.{name}): f(c)")).unwrap();
+        let program = check(&format!("import \"user.rhm\" as Char\nChar.{name}(1)")).unwrap();
+        let seen = std::cell::Cell::new(false);
+        rhombus_rust_frontend::resolve::resolve_with_member_check(&program, &|path, _| {
+            assert_eq!(path.join("."), format!("Char.{name}"));
+            seen.set(true);
+            Ok(())
+        })
+        .unwrap();
+        assert!(seen.get());
+    }
+}
+
+#[test]
+fn character_categories_validate_arguments_and_keep_unsupported_protocols_closed() {
+    for name in [
+        "general_category",
+        "is_titlecase",
+        "is_symbolic",
+        "is_punctuation",
+        "is_graphic",
+    ] {
+        assert!(check(&format!("Char.{name}(missing)")).is_err());
+        assert!(check(&format!("Char.{name}(Char\"a\", ~extra: 1)")).is_err());
+        assert!(check(&format!("Char\"a\".{name}(missing)")).is_err());
+    }
+    for source in [
+        "Char.grapheme_break_property(Char\"a\")",
+        "Char.is_extended_pictographic(Char\"a\")",
+        "Char.titlecase(Char\"a\")",
+    ] {
+        assert!(check(source).is_err());
     }
 }

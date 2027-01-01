@@ -23,7 +23,8 @@ cargo run -p rhombus-rust-compiler -- build examples/factorial.rhm -o factorial 
 ```
 
 The first workspace build downloads the public `rust-num` and
-`unicode-normalization` dependencies, including `tinyvec`. Once cached, both the
+`unicode-normalization`, `unicode-segmentation` and `unicode-general-category`
+dependencies, including `tinyvec`. Once cached, both the
 compiler and native-program build work offline. Generated native
 executables require the platform's normal system libraries; they require neither
 Rust/Cargo nor Racket at execution time. Native end-to-end tests execute with an
@@ -2072,9 +2073,10 @@ toolchains and the public Rhombus implementation. Tests use established scalars
 supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
 set plus Tab. No new dependencies or locale settings are involved.
 
-Case conversion, titlecase/symbolic/punctuation/graphic/pictographic predicates,
-general categories and grapheme properties remain unsupported. ISO controls are
-supported as described in the later character ISO-control section.
+Char case conversion, the extended-pictographic predicate and grapheme properties
+remain unsupported. General categories and titlecase/symbolic/punctuation/graphic
+predicates are supported as described in the later Unicode character category
+section. ISO controls are supported as described in the character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
 boundaries, saved exports, namespace shadowing by imports, callbacks, splices,
 effect order and 10,000 tail calls. It is included in the optional public-reference
@@ -3990,3 +3992,49 @@ the scanned string content for StringNoNull. No dependency, runtime file or
 Scheme/Racket execution path is added. Shared fixture: `examples/text-contracts.rhm`.
 Public reference: [Rhombus string annotations and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
 under the component MIT/Apache-2.0 dual license.
+
+
+### Unicode character categories
+
+```rhombus
+check Char.general_category(Char"ǅ") ~is #'lt
+check Char"ǅ".is_titlecase() ~is #true
+check Char"🙂".is_symbolic() ~is #true
+check Char"—".is_punctuation() ~is #true
+check Char"\u0301".is_graphic() ~is #true
+check Char"\u200d".is_graphic() ~is #false
+```
+
+`Char.general_category(character)` returns the lowercase Unicode two-letter
+category as a Symbol. `Char.is_titlecase`, `is_symbolic`, `is_punctuation` and
+`is_graphic` return Booleans. All five support receiver calls with zero arguments
+and first-class unary namespace functions, including callbacks, composition and
+positional splices. They require an actual Char and preserve lexical/import
+shadowing and normal evaluation order. Empty callback inputs still validate
+function arity.
+
+Titlecase matches Lt; symbolic matches Sc/Sm/Sk/So; punctuation matches the seven
+P categories. Graphic matches letters, marks, numbers, punctuation and symbols
+(categories L/M/N/P/S), including isolated combining marks. Whitespace separators,
+controls, format characters such as ZWJ, private-use characters and unassigned
+scalars are not graphic. Native characters exclude surrogate code points, so
+`general_category` never returns #'cs. All other 29 category results are covered.
+
+These operations use `unicode-general-category` 1.1.0, a public Apache-2.0 crate
+by YesLogic, with Unicode 16.0.0 data and no external dependencies. Its license
+ships with exported projects; both lockfiles pin its version and checksum.
+Results for characters newly assigned or reclassified in later Unicode releases
+can differ from newer reference implementations. Existing alphabetic, numeric,
+lower/uppercase and whitespace predicates still use the Rust toolchain's Unicode
+tables; normalization uses Unicode 17 and grapheme segmentation uses Unicode 16.
+The category source does not change those existing operations. Unicode case
+conversion for Char, extended-pictographic/grapheme-property functions and
+multi-value grapheme stepping remain unsupported.
+
+`examples/character-categories.rhm` covers all representable categories, receiver
+and namespace forms, imports/shadowing, callbacks and 10,000 checked tail calls;
+it is also in the optional public differential suite. Native regressions cover
+strict type/arity errors, empty callback validation, source sites and one-time
+receiver/argument effects. Public references:
+[Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [the Unicode category crate](https://github.com/yeslogic/unicode-general-category).

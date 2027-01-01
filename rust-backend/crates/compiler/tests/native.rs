@@ -6516,3 +6516,51 @@ fn native_text_contracts_preserve_error_sites_effects_defaults_and_deferred_resu
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_character_categories_support_imports_callbacks_all_scalar_categories_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-categories.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character category checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_categories_reject_types_wrong_arity_and_preserve_evaluation_effects() {
+    for (source, expected, output) in [
+        ("Char.general_category(0)", "case.rhm:1:1: general_category expected a character", ""),
+        ("Char.is_graphic(\"a\")", "is_graphic expected a character", ""),
+        ("Char.is_punctuation()", "expected 1 arguments; got 0", ""),
+        ("Char\"a\".is_titlecase(print(\"argument\"))", "expected 0 arguments; got 1", "argument"),
+        ("Function.map(Char.general_category, [], [])", "expected a function accepting 2 arguments", ""),
+        ("fun bad():\n  error(\"inner failure\")\nChar.is_symbolic(bad())", "case.rhm:2:3: inner failure", ""),
+        ("fun receiver():\n  print(\"receiver\")\n  Char\"a\"\nreceiver().general_category(print(\"argument\"))", "expected 0 arguments; got 1", "receiverargument"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

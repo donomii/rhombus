@@ -10,12 +10,14 @@ crates. The runtime uses these public Rust projects:
 | num-traits | 0.2.19 | https://github.com/rust-num/num-traits | MIT |
 | num-integer (transitive) | 0.1.47 | https://github.com/rust-num/num-integer | MIT |
 | unicode-normalization | 0.1.25 | https://github.com/unicode-rs/unicode-normalization | MIT |
+| unicode-general-category | 1.1.0 | https://github.com/yeslogic/unicode-general-category | Apache-2.0 |
 | unicode-segmentation | 1.12.0 | https://github.com/unicode-rs/unicode-segmentation | MIT |
 | tinyvec (transitive) | 1.13.3 | https://github.com/Lokathor/tinyvec | MIT |
 | autocfg (build time) | 1.5.2 | https://github.com/cuviper/autocfg | MIT |
 
-All offer MIT as a licensing option; most also offer Apache-2.0, and tinyvec
-also offers Zlib. Copies of the upstream MIT texts and the normalization and
+The numeric, normalization and segmentation crates offer MIT as a licensing
+option; most also offer Apache-2.0, and tinyvec also offers Zlib.
+`unicode-general-category` is Apache-2.0 licensed. Copies of the upstream MIT texts and the normalization and
 segmentation project copyright notices are in `licenses/`. Keep these notices
 when redistributing
 native executables. Exported projects include the same notices. The root Cargo
@@ -42,3 +44,9 @@ according to UAX #29, pinned to version 1.12.0 and Unicode 16.0.0 data.
 We use its public iterators; no implementation or Unicode tables are copied.
 Its MIT license and copyright notice are exported with standalone projects.
 Public API: https://docs.rs/unicode-segmentation/1.12.0/unicode_segmentation/
+
+`unicode-general-category` by YesLogic Pty. Ltd. provides Unicode 16.0.0
+General_Category lookups. We use its public API without copying tables or
+implementation. Its Apache-2.0 license is retained in `licenses/` and exported
+with standalone projects. This crate has no external dependencies. Public API:
+https://docs.rs/unicode-general-category/1.1.0/unicode_general_category/

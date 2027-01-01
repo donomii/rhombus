@@ -290,6 +290,11 @@ impl Value {
                 | "Char.is_whitespace"
                 | "Char.is_blank"
                 | "Char.is_iso_control"
+                | "Char.is_titlecase"
+                | "Char.is_symbolic"
+                | "Char.is_punctuation"
+                | "Char.is_graphic"
+                | "Char.general_category"
                 | "Range.from"
                 | "String.from_int"
                 | "String.to_string"
@@ -597,6 +602,11 @@ impl<'a> Runtime<'a> {
                 ("is_whitespace", "Char.is_whitespace"),
                 ("is_blank", "Char.is_blank"),
                 ("is_iso_control", "Char.is_iso_control"),
+                ("is_titlecase", "Char.is_titlecase"),
+                ("is_symbolic", "Char.is_symbolic"),
+                ("is_punctuation", "Char.is_punctuation"),
+                ("is_graphic", "Char.is_graphic"),
+                ("general_category", "Char.general_category"),
             ]),
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
@@ -1237,7 +1247,12 @@ impl<'a> Runtime<'a> {
             | "Char.is_numeric"
             | "Char.is_whitespace"
             | "Char.is_blank"
-            | "Char.is_iso_control" => character::native(name, &args),
+            | "Char.is_iso_control"
+            | "Char.is_titlecase"
+            | "Char.is_symbolic"
+            | "Char.is_punctuation"
+            | "Char.is_graphic"
+            | "Char.general_category" => character::native(name, &args),
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()

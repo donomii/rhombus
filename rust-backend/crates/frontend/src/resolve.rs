@@ -67,6 +67,11 @@ pub const METHODS: &[&str] = &[
     "is_whitespace",
     "is_blank",
     "is_iso_control",
+    "is_titlecase",
+    "is_symbolic",
+    "is_punctuation",
+    "is_graphic",
+    "general_category",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -485,6 +490,11 @@ impl Resolver<'_> {
                     | "is_whitespace"
                     | "is_blank"
                     | "is_iso_control"
+                    | "is_titlecase"
+                    | "is_symbolic"
+                    | "is_punctuation"
+                    | "is_graphic"
+                    | "general_category"
             ),
             "Symbol" => member == "from_string",
             "Keyword" => matches!(member, "from_string" | "from_symbol"),

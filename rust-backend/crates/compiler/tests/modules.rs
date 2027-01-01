@@ -706,3 +706,46 @@ fn text_contracts_validate_imported_annotation_shadows_and_conversion_exports() 
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn character_categories_validate_shadowed_and_nested_import_paths() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("entry.rhm");
+    let dependency = temp.0.join("user.rhm");
+    fs::write(
+        &dependency,
+        "fun general_category(x): x\nexport general_category",
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Char\nChar.general_category(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for name in [
+        "is_graphic",
+        "is_titlecase",
+        "is_punctuation",
+        "is_symbolic",
+    ] {
+        fs::write(
+            &entry,
+            format!("import \"user.rhm\" as Char\nwhen #false | Char.{name}(1)"),
+        )
+        .unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nChar.general_category(user.missing)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

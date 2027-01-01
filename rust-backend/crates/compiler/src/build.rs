@@ -9,7 +9,7 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "[package]\nname = \"rhombus-native-program\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n[dependencies]\nrhombus-rust-runtime = { path = \"runtime\" }\n";
-const RUNTIME_MANIFEST: &str = "[package]\nname = \"rhombus-rust-runtime\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\nnum-bigint = \"=0.4.6\"\nnum-rational = \"=0.4.2\"\nnum-traits = \"=0.2.19\"\nunicode-normalization = \"=0.1.25\"\nunicode-segmentation = \"=1.12.0\"\n";
+const RUNTIME_MANIFEST: &str = "[package]\nname = \"rhombus-rust-runtime\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\nnum-bigint = \"=0.4.6\"\nnum-rational = \"=0.4.2\"\nnum-traits = \"=0.2.19\"\nunicode-normalization = \"=0.1.25\"\nunicode-segmentation = \"=1.12.0\"\nunicode-general-category = \"=1.1.0\"\n";
 
 /// The directory must not already exist. Embedding the runtime sources makes
 /// both the compiler binary and exported projects independent of checkout paths.
@@ -28,6 +28,10 @@ pub fn export_project(directory: &Path, rust: &str) -> io::Result<()> {
     )?;
     fs::create_dir(directory.join("licenses"))?;
     for (name, text) in [
+        (
+            "unicode-general-category-APACHE.txt",
+            include_str!("../../../licenses/unicode-general-category-APACHE.txt"),
+        ),
         (
             "num-bigint-MIT.txt",
             include_str!("../../../licenses/num-bigint-MIT.txt"),

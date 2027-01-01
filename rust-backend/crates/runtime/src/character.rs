@@ -1,5 +1,6 @@
 //! Character operations use Unicode scalar values, not bytes or graphemes.
 use crate::{arity, number::Number, Error, Result, Value};
+use unicode_general_category::{get_general_category, GeneralCategory};
 
 pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
     arity(args, 1)?;
@@ -9,7 +10,8 @@ pub(crate) fn native(name: &str, args: &[Value]) -> Result<Value> {
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
     let supported = match name {
         "to_int" | "is_alphabetic" | "is_lowercase" | "is_uppercase" | "is_numeric"
-        | "is_whitespace" | "is_blank" | "is_iso_control" => true,
+        | "is_whitespace" | "is_blank" | "is_iso_control" | "is_titlecase" | "is_symbolic"
+        | "is_punctuation" | "is_graphic" | "general_category" => true,
         // String.utf8_length retains its existing dispatch and diagnostics.
         "utf8_length" => matches!(receiver, Value::Char(_)),
         _ => false,
@@ -25,6 +27,34 @@ fn call(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
     Ok(match name {
         "to_int" => Value::Number(Number::integer(*c as usize)),
         "utf8_length" => Value::Number(Number::integer(c.len_utf8())),
+        "general_category" => {
+            Value::symbol(&get_general_category(*c).abbreviation().to_ascii_lowercase())
+        }
+        "is_titlecase" => Value::Bool(get_general_category(*c) == GeneralCategory::TitlecaseLetter),
+        "is_symbolic" => Value::Bool(matches!(
+            get_general_category(*c),
+            GeneralCategory::MathSymbol
+                | GeneralCategory::CurrencySymbol
+                | GeneralCategory::ModifierSymbol
+                | GeneralCategory::OtherSymbol
+        )),
+        "is_punctuation" => Value::Bool(matches!(
+            get_general_category(*c),
+            GeneralCategory::ConnectorPunctuation
+                | GeneralCategory::DashPunctuation
+                | GeneralCategory::OpenPunctuation
+                | GeneralCategory::ClosePunctuation
+                | GeneralCategory::InitialPunctuation
+                | GeneralCategory::FinalPunctuation
+                | GeneralCategory::OtherPunctuation
+        )),
+        // The documented graphic union is precisely categories L, M, N, P, S.
+        // In particular, combining marks are graphic; separators and format
+        // characters (including ZWJ), private-use and unassigned values are not.
+        "is_graphic" => Value::Bool(matches!(
+            get_general_category(*c).abbreviation().as_bytes()[0],
+            b'L' | b'M' | b'N' | b'P' | b'S'
+        )),
         "is_alphabetic" => Value::Bool(c.is_alphabetic()),
         "is_lowercase" => Value::Bool(c.is_lowercase()),
         "is_uppercase" => Value::Bool(c.is_uppercase()),

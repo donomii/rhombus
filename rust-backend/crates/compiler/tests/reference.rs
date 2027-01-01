@@ -64,6 +64,7 @@ fn native_output_matches_the_public_reference() {
         "rational-divisors",
         "result-annotations",
         "character-properties",
+        "character-categories",
         // The full controls fixture follows the documented C0/C1 definition;
         // the current public implementation mistakenly calls char-blank?.
         "character-controls/reference",
