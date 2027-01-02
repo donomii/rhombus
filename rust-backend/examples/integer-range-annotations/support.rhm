@@ -1,0 +1,9 @@
+#lang rhombus
+export keep choose tail
+fun keep(x :: Int.in(-2 <..= 2)) :: Int.in(..= 2): x
+fun choose(x):
+  match x
+  | [part :: Int.in(0 <.. 3)]: part
+  | _: #false
+fun tail(n, x :: Int.in(..)) :: Int.in(0 ..= 100):
+  if n == 0 | x | tail(n - 1, x)

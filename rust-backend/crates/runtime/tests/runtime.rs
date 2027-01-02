@@ -11018,3 +11018,103 @@ fn numeric_interval_descriptors_validate_both_bounds_before_short_circuit_or_sha
     assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
     assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
 }
+
+#[test]
+fn integer_range_predicates_cover_all_endpoint_shapes_without_narrowing() {
+    for (value, annotation, expected) in [
+        ("0", "Int.in(0..2)", true),
+        ("2", "Int.in(0..2)", false),
+        ("2", "Int.in(0..=2)", true),
+        ("0", "Int.in(0<..2)", false),
+        ("1", "Int.in(0<..2)", true),
+        ("2", "Int.in(0<..=2)", true),
+        ("0", "Int.in(0<..=2)", false),
+        ("1", "Int.in(..2)", true),
+        ("2", "Int.in(..2)", false),
+        ("2", "Int.in(..=2)", true),
+        ("2", "Int.in(2..)", true),
+        ("2", "Int.in(2<..)", false),
+        ("3", "Int.in(2<..)", true),
+        ("-1", "Int.in(..)", true),
+        ("0", "Int.in(0..=0)", true),
+        ("0", "Int.in(0..0)", false),
+        ("0", "Int.in(0<..=0)", false),
+        ("1", "Int.in(0..2/1)", true),
+        ("1.0", "Int.in(..)", false),
+        ("1/2", "Int.in(..)", false),
+        ("#nan", "Int.in(..)", false),
+        ("#inf", "Int.in(..)", false),
+        ("-0.0", "Int.in(..)", false),
+    ] {
+        assert_eq!(
+            annotation_matches(&n(value), annotation).unwrap(),
+            expected,
+            "{value}: {annotation}"
+        );
+    }
+    let huge = format!("1{}", "0".repeat(400));
+    assert!(annotation_matches(&n(&huge), &format!("Int.in({huge}..)")).unwrap());
+    assert!(!annotation_matches(&n(&huge), &format!("Int.in({huge}<..)")).unwrap());
+    assert!(annotation_matches(&n(&format!("-{huge}")), "Int.in(..0)").unwrap());
+    for value in [
+        Value::Void,
+        Value::Bool(false),
+        Value::string("1"),
+        Value::list(vec![]),
+    ] {
+        assert!(!annotation_matches(&value, "Int.in(..)").unwrap());
+    }
+    let original = n(&huge);
+    assert_eq!(
+        check_annotation(original, "Int.in(0..)", SITE)
+            .unwrap()
+            .to_string(),
+        huge
+    );
+    assert!(annotation_matches(
+        &Value::list(vec![n("1"), n("2")]),
+        "List.of((Int.in(0<..=2)&&Real.above(0)))"
+    )
+    .unwrap());
+}
+
+#[test]
+fn integer_range_descriptors_validate_all_endpoints_before_traversing_values() {
+    for value in [Value::Void, Value::list(vec![])] {
+        for annotation in [
+            "Int.in(2..0)",
+            "(Any||Int.in(2..0))",
+            "Int.in(..=)",
+            "Int.in(<..2)",
+            "Int.in(1<..=)",
+            "Int.in()",
+            "Int.in(1)",
+            "Int.in(0..1..2)",
+            "Int.in(0...2)",
+            "Int.in(0..2~inclusive)",
+            "Int.in(0.0..2)",
+            "Int.in(0..2.0)",
+            "Int.in(1/2..2)",
+            "Int.in(#neginf..)",
+            "Int.in(..#nan)",
+            "Int.in(..#inf)",
+            "Int.in(0..1/0)",
+            "Int.in(0..--1)",
+            "Int.in(0..1))",
+            "List.of(Int.in(0.0..))",
+            "(Any||Int.in(..#inf))",
+            "!(Int.in(#nan..))",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut annotation = "Int.in(..)".to_owned();
+    for _ in 0..128 {
+        annotation = format!("List.of({annotation})");
+    }
+    assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
+    assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
+}

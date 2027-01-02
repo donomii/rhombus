@@ -4838,11 +4838,47 @@ and work in checked expressions, bindings, nested patterns, imported parameters
 and deferred native tail results. Existing lexical/import shadowing rules and
 128-layer runtime annotation nesting limits apply.
 
-This increment implements the two-literal-bound form only. Computed bounds,
-`Int.in(range)` and direct range-operator bounds, omitted endpoints, converters,
-annotation exports and static information propagation remain unsupported.
+The two-literal-bound form is complemented by direct literal `Int.in` ranges
+described below. Computed bounds, range-valued expressions, converters, annotation
+exports and static information propagation remain unsupported.
 
 Shared native/reference fixture: `examples/numeric-interval-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Direct literal integer range annotations
+
+`Int.in(0 .. 2)` matches exact integers from zero inclusive to two exclusive.
+The four direct range operators are supported with literal bounds: `..`, `..=`,
+`<..` and `<..=`. The `<` forms exclude the lower endpoint; `=` includes the upper
+endpoint. `Int.in(.. 2)` and `Int.in(..= 2)` omit the lower bound;
+`Int.in(2 ..)` and `Int.in(2 <..)` omit the upper bound. `Int.in(..)` matches every
+exact integer. A trailing comma is accepted. Bounds must be exact integers,
+including rational literals that reduce to integers, and retain arbitrary
+precision. Flonums, nonintegral rationals, infinities and NaN never match even an
+unbounded integer annotation.
+
+Direct ranges retain their range validation: a starting point greater than the
+ending point is an error before value traversal, including inside empty lists
+or an unvisited Boolean branch. This differs from the two-bound form
+`Int.in(2, 0)`, which describes an empty interval. Equal bounds are valid and
+endpoint inclusivity determines whether the interval is empty. Exclusive-lower
+operators require a lower bound; inclusive-upper operators require an upper
+bound. No intermediate range value, list or sequence cursor is constructed.
+
+The annotation works in all existing checked expression, binding, nested pattern,
+imported parameter and deferred result positions, including native tail calls.
+It composes with the existing closed predicates, preserves successful values,
+validates complete descriptors before matching and retains lexical/import
+shadowing and the 128-layer runtime nesting bound. Computed range endpoints,
+range-valued expressions, parenthesized range expressions, `Real.in(range)`,
+converters and static information propagation remain unsupported. General
+expression/binding support for `<..` and `<..=` is still outside this subset.
+
+Shared native/reference fixture: `examples/integer-range-annotations.rhm`,
 registered in the optional reference comparison suite. Public technical reference:
 [Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,

@@ -950,6 +950,11 @@ impl Parser {
         };
         self.expect(Kind::Left('('), "expected ( after numeric annotation")?;
         if method == "in" {
+            let range_offset = usize::from(matches!(self.token().kind, Kind::Number(_)));
+            if name == "Int" && self.tokens.get(self.pos + range_offset).is_some_and(|token|
+                matches!(&token.kind, Kind::Op(op) if matches!(op.as_str(), ".." | "..=" | "<.." | "<..="))) {
+                return self.integer_range_annotation(start);
+            }
             let lower = self.interval_annotation_bound()?;
             self.expect(Kind::Comma, "numeric .in requires two literal bounds separated by a comma; range expressions are not implemented")?;
             let upper = self.interval_annotation_bound()?;
@@ -979,6 +984,37 @@ impl Parser {
         self.expect(Kind::Right(')'), "Real bound annotations require exactly one numeric literal; computed bounds are not implemented")?;
         Ok((
             format!("Real.{method}({number})"),
+            start.through(self.previous_span()),
+        ))
+    }
+    fn integer_range_annotation(&mut self, start: Span) -> Result<(String, Span), Diagnostic> {
+        let lower = if let Kind::Number(number) = self.token().kind.clone() {
+            self.bump();
+            number
+        } else {
+            String::new()
+        };
+        let operator = self.bump();
+        let Kind::Op(operator) = operator.kind else {
+            unreachable!()
+        };
+        let upper = if let Kind::Number(number) = self.token().kind.clone() {
+            self.bump();
+            number
+        } else {
+            String::new()
+        };
+        if lower.is_empty() && operator.starts_with('<')
+            || upper.is_empty() && operator.ends_with('=')
+        {
+            return Err(self.error("exclusive lower and inclusive upper range operators require the corresponding literal bound"));
+        }
+        if self.at(&Kind::Comma) {
+            self.bump();
+        }
+        self.expect(Kind::Right(')'), "Int.in range annotations require literal endpoints; computed ranges, chained ranges and endpoint keywords are not implemented")?;
+        Ok((
+            format!("Int.in({lower}{operator}{upper})"),
             start.through(self.previous_span()),
         ))
     }

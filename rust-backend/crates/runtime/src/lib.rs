@@ -2069,6 +2069,12 @@ fn interval_annotation_endpoint(endpoint: &str) -> Result<(Number, bool)> {
 
 // Parse and validate the whole closed descriptor before inspecting any values.
 enum ClosedPredicate<'a> {
+    IntegerRange {
+        lower: Option<Number>,
+        lower_inclusive: bool,
+        upper: Option<Number>,
+        upper_inclusive: bool,
+    },
     NumericInterval {
         integer: bool,
         lower: Number,
@@ -2099,6 +2105,55 @@ impl<'a> ClosedPredicate<'a> {
                 Self::And(left, right)
             } else {
                 Self::Or(left, right)
+            });
+        }
+        if let Some(bounds) = annotation
+            .strip_prefix("Int.in(")
+            .and_then(|s| s.strip_suffix(')'))
+            .filter(|s| !s.contains(','))
+        {
+            let (operator, lower, upper) = ["<..=", "<..", "..=", ".."]
+                .into_iter()
+                .find_map(|op| {
+                    bounds
+                        .split_once(op)
+                        .map(|(lower, upper)| (op, lower, upper))
+                })
+                .ok_or_else(|| {
+                    Error::new("Int.in annotation requires a literal range or two bounds")
+                })?;
+            if lower.is_empty() && operator.starts_with('<')
+                || upper.is_empty() && operator.ends_with('=')
+            {
+                return Err(Error::new(
+                    "Int.in range operator is missing a required endpoint",
+                ));
+            }
+            let parse = |bound: &str| -> Result<Option<Number>> {
+                if bound.is_empty() {
+                    return Ok(None);
+                }
+                let number = numeric_annotation_bound(bound)?;
+                if !matches!(&number, Number::Exact(n) if n.is_integer()) {
+                    return Err(Error::new(
+                        "Int.in annotation bounds must be exact integers",
+                    ));
+                }
+                Ok(Some(number))
+            };
+            let lower = parse(lower)?;
+            let upper = parse(upper)?;
+            if matches!((&lower, &upper), (Some(lower), Some(upper)) if lower.compare(upper) == Some(std::cmp::Ordering::Greater))
+            {
+                return Err(Error::new(
+                    "Int.in range starting point must be less than or equal to ending point",
+                ));
+            }
+            return Ok(Self::IntegerRange {
+                lower,
+                lower_inclusive: !operator.starts_with('<'),
+                upper,
+                upper_inclusive: operator.ends_with('='),
             });
         }
         for (root, integer) in [("Real", false), ("Int", true)] {
@@ -2224,6 +2279,32 @@ impl<'a> ClosedPredicate<'a> {
             Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
             Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
             Self::Not(inner) => Ok(!inner.matches(value)?),
+            Self::IntegerRange {
+                lower,
+                lower_inclusive,
+                upper,
+                upper_inclusive,
+            } => {
+                let Value::Number(number @ Number::Exact(n)) = value else {
+                    return Ok(false);
+                };
+                if !n.is_integer() {
+                    return Ok(false);
+                }
+                let above = lower.as_ref().is_none_or(|lower| {
+                    number.compare(lower).is_some_and(|order| {
+                        order == std::cmp::Ordering::Greater
+                            || *lower_inclusive && order == std::cmp::Ordering::Equal
+                    })
+                });
+                let below = upper.as_ref().is_none_or(|upper| {
+                    number.compare(upper).is_some_and(|order| {
+                        order == std::cmp::Ordering::Less
+                            || *upper_inclusive && order == std::cmp::Ordering::Equal
+                    })
+                });
+                Ok(above && below)
+            }
             Self::NumericInterval {
                 integer,
                 lower,

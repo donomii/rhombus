@@ -4749,7 +4749,7 @@ fn numeric_interval_annotations_reject_computed_bounds_bad_flags_and_shadowed_ro
         "1 is_a Int.in(1)",
         "1 is_a Int.in(0, 1, 2)",
         "1 is_a Real.in(0 ..= 2)",
-        "1 is_a Int.in(.. 2)",
+        "1 is_a Int.in(.. missing)",
         "1 is_a Real.in(0, 1 + 2)",
         "1 is_a Real.in(x, 1)",
         "1 is_a Real.in(0 ~other, 1)",
@@ -4759,6 +4759,52 @@ fn numeric_interval_annotations_reject_computed_bounds_bad_flags_and_shadowed_ro
         "def Int = 1\n1 is_a Int.in(0, 1)",
         "import \"user.rhm\" as Real\n[] is_a List.of(Real.in(0, 1))",
         "def Int = 1\n1 :: Any || Int.in(0, 2)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn integer_range_annotations_accept_direct_literal_operators_and_optional_endpoints() {
+    check("check 1 ~is_a Int.in(0 .. 2)\ndef x :: Int.in(0 <..= 2) = 1\nfun f(x :: List.of(Int.in(..= 2))) :: Int.in(0 ..): 1\ndef [part :: Box.now_of(Int.in(..))] = [Box(1)]").unwrap();
+    for (source, expected) in [
+        ("1 is_a Int.in(0 .. 2)", "Int.in(0..2)"),
+        ("1 :: Int.in(-1 <..= +2,)", "Int.in(-1<..=+2)"),
+        ("1 is_a Int.in(..= 0xff)", "Int.in(..=0xff)"),
+        ("1 is_a Int.in(1_000 <..)", "Int.in(1_000<..)"),
+        ("1 is_a Int.in(..)", "Int.in(..)"),
+    ] {
+        let annotation = match expression(source).kind {
+            ExprKind::TypeTest { annotation, .. } | ExprKind::Checked { annotation, .. } => {
+                annotation
+            }
+            _ => panic!(),
+        };
+        assert_eq!(annotation, expected);
+    }
+    check("[] is_a List.of(Int.in(0.0 .. 2))").unwrap();
+}
+
+#[test]
+fn integer_range_annotations_reject_computed_chained_and_missing_required_endpoints() {
+    for source in [
+        "1 is_a Int.in(..=)",
+        "1 is_a Int.in(<.. 2)",
+        "1 is_a Int.in(1 <..=)",
+        "1 is_a Int.in(0 .. 1 .. 2)",
+        "1 is_a Int.in(0 .. 2, 3)",
+        "1 is_a Int.in(0 .. 2 ~inclusive)",
+        "1 is_a Int.in(0 ~exclusive .. 2)",
+        "1 is_a Int.in(lo .. 2)",
+        "1 is_a Int.in(0 .. hi)",
+        "1 is_a Int.in((0 .. 2))",
+        "1 is_a Int.in(r)",
+        "1 is_a Real.in(0 .. 2)",
+        "1 is_a Int.in(0 + 1 .. 2)",
+        "def Int = 1\n1 is_a Int.in(..)",
+        "import \"user.rhm\" as Int\n[] is_a List.of(Int.in(0 ..))",
+        "1 <.. 2",
+        "def a <.. b = 1 .. 3",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

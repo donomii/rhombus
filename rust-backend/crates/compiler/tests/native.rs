@@ -8161,3 +8161,91 @@ fn native_numeric_interval_annotations_reject_mismatches_invalid_bounds_and_pres
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_integer_range_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/integer-range-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native integer range annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_integer_range_annotations_reject_mismatches_invalid_ranges_and_preserve_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Int.in(0 .. 2) = 2\nprint(\"after\")",
+            "Int.in",
+            "",
+        ),
+        (
+            "fun use(x :: Int.in(0 <..)): print(\"body\")\nuse(0)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Int.in(..): 1.0\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Int.in(..= 1)] = [2]", "Int.in", ""),
+        (
+            "[] is_a List.of(Int.in(0.0 ..))",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "1 :: Any || Int.in(.. #inf)",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "[] is_a List.of(Int.in(2 .. 0))",
+            "starting point must be less than or equal",
+            "",
+        ),
+        (
+            "fun tail(n) :: Int.in(0 .. 2):\n  if n == 0 | 2 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Int.in(..)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
