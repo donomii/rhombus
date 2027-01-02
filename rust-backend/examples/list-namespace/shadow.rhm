@@ -1,0 +1,5 @@
+#lang rhombus
+fun length(xs): xs.length() + 10
+fun slice(xs, n): [9]
+export length
+export slice

@@ -1,0 +1,6 @@
+#lang rhombus
+export filter
+export tail
+def filter = List.filter
+fun tail(n, xs) :: List:
+  if n == 0 | xs | tail(n - 1, filter(xs, ~keep: math.abs))

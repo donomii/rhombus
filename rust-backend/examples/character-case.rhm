@@ -1,0 +1,42 @@
+#lang rhombus
+import "character-case/support.rhm" as user
+import "character-case/shadow.rhm" as shadow
+check shadow.result ~is 5
+for ([c, upper, lower, title] in [
+  [Char"a", Char"A", Char"a", Char"A"],
+  [Char"ß", Char"ß", Char"ß", Char"ß"],
+  [Char"ẞ", Char"ẞ", Char"ß", Char"ẞ"],
+  [Char"İ", Char"İ", Char"i", Char"İ"],
+  [Char"ı", Char"I", Char"ı", Char"I"],
+  [Char"Σ", Char"Σ", Char"σ", Char"Σ"],
+  [Char"ς", Char"Σ", Char"ς", Char"Σ"],
+  [Char"ǆ", Char"Ǆ", Char"ǆ", Char"ǅ"],
+  [Char"\u1f80", Char"\u1f88", Char"\u1f80", Char"\u1f88"],
+  [Char"\u1f88", Char"\u1f88", Char"\u1f80", Char"\u1f88"],
+  [Char"\u1fb3", Char"\u1fbc", Char"\u1fb3", Char"\u1fbc"],
+  [Char"ﬃ", Char"ﬃ", Char"ﬃ", Char"ﬃ"],
+  [Char"µ", Char"Μ", Char"µ", Char"Μ"],
+  [Char"K", Char"K", Char"k", Char"K"],
+  [Char"ꭰ", Char"Ꭰ", Char"ꭰ", Char"Ꭰ"],
+  [Char"\0", Char"\0", Char"\0", Char"\0"],
+  [Char"🙂", Char"🙂", Char"🙂", Char"🙂"]]):
+  check Char.upcase(c) ~is upper
+  check c.upcase() ~is upper
+  check user.up(c) ~is upper
+  check Char.downcase(c) ~is lower
+  check c.downcase() ~is lower
+  check user.down(c) ~is lower
+  check Char.titlecase(c) ~is title
+  check c.titlecase() ~is title
+  check user.title(c) ~is title
+check "ß".upcase() ~is "SS"
+check "İ".downcase() ~is "i\u0307"
+check [Char"a", Char"ǆ"].map(Char.titlecase) ~is [Char"A", Char"ǅ"]
+check Function.map(user.up, []) ~is []
+check [].map(user.down) ~is []
+check Char.upcase(& [Char"a"]) ~is Char"A"
+check (to_string compose user.title)(Char"ǆ") ~is "ǅ"
+fun use(c, convert = user.title) :: Char: convert(c)
+check use(Char"ǆ") ~is Char"ǅ"
+check user.tail(10000, Char"ǆ") ~is Char"ǅ"
+println("native simple character case checks passed")
