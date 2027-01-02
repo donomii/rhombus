@@ -1520,14 +1520,6 @@ fn function_iteration_namespace_members_and_receiver_calls_resolve_arguments() {
     check("def mapper = Function.map\ndef visit = Function.for_each\nmapper(math.sum, [1], [2])\nmath.sum.map([1], [2])").unwrap();
     for (source, expected) in [
         (
-            "List.map([1], math.sum)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
-            "List.for_each([1], println)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
             "Function.map(math.sum, missing)",
             "unbound identifier missing",
         ),
@@ -1560,21 +1552,17 @@ fn imported_function_prefix_keeps_its_own_iteration_exports() {
 fn list_sort_resolves_callbacks_splices_and_imported_prefixes() {
     for source in [
         "[3, 1, 2].sort()",
+        "List.sort([3, 1, 2])",
         "fun less(a, b): a < b\n[3, 1, 2].sort(less)",
         "[3, 1, 2].sort(& [])",
         "import \"other.rhm\" as List\nList.sort([1])",
     ] {
         assert!(check(source).is_ok(), "{source}");
     }
-    for (source, message) in [
-        ("[1].sort(missing)", "unbound identifier missing"),
-        (
-            "List.sort([1])",
-            "List.sort namespace form is not implemented",
-        ),
-    ] {
-        assert!(check(source).err().unwrap().message.contains(message));
-    }
+    assert!(check("[1].sort(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
 }
 
 #[test]
@@ -1943,7 +1931,7 @@ fn list_membership_methods_check_receivers_targets_and_comparator_expressions() 
         );
     }
     for source in ["List.index([], 1)", "List.remove([], 1)"] {
-        assert!(check(source).is_err(), "{source}");
+        assert!(check(source).is_ok(), "{source}");
     }
 }
 
@@ -3815,4 +3803,27 @@ fn list_namespace_operations_resolve_saved_functions_splices_shadows_and_argumen
     )
     .unwrap();
     assert!(check("List.to_list([])").is_err());
+}
+
+#[test]
+fn list_namespace_callbacks_search_and_sort_resolve_values_and_actual_arguments() {
+    for name in [
+        "map",
+        "for_each",
+        "find",
+        "find_index",
+        "contains",
+        "index",
+        "remove",
+        "sort",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check("List.map([1], math.sum)\nList.for_each([1], println)\nfun f(mutable List): List.map(math.abs)").unwrap();
+    assert!(check("List.filter([])").is_err());
+    assert!(check("List.partition([], math.abs)").is_err());
 }

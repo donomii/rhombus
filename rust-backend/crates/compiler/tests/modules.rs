@@ -473,3 +473,27 @@ fn list_namespace_operations_validate_imported_shadows_and_nested_exports() {
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn list_namespace_callbacks_respect_imported_shadows_and_validate_callback_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun map(xs, f): xs\nexport map").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as List\nList.map([1], math.abs)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.sort([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.find([1], math.abs)",
+        "import \"user.rhm\" as user\nwhen #false | List.map([], user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

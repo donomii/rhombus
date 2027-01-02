@@ -395,21 +395,20 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
-        if prefix == "List" && matches!(member, "contains" | "index" | "remove") {
-            return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member}(...) on a list value")));
-        }
-        if prefix == "List" && member == "sort" {
-            return Err(Diagnostic::new(span, "List.sort namespace form is not implemented; use list.sort(comparator) on a list value"));
-        }
-        if prefix == "List" && matches!(member, "map" | "for_each") {
-            return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
-        }
         let supported = match prefix.as_str() {
             "List" => {
                 LIST_PROPERTIES.contains(&member)
                     || matches!(
                         member,
-                        "length"
+                        "map"
+                            | "for_each"
+                            | "find"
+                            | "find_index"
+                            | "contains"
+                            | "index"
+                            | "remove"
+                            | "sort"
+                            | "length"
                             | "get"
                             | "set"
                             | "add"

@@ -384,8 +384,9 @@ positional argument even for empty lists. Required, optional and rest parameters
 closures, imported functions and supported builtins can be callbacks. Receiver
 and argument expressions evaluate before method validation; callback failures
 stop iteration and retain their inner source location. The list is immutable,
-and selected elements retain their identity. Namespace forms such as `List.find`,
-keyword predicates, `filter`, and general sequence callback protocols remain gaps.
+and selected elements retain their identity. Qualified List callback functions
+are described below. Keyword predicates, `filter`, and general sequence callback
+protocols remain gaps.
 Existing non-tail depth and environment arena limits still apply.
 
 The behavior follows the public
@@ -464,7 +465,7 @@ Comparator calls use the existing native trampoline and obey its non-tail depth
 and environment arena limits. Receiver and argument expressions follow the
 existing method-call evaluation rules.
 
-The `List.sort(...)` namespace form, saved sort method values, mutable lists,
+Saved sort method values, mutable lists,
 custom Comparable implementations and other value orderings remain unsupported.
 The behavior follows the public [list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/list-sort.rhm` checks stability, exactness, Unicode, callbacks and
@@ -598,8 +599,8 @@ use the native trampoline; nesting callbacks still obeys the existing non-tail
 call-depth and environment arena limits.
 
 List receivers keep their distinct `list.map(callback)` and
-`list.for_each(callback)` behavior. `List.map(...)`/`List.for_each(...)` namespace
-forms remain unsupported and are rejected explicitly; use `Function.map(List, ...lists)`
+`list.for_each(callback)` behavior. The qualified `List.map(list, callback)` and
+`List.for_each(list, callback)` forms are described below. Use `Function.map(List, ...lists)`
 to use the list constructor as a function callback, or save the constructor
 in an ordinary function binding first. Generic sequences, keyword arguments and
 other `Function` namespace members remain unsupported.
@@ -1498,8 +1499,8 @@ the original element values. String substring `contains` and exact integer range
 
 `examples/list-membership.rhm` covers callback order, early stopping, truthiness,
 identity, modules, splices, source-order effects, and native tail transfers.
-Receiver-style methods are supported; `List.contains`, `List.index`, and
-`List.remove` namespace forms and custom-comparator removal remain gaps.
+Receiver-style methods and qualified `List.contains`, `List.index`, and
+`List.remove` functions are supported. Custom-comparator removal remains a gap.
 
 ### Range-based substring and sublist selection
 
@@ -3701,9 +3702,46 @@ existing allocation behavior: length/get are constant time, sequence wrapping is
 constant time, and structural copies/concatenation are linear in copied elements.
 No persistent-tree performance or additional allocation budget is promised.
 
-`List.cons`, `List.iota`, `List.to_list`, callback namespace operations, mutable
+`List.cons`, `List.iota`, `List.to_list`, filter/partition operations, mutable
 lists, general binding patterns and static method information remain gaps.
 Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
 [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 available under the component MIT/Apache-2.0 dual license. No source copied;
 no new dependencies and no Racket build or runtime path.
+
+
+### Qualified list callbacks, searching, removal and sorting
+
+The native List namespace also provides these first-class functions:
+
+| Functions | Positional arguments |
+| --- | --- |
+| `List.map`, `List.for_each`, `List.find`, `List.find_index` | list, unary callback |
+| `List.contains`, `List.index` | list, searched value, optional binary comparator |
+| `List.remove` | list, searched value |
+| `List.sort` | list, optional binary less-than comparator |
+
+They require an immutable List as the explicit receiver and reuse the existing
+receiver semantics. Map/for_each visit left to right; find/find_index and
+contains/index stop at the first match. Only `#false` is false for predicate
+results. Contains/index pass the searched value before the candidate element to
+the comparator. Defaults use structural equality, so exact/inexact numbers remain
+distinct. Remove drops the first structurally equal element. Sort is stable and
+defaults to the native `<` operation.
+
+Callback contracts apply even to empty lists; saved functions, imports, supported
+builtins, optional/rest parameter functions, positional splices, and checked tail
+transfers are supported. Errors stop traversal and retain callback source
+locations and preceding effects. Existing ordinary call-depth, environment arena
+and vector allocation limits apply. Results share element handles and inputs
+remain unchanged. Ordinary aliased/grouped constructor values retain function
+iteration: `make.map(xs, ys)` with `def make = List` builds paired lists, while
+`List.map(xs, callback)` applies a unary callback to each list element.
+
+`filter` needs keyword predicates and `partition` needs multiple return values;
+both remain unsupported. Mutable lists, saved receiver methods, custom-comparator
+removal, static method information, and general sequence callback protocols are
+also gaps. Shared fixture: `examples/list-namespace-callbacks.rhm`.
+Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
+or Racket build/runtime path.
