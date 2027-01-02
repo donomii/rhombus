@@ -1,0 +1,9 @@
+#lang rhombus
+export keep choose tail
+fun keep(x :: Real.at_least(-1/2)) :: Real.below(#inf): x
+fun choose(x):
+  match x
+  | [part :: Real.above(0)]: part
+  | _: #false
+fun tail(n, x :: Real.at_least(0)) :: Real.at_most(100):
+  if n == 0 | x | tail(n - 1, x)

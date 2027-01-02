@@ -1,0 +1,4 @@
+#lang rhombus
+import "user.rhm" as String
+export result
+def result = [String.snapshot(1), String.to_string(2)]

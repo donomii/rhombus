@@ -1,0 +1,9 @@
+#lang rhombus
+export keep choose tail
+fun keep(x :: Real.in(-1/2 ~exclusive, 2.0)) :: Real.in(#neginf ~exclusive, #inf ~exclusive): x
+fun choose(x):
+  match x
+  | [part :: Int.in(0 ~exclusive, 3 ~exclusive)]: part
+  | _: #false
+fun tail(n, x :: Int.in(0, 100)) :: Int.in(0, 100):
+  if n == 0 | x | tail(n - 1, x)
