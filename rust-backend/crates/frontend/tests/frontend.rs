@@ -2200,7 +2200,7 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
         "1 is_a Unknown",
         "1 is_a List.of(Missing)",
         "1 is_a Int()",
-        "1 is_a (Int || String)",
+        "1 is_a (Int || Missing)",
         "1 is_a !Missing",
         "1 is_a (Int, String)",
         "1 :~ Int",
@@ -2294,8 +2294,8 @@ fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
         "1 :: Unknown",
         "1 :: List.of(Missing)",
         "1 :: Int()",
-        "1 :: (Int || String)",
-        "1 :: Int || String",
+        "1 :: (Int || Missing)",
+        "1 :: Int || Missing",
         "1 :: Int && #true",
         "1 :: (Int).length()",
         "1 :~ Int",
@@ -2600,7 +2600,7 @@ fn unsupported_function_result_annotations_fail_at_the_header_without_panics() {
     for source in [
         "fun f() :: Missing: 1",
         "fun f() :: List.of(Missing): []",
-        "fun f() :: Int && Real: 1",
+        "fun f() :: Int && Missing: 1",
         "fun f() :: (Int, String): 1",
         "fun f() :: values(Int): 1",
         "fun f() :: (): 1",
@@ -3187,7 +3187,7 @@ fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
     for source in [
         "fun f(x :: Missing): x",
         "fun f(x :: List.of(Missing)): x",
-        "fun f(x :: Int && Real): x",
+        "fun f(x :: Int && Missing): x",
         "fun f(x :: Int :: Real): x",
         "fun f(x :: (Int, Nat)): x",
         "fun f(x :~ Int): x",
@@ -3268,7 +3268,7 @@ fn checked_bindings_reject_mutability_and_unsupported_annotation_protocols() {
             "[mutable x] :: List = [1]",
             "x :: Missing = 1",
             "x :: List.of(Missing) = []",
-            "x :: Int && Real = 1",
+            "x :: Int && Missing = 1",
             "x :: Int :: Real = 1",
             "x :: (Int, Nat) = 1",
             "x :~ Int = 1",
@@ -3523,7 +3523,7 @@ fn inline_type_checks_reject_unsupported_annotations_and_check_modes() {
     for source in [
         "check 1 ~is_a Missing",
         "check 1 ~is_a List.of(Missing)",
-        "check 1 ~is_a Int && Real",
+        "check 1 ~is_a Int && Missing",
         "check 1 ~is_a",
         "check 1 ~is_a: Int",
         "check 1 ~is_a (Int, Real)",
@@ -4513,7 +4513,7 @@ fn list_element_annotations_parse_nested_checked_positions_and_validate_each_pre
         "[] is_a List.of(1)",
         "[] is_a List.tuple_of[Missing]",
         "[] is_a NonemptyList.of[Int]",
-        "[] is_a List.of(Int || String)",
+        "[] is_a List.of(Int || Missing)",
         "[] is_a List.of(Function.of_arity())",
         "def List = 1\n[] is_a List.of(Int)",
         "def Int = 1\n[] is_a List.of(Int)",
@@ -4576,7 +4576,7 @@ fn bracket_annotations_reject_invalid_fields_repetition_and_shadowed_leaves_with
         "[] is_a [Int,",
         "[] is_a [Missing]",
         "[] is_a [1]",
-        "[] is_a [Int || String]",
+        "[] is_a [Int || Missing]",
         "def Int = 1\n[] is_a [Int]",
         "import \"user.rhm\" as Function\n[] is_a [[Function.of_arity(1)]]",
         "[] is_a [List.tuple_of[Missing]]",
@@ -4599,15 +4599,61 @@ fn negated_annotations_parse_nested_closed_predicates_in_all_checked_positions()
     for source in [
         "1 is_a !",
         "1 is_a !Missing",
-        "1 is_a !(Int || String)",
+        "1 is_a !(Int || Missing)",
         "1 is_a !List.of(Missing)",
         "1 is_a ![Missing]",
         "def Int = 1\n1 is_a !Int",
         "import \"user.rhm\" as List\n[] is_a !List.tuple_of[]",
-        "fun f(x :: !Int && Real): x",
+        "fun f(x :: !Int && Missing): x",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
     let nested = format!("1 is_a {}Int{}", "!(".repeat(150), ")".repeat(150));
+    assert!(check(&nested).is_err());
+}
+
+#[test]
+fn binary_annotations_preserve_precedence_checked_positions_and_expression_boolean_boundaries() {
+    check("check 1 ~is_a Int || String\ndef xs :: List.of(Int || String) = [1, \"a\"]\nfun f(x :: Int || String) :: Int || String: x\ndef [x :: Int || String] = [1]").unwrap();
+    for (source, expected) in [
+        ("1 is_a (Int || String && Never)", "(Int||(String&&Never))"),
+        (
+            "1 is_a ((Int || String) && Never)",
+            "((Int||String)&&Never)",
+        ),
+        ("1 :: !Int && Real || String", "((!(Int)&&Real)||String)"),
+    ] {
+        let kind = expression(source).kind;
+        let annotation = match kind {
+            ExprKind::TypeTest { annotation, .. } | ExprKind::Checked { annotation, .. } => {
+                annotation
+            }
+            _ => panic!(),
+        };
+        assert_eq!(annotation, expected, "{source}");
+    }
+    assert!(matches!(
+        expression("1 is_a Int || #false").kind,
+        ExprKind::Binary { .. }
+    ));
+    check("(1 :: Int) || #false").unwrap();
+}
+
+#[test]
+fn binary_annotations_validate_both_sides_and_bound_flat_and_nested_combinations() {
+    for source in [
+        "1 :: Any || Missing",
+        "1 :: Never && Missing",
+        "1 :: Int ||",
+        "1 :: Int && #true",
+        "[] is_a (List.of(Int) || List.of(Missing))",
+        "def String = 1\n1 is_a (Int || String)",
+        "import \"user.rhm\" as List\n[] is_a (Any || List.tuple_of[])",
+        "1 is_a (Int || String, Real)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    assert!(check(&format!("1 :: {}Int", "Int || ".repeat(150))).is_err());
+    let nested = format!("1 :: {}Int{}", "(Any || ".repeat(150), ")".repeat(150));
     assert!(check(&nested).is_err());
 }

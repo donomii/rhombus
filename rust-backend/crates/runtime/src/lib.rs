@@ -2021,8 +2021,31 @@ fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
         .all(|keyword| value.keyword_parameters().contains(keyword)))
 }
 
+// Compiler descriptors enclose every binary node, so only an operator at the
+// outermost level separates its two already-canonical child descriptors.
+fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0_i32;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '&' | '|' if depth == 0 => {
+                let and = ch == '&';
+                if inner[i..].starts_with(if and { "&&" } else { "||" }) {
+                    return Some((&inner[..i], &inner[i + 2..], and));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 // Parse and validate the whole closed descriptor before inspecting any values.
 enum ClosedPredicate<'a> {
+    And(Box<Self>, Box<Self>),
+    Or(Box<Self>, Box<Self>),
     Not(Box<Self>),
     Leaf(&'a str),
     Elements(bool, Box<Self>),
@@ -2034,6 +2057,15 @@ impl<'a> ClosedPredicate<'a> {
             return Err(Error::new(
                 "annotation nesting exceeds the current runtime limit (128)",
             ));
+        }
+        if let Some((left, right, and)) = annotation_binary_parts(annotation) {
+            let left = Box::new(Self::parse(left, depth + 1)?);
+            let right = Box::new(Self::parse(right, depth + 1)?);
+            return Ok(if and {
+                Self::And(left, right)
+            } else {
+                Self::Or(left, right)
+            });
         }
         if let Some(inner) = annotation
             .strip_prefix("!(")
@@ -2099,6 +2131,8 @@ impl<'a> ClosedPredicate<'a> {
     }
     fn matches(&self, value: &Value) -> Result<bool> {
         match self {
+            Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
+            Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
             Self::Not(inner) => Ok(!inner.matches(value)?),
             Self::Leaf(name) => primitive_annotation_matches(value, name),
             Self::Elements(nonempty, element) => {
@@ -2147,6 +2181,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         || annotation.starts_with("List.tuple_of[")
         || annotation.starts_with('[')
         || annotation.starts_with("!(")
+        || annotation.starts_with('(')
     {
         ClosedPredicate::parse(annotation, 0)?.matches(value)
     } else {

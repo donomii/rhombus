@@ -129,7 +129,7 @@ impl Parser {
             let pattern = self.pattern()?;
             let annotation = if self.op("::") {
                 self.bump();
-                let (name, span) = self.primitive_annotation()?;
+                let (name, span) = self.annotation()?;
                 Some(PrimitiveAnnotation { name, span })
             } else {
                 None
@@ -191,7 +191,7 @@ impl Parser {
             let actual = self.expr(0)?;
             if self.at(&Kind::Keyword("is_a".into())) {
                 self.bump();
-                let (name, span) = self.primitive_annotation()?;
+                let (name, span) = self.annotation()?;
                 StmtKind::CheckType {
                     actual,
                     annotation: PrimitiveAnnotation { name, span },
@@ -383,7 +383,7 @@ impl Parser {
             return Ok(pattern);
         }
         self.bump();
-        let (name, span) = self.primitive_annotation()?;
+        let (name, span) = self.annotation()?;
         Ok(Pattern {
             span: pattern.span.through(span),
             kind: PatternKind::Annotated {
@@ -642,7 +642,7 @@ impl Parser {
                 let pattern = self.pattern()?;
                 let annotation = if self.op("::") {
                     self.bump();
-                    let (name, span) = self.primitive_annotation()?;
+                    let (name, span) = self.annotation()?;
                     Some(PrimitiveAnnotation { name, span })
                 } else {
                     None
@@ -680,9 +680,9 @@ impl Parser {
         )?;
         let result = if self.op("::") {
             self.bump();
-            let (name, span) = self.primitive_annotation()?;
+            let (name, span) = self.annotation()?;
             if !self.at(&Kind::Colon) {
-                return Err(self.error("expected : after a single primitive result annotation; annotation combinations and multiple values are not implemented"));
+                return Err(self.error("expected : after a supported result annotation; multiple values are not implemented"));
             }
             Some(Box::new(PrimitiveAnnotation { name, span }))
         } else {
@@ -839,6 +839,54 @@ impl Parser {
         let left = self.primary()?;
         self.expr_tail(left, min)
     }
+    fn annotation(&mut self) -> Result<(String, Span), Diagnostic> {
+        self.annotation_binary(1)
+    }
+    fn annotation_binary(&mut self, min: u8) -> Result<(String, Span), Diagnostic> {
+        let (mut name, mut span) = self.primitive_annotation()?;
+        loop {
+            let (op, precedence) = if self.op("&&") {
+                ("&&", 2)
+            } else if self.op("||") {
+                ("||", 1)
+            } else {
+                break;
+            };
+            if precedence < min {
+                break;
+            }
+            self.bump();
+            if self.depth >= 128 {
+                return Err(
+                    self.error("annotation nesting exceeds the current frontend limit (128)")
+                );
+            }
+            self.depth += 1;
+            // Predicate-only chains associate to the right to keep parsing depth
+            // bounded. Evaluation still visits operands left to right.
+            let right = self.annotation_binary(precedence);
+            self.depth -= 1;
+            let (right, right_span) = right?;
+            name = format!("({name}{op}{right})");
+            let mut nesting = 0;
+            for ch in name.chars() {
+                match ch {
+                    '(' | '[' => {
+                        nesting += 1;
+                        if self.depth + nesting > 128 {
+                            return Err(self.error(
+                                "annotation nesting exceeds the current frontend limit (128)",
+                            ));
+                        }
+                    }
+                    ')' | ']' => nesting -= 1,
+                    _ => {}
+                }
+            }
+            span = span.through(right_span);
+        }
+        Ok((name, span))
+    }
     fn primitive_annotation(&mut self) -> Result<(String, Span), Diagnostic> {
         if self.depth >= 128 {
             return Err(self.error("annotation nesting exceeds the current frontend limit (128)"));
@@ -858,7 +906,7 @@ impl Parser {
         let mut fields = Vec::new();
         if !self.at(&Kind::Right(']')) {
             loop {
-                fields.push(self.primitive_annotation()?.0);
+                fields.push(self.annotation()?.0);
                 if !self.at(&Kind::Comma) {
                     break;
                 }
@@ -911,7 +959,7 @@ impl Parser {
                         ));
                     }
                     self.expect(Kind::Left('('), "expected ( after list .of annotation")?;
-                    let (element, _) = self.primitive_annotation()?;
+                    let (element, _) = self.annotation()?;
                     if self.at(&Kind::Comma) {
                         self.bump();
                     }
@@ -984,8 +1032,8 @@ impl Parser {
             }
             Kind::Left('[') => self.tuple_annotation(token.span, false),
             Kind::Left('(') => {
-                let (name, _) = self.primitive_annotation()?;
-                self.expect(Kind::Right(')'), "expected ) after a primitive annotation; annotation combinations are not implemented")?;
+                let (name, _) = self.annotation()?;
+                self.expect(Kind::Right(')'), "expected ) after a supported annotation")?;
                 Ok((name, token.span.through(self.previous_span())))
             }
             _ => Err(Diagnostic::new(
@@ -1121,9 +1169,9 @@ impl Parser {
             let type_test = matches!(op.as_str(), "is_a" | "!is_a");
             let pattern_test = matches!(op.as_str(), "matches" | "!matches");
             if op == "::" {
-                let (annotation, annotation_span) = self.primitive_annotation()?;
+                let (annotation, annotation_span) = self.annotation()?;
                 if self.op("&&") || self.op("||") || self.at(&Kind::Dot) {
-                    return Err(self.error("annotation combinations and qualified annotations are not implemented; parenthesize the checked expression before applying an expression operator"));
+                    return Err(self.error("unsupported annotation suffix; parenthesize the checked expression before applying an expression operator"));
                 }
                 left = Expr {
                     span: start.through(annotation_span),

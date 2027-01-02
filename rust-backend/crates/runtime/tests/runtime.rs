@@ -10691,3 +10691,70 @@ fn negated_descriptors_validate_before_matching_and_bound_mixed_nesting() {
     let nested = format!("{}Unknown{}", "List.of(!(".repeat(65), "))".repeat(65));
     assert!(annotation_matches(&Value::list(vec![]), &nested).is_err());
 }
+
+#[test]
+fn binary_predicates_match_truth_tables_nested_containers_and_retain_storage() {
+    for value in [
+        n("1"),
+        n("1.0"),
+        Value::Bool(false),
+        Value::Void,
+        Value::string("a"),
+        Value::list(vec![]),
+        Value::Builtin("String.from_int"),
+    ] {
+        for left in ["Any", "Never", "Int", "!(String)", "List.of(Int)"] {
+            for right in ["Any", "Never", "String", "Function.of_arity(1,~radix)"] {
+                let a = annotation_matches(&value, left).unwrap();
+                let b = annotation_matches(&value, right).unwrap();
+                assert_eq!(
+                    annotation_matches(&value, &format!("({left}&&{right})")).unwrap(),
+                    a && b
+                );
+                assert_eq!(
+                    annotation_matches(&value, &format!("({left}||{right})")).unwrap(),
+                    a || b
+                );
+            }
+        }
+    }
+    let original = Value::list(vec![n("1"), Value::string("a")]);
+    let checked = check_annotation(
+        original.clone(),
+        "(List.of((Int||String))&&!(NonemptyList.of(Boolean)))",
+        SITE,
+    )
+    .unwrap();
+    let (Value::List(a), Value::List(b)) = (original, checked) else {
+        panic!("lists");
+    };
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+}
+
+#[test]
+fn binary_descriptors_validate_unvisited_branches_and_bound_combined_nesting() {
+    for value in [Value::list(vec![]), Value::Bool(false)] {
+        for annotation in [
+            "(Any||Unknown)",
+            "(Never&&Unknown)",
+            "List.of((Int||Unknown))",
+            "(Int||)",
+            "(||Int)",
+            "(Int|||String)",
+            "(Any||[Int)",
+            "(Any&&Function.of_arity())",
+            "(Any||Int))",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut annotation = "Int".to_owned();
+    for _ in 0..128 {
+        annotation = format!("(Never||{annotation})");
+    }
+    assert!(annotation_matches(&n("1"), &annotation).unwrap());
+    assert!(annotation_matches(&n("1"), &format!("(Any||{annotation})")).is_err());
+}

@@ -690,6 +690,10 @@ impl Resolver<'_> {
             self.annotation(root, span)?;
             name = inner;
         }
+        if let Some((left, right, _)) = annotation_binary_parts(name) {
+            self.annotation(left, span)?;
+            return self.annotation(right, span);
+        }
         if let Some(inner) = name.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
             return self.annotation(inner, span);
         }
@@ -953,4 +957,25 @@ impl Resolver<'_> {
         self.depth -= 1;
         Ok(())
     }
+}
+
+// Compiler descriptors enclose every binary node, so only an operator at the
+// outermost level separates its two already-canonical child descriptors.
+fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0_i32;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '&' | '|' if depth == 0 => {
+                let and = ch == '&';
+                if inner[i..].starts_with(if and { "&&" } else { "||" }) {
+                    return Some((&inner[..i], &inner[i + 2..], and));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
