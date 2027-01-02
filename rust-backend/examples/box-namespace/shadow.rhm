@@ -1,0 +1,7 @@
+#lang rhombus
+fun value(x): x + 1
+fun copy(x): x + 2
+fun snapshot(x): x + 3
+export value
+export copy
+export snapshot

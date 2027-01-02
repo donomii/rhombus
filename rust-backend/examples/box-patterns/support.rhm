@@ -1,0 +1,54 @@
+#lang rhombus
+def make = Box
+def cell = Box(1)
+def Box(x) = cell
+check x ~is 1
+cell.value := 2
+check x ~is 1
+def Box(mutable y) = cell
+y := 8
+check cell.value ~is 2
+check y ~is 8
+def Box(Box([a, mutable b])) = Box(Box([3, 4]).snapshot())
+b := 9
+check [a, b] ~is [3, 9]
+def [Box(first), Box(second)] = [Box(1), Box(2).snapshot()]
+check [first, second] ~is [1, 2]
+def Box(checked) :: ImmutableBox = Box(7).snapshot()
+check checked ~is 7
+check Box([1]) matches Box([n]) ~is #true
+check Box(1).snapshot() matches Box(1) ~is #true
+check Box(2) !matches Box(1) ~is #true
+check 9 matches Box(_) ~is #false
+check (match Box([1, 2]) | Box([0, & _]): 0 | Box(List.cons(n, xs)): [n, xs]) ~is [1, [2]]
+check (for List (Box(n) in [Box(1), Box(2).snapshot()]): n) ~is [1, 2]
+check (for fold(Box(sum) = Box(0)) (n in [1, 2, 3]): Box(sum + n)).value ~is 6
+fun local():
+  let Box(v) = Box(5)
+  v
+check local() ~is 5
+fun read(Box(v)): v
+fun defaulted(Box(v) = Box(8)): v
+check defaulted() ~is 8
+check Function.map(read, [Box(1), Box(2).snapshot()]) ~is [1, 2]
+fun packed(& [Box(v)]): v
+check packed(Box(9)) ~is 9
+fun change():
+  cell.value := 4
+  5
+fun earlier(Box(v), later = change()): [v, later]
+check earlier(cell) ~is [2, 5]
+check cell.value ~is 4
+def child = Box(9)
+def Box(shared) = Box(child)
+check shared == child ~is #true
+fun classify(v):
+  match v
+  | Box(List.cons(x, xs)): [x, xs]
+  | Box(List.empty): "empty"
+  | ~else: "other"
+fun tail(n, Box(v)) :: Int: if n == 0 | v | tail(n - 1, Box(v))
+export make
+export read
+export classify
+export tail

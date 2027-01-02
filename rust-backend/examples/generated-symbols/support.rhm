@@ -1,0 +1,6 @@
+#lang rhombus
+def make = Symbol.gen
+fun tail(n :: Nat, name) :: Symbol:
+  if n == 0 | make(name) | tail(n - 1, name)
+fun identity(s :: Symbol) :: Symbol: s
+export make tail identity

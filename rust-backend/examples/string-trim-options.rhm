@@ -1,0 +1,62 @@
+#lang rhombus
+import "string-trim-options/support.rhm" as saved
+import "string-trim-options/shadow.rhm" as user
+check "aaXaa".trim("a", ~start: #false, ~end: #false) ~is "aaXaa"
+check "aaXaa".trim("a", ~end: #false) ~is "aXaa"
+check "aaXaa".trim("a", ~start: #false) ~is "aaXa"
+check "aaXaa".trim("a", ~repeat: #false) ~is "aXa"
+check "aaXaa".trim("a", ~repeat: #true) ~is "X"
+check "aaXaa".trim("a", ~repeat: #true, ~end: #false) ~is "Xaa"
+check "aaXaa".trim("a", ~repeat: #true, ~start: #false) ~is "aaX"
+check "aaXaa".trim("a", ~repeat: #true, ~start: #false, ~end: #false) ~is "aaXaa"
+check "ababa".trim("aba", ~repeat: #true) ~is ""
+check "ababa".trim("aba", ~end: #false) ~is "ba"
+check "ababa".trim("aba", ~start: #false) ~is "ab"
+check "aaaaa".trim("aa", ~repeat: #true) ~is ""
+check "aaaaa".trim("aa", ~repeat: #true, ~end: #false) ~is "a"
+check "λ😀a\u0301λ😀".trim("λ😀", ~repeat: #true) ~is "a\u0301"
+check "λ😀λ😀Xλ😀λ😀".trim("λ😀", ~repeat: #true) ~is "X"
+check "\u0000\u0000X\u0000\u0000".trim("\u0000", ~repeat: #true) ~is "X"
+check "a.*a.*X.*".trim(".*", ~repeat: #true) ~is "a.*a.*X"
+check "abc".trim("", ~repeat: #false) ~is "abc"
+check "".trim("", ~repeat: #false) ~is ""
+check "abc".trim("longer", ~repeat: #true) ~is "abc"
+check " a ".trim(~start: #false) ~is " a"
+check " a ".trim(~end: #false) ~is "a "
+check " a ".trim(~start: #false, ~end: #false) ~is " a "
+check "  a  ".trim(~repeat: #false) ~is "a"
+check "  a  ".trim(~repeat: #true) ~is "a"
+check "\v\fa\v\f".trim(~end: #false) ~is "a\v\f"
+check "\u00A0a\u00A0".trim(~repeat: #true) ~is "\u00A0a\u00A0"
+check "aaXaa".trim("a", ~start: 0, ~end: [], ~repeat: "") ~is "X"
+check String.trim("aaXaa", "a", ~repeat: #true) ~is "X"
+check saved.trim("aaXaa", "a", ~repeat: #true) ~is "X"
+check saved.clean("aaXaa") ~is "Xaa"
+check user.clean("aaXaa") ~is "aaX"
+check saved.trim(& ["aaXaa", "a"], ~repeat: #true) ~is "X"
+check "aaXaa".trim(~repeat: #true, & ["a"]) ~is "X"
+fun upper(s) :: String: s.upcase()
+check (upper compose saved.trim)("aaXaa", "a", ~repeat: #true) ~is "X"
+check Function.map(saved.trim, [" a ", " b "]) ~is ["a", "b"]
+
+def mutable trace = ""
+fun record(label, value):
+  trace := trace ++ label
+  value
+fun receiver(): record("r", "aaXaa")
+check receiver().trim(record("p", "a"), ~repeat: record("k", #true), ~end: record("e", #false)) ~is "Xaa"
+check trace ~is "rpke"
+trace := ""
+check receiver().trim(& record("p", ["a"]), ~repeat: record("k", #true)) ~is "X"
+check trace ~is "pkr"
+
+def mutable count = 10000
+fun post(s :: String) :: String:
+  if count == 0
+  | s
+  | count := count - 1
+    (post compose saved.trim)(s, "unused", ~repeat: #true, ~start: #false)
+check post("X") ~is "X"
+fun trimmed(s) :: String: s.trim("a", ~repeat: #true)
+check trimmed("aaXaa") ~is "X"
+println("native string trim option checks passed")

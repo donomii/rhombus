@@ -1,0 +1,5 @@
+#lang rhombus
+def from_int = String.from_int
+fun convert(n) :: String: from_int(n, ~radix: 16)
+export from_int
+export convert

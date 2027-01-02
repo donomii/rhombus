@@ -1,0 +1,26 @@
+#lang rhombus
+def make = List
+def first = List.first
+def last = List.last
+def rest = List.rest
+check make() ~is []
+check make(1, 2) ~is [1, 2]
+check Function.map(make, [1, 2], [3, 4]) ~is [[1, 3], [2, 4]]
+check Function.map(first, [[1], [2, 3]]) ~is [1, 2]
+check Function.map(last, []) ~is []
+check Function.map(rest, [[1], [2, 3]]) ~is [[], [3]]
+check (List.first)([7, 8]) ~is 7
+check List . last(& [[7, 8]]) ~is 8
+check List.rest(& [], [1, 2]) ~is [2]
+def cell = Box(1)
+check List.first([cell]) == cell ~is #true
+check List.last([cell]) == cell ~is #true
+check List.first(List.rest([0, cell])) == cell ~is #true
+check List.first([fun (x): x + 1])(2) ~is 3
+fun tail(n, xs) :: Int: if n == 0 | List.last(xs) | tail(n - 1, xs)
+fun shadow(mutable List): List.first
+check shadow([9]) ~is 9
+export first
+export last
+export rest
+export tail
