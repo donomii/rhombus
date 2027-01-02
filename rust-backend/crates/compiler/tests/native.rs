@@ -5844,3 +5844,76 @@ fn native_list_accessors_enforce_contracts_arities_and_argument_order() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_namespace_operations_preserve_imports_callbacks_edits_slices_sequences_and_tail_calls(
+) {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-namespace.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list namespace checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_namespace_operations_keep_list_contracts_bounds_arities_and_evaluation_order() {
+    for (source, expected, output) in [
+        ("List.length(\"abc\")", "expected a list", ""),
+        ("List.get(\"abc\", 0)", "expected a list", ""),
+        ("List.to_sequence(0..3)", "expected a list", ""),
+        ("List.append([], print(\"arg\"))", "expected a list", "arg"),
+        (
+            "List.get([1], 99999999999999999999999999999999999)",
+            "index",
+            "",
+        ),
+        ("List.take([1], 2)", "exceeds list length", ""),
+        ("List.slice([1], -2)", "index", ""),
+        ("List.set([1], 1, print(\"arg\"))", "out of range", "arg"),
+        ("List.sublist([1])", "expected 2 to 3 arguments; got 1", ""),
+        (
+            "List.length(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "Function.map(List.insert, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "def make = List\nmake.length(print(\"arg\"))",
+            "expected 0 arguments; got 1",
+            "arg",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

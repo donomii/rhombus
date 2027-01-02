@@ -7924,3 +7924,118 @@ fn list_accessors_preserve_elements_enforce_nonempty_lists_and_keep_constructor_
         .unwrap()
         .equals(&cell));
 }
+
+#[test]
+fn list_namespace_operations_reuse_list_semantics_and_reject_nonlist_receivers() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let xs = Value::list(vec![n("1"), n("2"), n("3")]);
+    for (name, args, expected) in [
+        ("length", vec![], "3"),
+        ("get", vec![n("1")], "2"),
+        ("set", vec![n("1"), n("9")], "[1, 9, 3]"),
+        ("add", vec![n("9")], "[1, 2, 3, 9]"),
+        ("insert", vec![n("3"), n("9")], "[1, 2, 3, 9]"),
+        ("delete", vec![n("1")], "[1, 3]"),
+        ("reverse", vec![], "[3, 2, 1]"),
+        ("take", vec![n("2")], "[1, 2]"),
+        ("take_last", vec![n("2")], "[2, 3]"),
+        ("drop", vec![n("2")], "[3]"),
+        ("drop_last", vec![n("2")], "[1]"),
+        ("sublist", vec![n("1"), n("3")], "[2, 3]"),
+        ("slice", vec![n("-2")], "[2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![xs.clone()];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        // Namespace receiver contracts precede generic string/module dispatch.
+        for invalid in [Value::string("abc"), n("1"), namespace.clone()] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+    }
+    assert_eq!(xs.to_string(), "[1, 2, 3]");
+    let append = rt.member(namespace.clone(), "append", SITE).unwrap();
+    assert_eq!(
+        rt.call(append.clone(), vec![], SITE).unwrap().to_string(),
+        "[]"
+    );
+    assert_eq!(
+        rt.call(append.clone(), vec![xs.clone(), xs.clone()], SITE)
+            .unwrap()
+            .to_string(),
+        "[1, 2, 3, 1, 2, 3]"
+    );
+    assert!(rt
+        .call(append, vec![xs, Value::string("bad")], SITE)
+        .is_err());
+    let to_sequence = rt.member(namespace.clone(), "to_sequence", SITE).unwrap();
+    assert!(matches!(
+        rt.call(to_sequence.clone(), vec![Value::list(vec![])], SITE)
+            .unwrap(),
+        Value::ListSequence(_)
+    ));
+    for invalid in [Value::string("abc"), namespace] {
+        assert!(rt.call(to_sequence.clone(), vec![invalid], SITE).is_err());
+    }
+}
+
+#[test]
+fn list_namespace_callback_arities_cover_empty_inputs_without_invoking_the_function() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("length", 1, 1),
+        ("reverse", 1, 1),
+        ("to_sequence", 1, 1),
+        ("get", 2, 2),
+        ("add", 2, 2),
+        ("delete", 2, 2),
+        ("take", 2, 2),
+        ("take_last", 2, 2),
+        ("drop", 2, 2),
+        ("drop_last", 2, 2),
+        ("set", 3, 3),
+        ("insert", 3, 3),
+        ("sublist", 2, 3),
+        ("slice", 2, 3),
+        ("append", 0, usize::MAX),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            let result = rt.call(Value::Builtin("Function.map"), args, SITE);
+            assert_eq!(
+                result.is_ok(),
+                count >= min && count <= max,
+                "{name}, {count}"
+            );
+        }
+        if min > 0 {
+            assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        }
+        if max != usize::MAX {
+            assert!(rt
+                .call(f, vec![Value::Void; max + 1], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("arguments"));
+        }
+    }
+}

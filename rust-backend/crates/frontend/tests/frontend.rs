@@ -3784,3 +3784,35 @@ fn list_accessors_are_first_class_and_respect_constructor_grouping_and_shadows()
         .contains("unbound"));
     assert!(check("List.unknown([1])").is_err());
 }
+
+#[test]
+fn list_namespace_operations_resolve_saved_functions_splices_shadows_and_argument_names() {
+    for name in [
+        "length",
+        "get",
+        "set",
+        "add",
+        "insert",
+        "delete",
+        "append",
+        "reverse",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+        "to_sequence",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check(
+        "fun f(mutable List): List.length()\n(List).length()\nFunction.map(List.set, [], [], [])",
+    )
+    .unwrap();
+    assert!(check("List.to_list([])").is_err());
+}

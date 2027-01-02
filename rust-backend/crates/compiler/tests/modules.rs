@@ -453,3 +453,23 @@ fn list_accessors_shadow_imports_validate_actual_exports() {
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn list_namespace_operations_validate_imported_shadows_and_nested_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun length(x): x\nexport length").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.length([1])").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.reverse([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.slice([1], 0)",
+        "import \"user.rhm\" as user\nwhen #false | List.append(user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

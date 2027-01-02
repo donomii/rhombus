@@ -251,6 +251,7 @@ impl Value {
                 "print"
                 | "println"
                 | "List"
+                | "List.append"
                 | "Function.pass"
                 | "Function.count"
                 | "math.sum"
@@ -266,6 +267,9 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "Box"
+                | "List.length"
+                | "List.reverse"
+                | "List.to_sequence"
                 | "List.first"
                 | "List.last"
                 | "List.rest"
@@ -319,7 +323,14 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "String.make"
+                "List.get"
+                | "List.add"
+                | "List.delete"
+                | "List.take"
+                | "List.take_last"
+                | "List.drop"
+                | "List.drop_last"
+                | "String.make"
                 | "String.get"
                 | "String.find"
                 | "String.contains"
@@ -330,12 +341,14 @@ impl Value {
                 | "Range.from_to"
                 | "Range.from_to_inclusive" => Some((2, Some(2))),
                 "math.atan" | "math.log" | "Box.value" => Some((1, Some(2))),
-                "String.substring" | "String.slice" => Some((2, Some(3))),
+                "List.sublist" | "List.slice" | "String.substring" | "String.slice" => {
+                    Some((2, Some(3)))
+                }
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
                 }
                 "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
-                "String.replace" | "bits.field" => Some((3, Some(3))),
+                "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -477,6 +490,21 @@ impl<'a> Runtime<'a> {
             compositions: vec![],
             modules: vec![],
             native_list: Value::native_namespace(&[
+                ("length", "List.length"),
+                ("get", "List.get"),
+                ("set", "List.set"),
+                ("add", "List.add"),
+                ("insert", "List.insert"),
+                ("delete", "List.delete"),
+                ("append", "List.append"),
+                ("reverse", "List.reverse"),
+                ("take", "List.take"),
+                ("take_last", "List.take_last"),
+                ("drop", "List.drop"),
+                ("drop_last", "List.drop_last"),
+                ("sublist", "List.sublist"),
+                ("slice", "List.slice"),
+                ("to_sequence", "List.to_sequence"),
                 ("first", "List.first"),
                 ("last", "List.last"),
                 ("rest", "List.rest"),
@@ -855,7 +883,7 @@ impl<'a> Runtime<'a> {
             }
         }
     }
-    fn builtin(&mut self, name: &str, args: Vec<Value>, site: Site) -> Result<Value> {
+    fn builtin(&mut self, name: &'static str, args: Vec<Value>, site: Site) -> Result<Value> {
         match name {
             "print" | "println" => {
                 for (i, arg) in args.iter().enumerate() {
@@ -874,6 +902,20 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "List.append" => self.method(Value::list(vec![]), "append", args, site),
+            "List.length" | "List.get" | "List.set" | "List.add" | "List.insert"
+            | "List.delete" | "List.reverse" | "List.take" | "List.take_last" | "List.drop"
+            | "List.drop_last" | "List.sublist" | "List.slice" | "List.to_sequence" => {
+                // Check namespace arity before removing its explicit receiver.
+                let (required, maximum) = Value::Builtin(name).positional_arity().unwrap();
+                check_arity(&args, required, maximum)?;
+                let mut args = args.into_iter();
+                let receiver = args.next().unwrap();
+                // Generic receiver dispatch also accepts strings/ranges/modules;
+                // List namespace functions must enforce their list contract first.
+                receiver.as_list()?;
+                self.method(receiver, &name[5..], args.collect(), site)
+            }
             "List.first" | "List.last" | "List.rest" => {
                 arity(&args, 1)?;
                 if !matches!(args[0], Value::List(_)) {
