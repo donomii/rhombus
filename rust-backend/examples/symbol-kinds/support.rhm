@@ -1,0 +1,7 @@
+#lang rhombus
+def unique = Symbol.uninterned_from_string
+def hidden = Symbol.unreadable_from_string
+fun identity(s :: Symbol) :: Symbol: s
+fun tail(n :: Nat, s :: Symbol) :: Symbol:
+  if n == 0 | identity(s) | tail(n - 1, s)
+export unique hidden identity tail

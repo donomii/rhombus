@@ -1,0 +1,5 @@
+#lang rhombus
+def trim = String.trim
+fun clean(s) :: String: trim(s, "a", ~repeat: #true, ~end: #false)
+export trim
+export clean

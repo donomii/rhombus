@@ -1,0 +1,11 @@
+#lang rhombus
+export keep
+export tail
+export choose
+fun keep(xs :: List.tuple_of[Int, String, ...]) :: List.tuple_of[Int, String, ...]: xs
+fun tail(n, xs) :: List.of(List.tuple_of[Int, String]):
+  if n == 0 | xs | tail(n - 1, xs)
+fun choose(xs):
+  match xs
+  | (part :: List.tuple_of[Int, String]): part[0]
+  | _: #false

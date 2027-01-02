@@ -1,0 +1,7 @@
+#lang rhombus
+def up = Char.upcase
+def down = Char.downcase
+def title = Char.titlecase
+fun tail(n :: Nat, c :: Char) :: Char:
+  if n == 0 | title(c) | tail(n - 1, c)
+export up down title tail

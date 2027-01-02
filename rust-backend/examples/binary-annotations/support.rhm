@@ -1,0 +1,11 @@
+#lang rhombus
+export keep
+export choose
+export tail
+fun keep(x :: Int || String) :: Int || String: x
+fun choose(x):
+  match x
+  | (part :: Int || String): part
+  | _: #false
+fun tail(n, xs) :: List.of(Int || String) && NonemptyList:
+  if n == 0 | xs | tail(n - 1, xs)
