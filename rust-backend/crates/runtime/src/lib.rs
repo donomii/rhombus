@@ -77,7 +77,7 @@ pub enum Value {
     Symbol(Rc<str>),
     Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
-    Box(Rc<RefCell<Value>>),
+    Box(Rc<BoxValue>),
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
@@ -87,6 +87,23 @@ pub enum Value {
     Module(Rc<Module>),
     Builtin(&'static str),
     Void,
+}
+
+/// A cell's mutability is fixed at construction. Snapshotting clones the
+/// field value, not its reachable graph; private storage prevents writes from
+/// bypassing the runtime's mutability check.
+pub struct BoxValue {
+    contents: RefCell<Value>,
+    mutable: bool,
+}
+
+impl BoxValue {
+    fn new(contents: Value, mutable: bool) -> Rc<Self> {
+        Rc::new(Self {
+            contents: RefCell::new(contents),
+            mutable,
+        })
+    }
 }
 
 pub struct Module {
@@ -208,7 +225,12 @@ impl Value {
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
-            (Self::Box(a), Self::Box(b)) => Rc::ptr_eq(a, b),
+            (Self::Box(a), Self::Box(b)) => {
+                Rc::ptr_eq(a, b)
+                    || (!a.mutable
+                        && !b.mutable
+                        && a.contents.borrow().equals(&b.contents.borrow()))
+            }
             (Self::Range(a), Self::Range(b)) => a == b,
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
@@ -589,7 +611,7 @@ impl<'a> Runtime<'a> {
             let Value::Box(cell) = receiver else {
                 return Err(Error::new("box property expected a box").at(site));
             };
-            let value = cell.borrow().clone();
+            let value = cell.contents.borrow().clone();
             return Ok(value);
         }
         if matches!(name, "first" | "last" | "rest") && !matches!(receiver, Value::Module(_)) {
@@ -709,7 +731,10 @@ impl<'a> Runtime<'a> {
         let Value::Box(cell) = receiver else {
             return Err(Error::new("box property assignment expected a mutable box").at(site));
         };
-        *cell.borrow_mut() = value;
+        if !cell.mutable {
+            return Err(Error::new("cannot assign to an immutable box").at(site));
+        }
+        *cell.contents.borrow_mut() = value;
         Ok(())
     }
     pub fn compose(&mut self, post: Value, pre: Value, site: Site) -> Result<Value> {
@@ -822,9 +847,10 @@ impl<'a> Runtime<'a> {
             "List" => Ok(Value::list(args)),
             "Box" => {
                 arity(&args, 1)?;
-                Ok(Value::Box(Rc::new(RefCell::new(
+                Ok(Value::Box(BoxValue::new(
                     args.into_iter().next().unwrap(),
-                ))))
+                    true,
+                )))
             }
             "Function.pass" => Ok(Value::Void),
             "Function.count" => Ok(Value::Number(Number::integer(args.len()))),
@@ -1143,6 +1169,17 @@ impl<'a> Runtime<'a> {
         if matches!(receiver, Value::Module(_)) || matches!(name, "first" | "last" | "rest") {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
+        }
+        if matches!(name, "copy" | "snapshot") {
+            arity(&args, 0)?;
+            let Value::Box(cell) = receiver else {
+                return Err(Error::new("box copy/snapshot expected a box"));
+            };
+            if name == "snapshot" && !cell.mutable {
+                return Ok(Value::Box(cell));
+            }
+            let contents = cell.contents.borrow().clone();
+            return Ok(Value::Box(BoxValue::new(contents, name == "copy")));
         }
         if receiver.positional_arity().is_some() && matches!(name, "map" | "for_each") {
             return self.function_iteration(receiver, args, name == "map", site);
@@ -1534,7 +1571,9 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
         "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
-        "Box" | "MutableBox" => matches!(value, Value::Box(_)),
+        "Box" => matches!(value, Value::Box(_)),
+        "MutableBox" => matches!(value, Value::Box(cell) if cell.mutable),
+        "ImmutableBox" => matches!(value, Value::Box(cell) if !cell.mutable),
         // A predicate only: checking must not instantiate or advance a cursor.
         "Sequence" => matches!(
             value,

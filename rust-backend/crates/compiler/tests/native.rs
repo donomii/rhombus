@@ -5633,3 +5633,56 @@ fn native_mutable_box_cycles_have_safe_opaque_printing_and_assignments_return_vo
     assert_eq!(result.stdout, b"Box(...)\n[Box(...)]\n");
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn native_mutable_box_snapshots_preserve_immutability_sharing_imports_and_checked_tail_returns() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/box-snapshots.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native box snapshot checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_mutable_box_snapshots_reject_writes_wrong_contracts_and_method_arguments_in_order() {
+    for (source, expected, output) in [
+        ("def b = Box(1).snapshot()\nb.value := print(\"rhs\")", "case.rhm:2:1: cannot assign to an immutable box", "rhs"),
+        ("def b = Box(1).snapshot()\nfun receiver():\n  print(\"receiver\")\n  b\nreceiver().value := print(\"rhs\")", "cannot assign to an immutable box", "receiverrhs"),
+        ("Box(1).copy(print(\"arg\"))", "expected 0 arguments; got 1", "arg"),
+        ("Box(1).snapshot(print(\"arg\"))", "expected 0 arguments; got 1", "arg"),
+        ("(1).snapshot()", "box copy/snapshot expected a box", ""),
+        ("[].copy()", "box copy/snapshot expected a box", ""),
+        ("fun f(x :: MutableBox): print(\"body\")\nf(Box(1).snapshot())", "function parameter annotation failed: expected MutableBox", ""),
+        ("fun f(x :: ImmutableBox): print(\"body\")\nf(Box(1))", "function parameter annotation failed: expected ImmutableBox", ""),
+        ("fun f() :: ImmutableBox: Box(1)\nf()", "function result annotation failed: expected ImmutableBox", ""),
+        ("fun f() :: MutableBox: Box(1).snapshot()\nf()", "function result annotation failed: expected MutableBox", ""),
+        ("fun f(n) :: ImmutableBox: if n == 0 | Box(1) | f(n - 1)\nf(10000)", "function result annotation failed: expected ImmutableBox", ""),
+        ("fun receiver(): error(\"inner failure\")\nreceiver().snapshot()", "inner failure", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

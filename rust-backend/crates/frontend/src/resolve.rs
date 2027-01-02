@@ -6,6 +6,8 @@ pub const BUILTINS: &[&str] = &["print", "println", "to_string", "List", "Box", 
 const VALUE_PROPERTIES: &[&str] = &["first", "last", "rest", "value"];
 pub const LIST_PROPERTIES: &[&str] = &["first", "last", "rest"];
 pub const METHODS: &[&str] = &[
+    "copy",
+    "snapshot",
     "length",
     "get",
     "set",

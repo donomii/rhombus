@@ -31,6 +31,7 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "Sequence",
     "Box",
     "MutableBox",
+    "ImmutableBox",
     "Function",
     "Range",
     "Void",
