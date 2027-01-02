@@ -1,0 +1,36 @@
+#lang rhombus
+import "list-element-annotations/support.rhm" as user
+check [] ~is_a List.of(Int)
+check [] ~is_a List.of(Never)
+check ([] is_a NonemptyList.of(Any)) ~is #false
+check [1, 2] ~is_a NonemptyList.of(Int)
+check ([1, 2.0] is_a List.of(Int)) ~is #false
+check [[1], []] ~is_a NonemptyList.of(List.of(Int))
+check ([[]] is_a List.of(NonemptyList.of(Int))) ~is #false
+check [String.from_int] ~is_a List.of(Function.of_arity(1, ~radix))
+check ([math.abs] is_a List.of(Function.of_arity(2))) ~is #false
+check ("abc" is_a List.of(Char)) ~is #false
+check [[1], [2, 3]] matches [xs :: List.of(Int), ys :: NonemptyList.of(Int)] ~is #true
+check [[1], [2.0]] matches [xs :: List.of(Int), ys :: NonemptyList.of(Int)] ~is #false
+check user.keep([1, 2]) ~is [1, 2]
+check user.choose([[7]]) ~is 7
+check user.choose([[]]) ~is #false
+check user.choose([[7.0]]) ~is #false
+check user.tail(10000, [[1], []]) ~is [[1], []]
+def xs :: List.of(Int) = [1, 2]
+def (ys :: NonemptyList.of(Int)) = xs
+check (ys :: List.of(Int)).length() ~is 2
+def [part :: List.of(Int)] = [xs]
+check part ~is xs
+def cell = Box(1)
+def cells = [cell]
+def selected :: List.of(Box) = cells
+cell.value := 7
+check selected[0].value ~is 7
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  [1, 2]
+check make() ~is_a List.of(Int)
+check calls ~is 1
+println("native list element annotation checks passed")

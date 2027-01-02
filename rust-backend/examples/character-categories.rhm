@@ -1,0 +1,27 @@
+#lang rhombus
+import "character-categories/support.rhm" as user
+import "character-categories/shadow.rhm" as shadow
+check shadow.result ~is 5
+def chars = [Char"A", Char"a", Char"ǅ", Char"ʰ", Char"中", Char"\u0301", Char"\u0903", Char"\u20dd", Char"0", Char"Ⅷ", Char"²", Char"(", Char")", Char"‘", Char"’", Char"—", Char"_", Char"!", Char"€", Char"+", Char"^", Char"🙂", Char" ", Char"\u2029", Char"\u2028", Char"\0", Char"\u200d", Char"\ue000", Char"\U0010ffff"]
+def categories = [#'lu, #'ll, #'lt, #'lm, #'lo, #'mn, #'mc, #'me, #'nd, #'nl, #'no, #'ps, #'pe, #'pi, #'pf, #'pd, #'pc, #'po, #'sc, #'sm, #'sk, #'so, #'zs, #'zp, #'zl, #'cc, #'cf, #'co, #'cn]
+check chars.map(Char.general_category) ~is categories
+for (c in chars, expected in categories):
+  check c.general_category() ~is expected
+  check user.category(c) ~is expected
+  check Char.is_titlecase(c) ~is (expected == #'lt)
+  check Char.is_symbolic(c) ~is [#'sc, #'sm, #'sk, #'so].contains(expected)
+  check Char.is_punctuation(c) ~is [#'ps, #'pe, #'pi, #'pf, #'pd, #'pc, #'po].contains(expected)
+  check Char.is_graphic(c) ~is (! [#'zs, #'zp, #'zl, #'cc, #'cf, #'co, #'cn].contains(expected))
+  check c.is_titlecase() ~is Char.is_titlecase(c)
+  check c.is_symbolic() ~is Char.is_symbolic(c)
+  check c.is_punctuation() ~is Char.is_punctuation(c)
+  check c.is_graphic() ~is Char.is_graphic(c)
+check Function.map(Char.general_category, []) ~is []
+check [].map(Char.is_graphic) ~is []
+check Char.general_category(& [Char"中"]) ~is #'lo
+check (to_string compose Char.general_category)(Char"A") ~is "lu"
+check user.tail(10000, Char"🙂") ~is #'so
+check user.graphic(Char"\u0301") ~is #true
+fun local(classify, c): classify(c)
+check local(user.category, Char"!") ~is #'po
+println("native character category checks passed")

@@ -1,0 +1,52 @@
+#lang rhombus
+import "numeric-interval-annotations/support.rhm" as user
+check 0 ~is_a Int.in(0, 2)
+check 2 ~is_a Int.in(0, 2)
+check (0 is_a Int.in(0 ~exclusive, 2)) ~is #false
+check (2 is_a Int.in(0, 2 ~exclusive)) ~is #false
+check 1 ~is_a Int.in(0 ~exclusive, 2 ~exclusive)
+check (1.0 is_a Int.in(0, 2)) ~is #false
+check (1/2 is_a Int.in(0, 2)) ~is #false
+check 1 ~is_a Int.in(0, 2/1)
+check (1 is_a Int.in(2, 0)) ~is #false
+check 0 ~is_a Real.in(0, 0)
+check (0 is_a Real.in(0 ~exclusive, 0)) ~is #false
+check (1 is_a Real.in(2, 0)) ~is #false
+check 1.0 ~is_a Real.in(0, 2)
+check 1/2 ~is_a Real.in(0.5 ~inclusive, 1)
+check 1/10 ~is_a Real.in(0, 0.1 ~exclusive)
+check (0.1 is_a Real.in(0, 1/10)) ~is #false
+check 9007199254740993 ~is_a Int.in(9007199254740993, 9007199254740993)
+check (9007199254740992.0 is_a Real.in(9007199254740993, #inf)) ~is #false
+check -0.0 ~is_a Real.in(0, 0)
+check (0.0 is_a Real.in(-0.0 ~exclusive, 1)) ~is #false
+check #inf ~is_a Real.in(0, #inf)
+check (#inf is_a Real.in(0, #inf ~exclusive)) ~is #false
+check #neginf ~is_a Real.in(#neginf, 0)
+check (#nan is_a Real.in(#neginf, #inf)) ~is #false
+check (1 is_a Real.in(#nan, 2)) ~is #false
+check (1 is_a Real.in(0, #nan)) ~is #false
+check 255 ~is_a Int.in(0xff ~inclusive, 1_000 ~exclusive,)
+check ("1" is_a Real.in(0, 2)) ~is #false
+check [] ~is_a List.of(Int.in(0, 2))
+check [1, 2] ~is_a List.of(Int.in(0, 2) && Real.above(0))
+check [Box(1)] ~is_a [Box.now_of(Real.in(0, 1))]
+check (1 is_a (Int.in(0, 2) || String)) ~is #true
+check 3 ~is_a !Int.in(0, 2)
+check [1] matches [part :: Int.in(0 ~exclusive, 2)] ~is #true
+check [0] matches [part :: Int.in(0 ~exclusive, 2)] ~is #false
+check user.keep(1/2) ~is 1/2
+check user.choose([2]) ~is 2
+check user.choose([0]) ~is #false
+check user.tail(10000, 7) ~is 7
+def original :: Real.in(0, 0) = -0.0
+check original ~is -0.0
+def [item :: Int.in(1, 3)] = [3]
+check item ~is 3
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  1
+check make() ~is_a Int.in(0, 2)
+check calls ~is 1
+println("native numeric interval annotation checks passed")

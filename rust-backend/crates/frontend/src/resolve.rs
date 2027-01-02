@@ -14,6 +14,7 @@ pub const METHODS: &[&str] = &[
     "add",
     "reverse",
     "map",
+    "filter",
     "find_index",
     "index",
     "remove",
@@ -67,6 +68,15 @@ pub const METHODS: &[&str] = &[
     "is_whitespace",
     "is_blank",
     "is_iso_control",
+    "is_titlecase",
+    "is_symbolic",
+    "is_punctuation",
+    "is_graphic",
+    "general_category",
+    "is_extended_pictographic",
+    "grapheme_break_property",
+    "foldcase",
+    "titlecase",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -211,6 +221,7 @@ impl Resolver<'_> {
                     annotation,
                     value,
                 } => {
+                    self.pattern(pattern)?;
                     self.binding_annotation(pattern, annotation)?;
                     let mut scope = HashMap::new();
                     for (name, mutable, span) in pattern.bindings() {
@@ -248,6 +259,7 @@ impl Resolver<'_> {
                     annotation,
                     value,
                 } => {
+                    self.pattern(pattern)?;
                     self.binding_annotation(pattern, annotation)?;
                     self.expr(value)?;
                 }
@@ -330,6 +342,7 @@ impl Resolver<'_> {
         // parameters' names and mutability, never its own/later/body bindings.
         self.scopes.push(HashMap::new());
         for param in params {
+            self.pattern(&param.pattern)?;
             if let Some(default) = &param.default {
                 self.expr(default)?;
             }
@@ -342,6 +355,9 @@ impl Resolver<'_> {
                     },
                 );
             }
+        }
+        if let Some(rest) = rest {
+            self.pattern(rest)?;
         }
         self.scopes.pop();
         self.block(body, &bindings, false)
@@ -395,17 +411,41 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
-        if prefix == "List" && matches!(member, "contains" | "index" | "remove") {
-            return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member}(...) on a list value")));
-        }
-        if prefix == "List" && member == "sort" {
-            return Err(Diagnostic::new(span, "List.sort namespace form is not implemented; use list.sort(comparator) on a list value"));
-        }
-        if prefix == "List" && matches!(member, "map" | "for_each") {
-            return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
-        }
         let supported = match prefix.as_str() {
-            "List" => LIST_PROPERTIES.contains(&member),
+            "List" => {
+                LIST_PROPERTIES.contains(&member)
+                    || matches!(
+                        member,
+                        "empty"
+                            | "cons"
+                            | "iota"
+                            | "to_list"
+                            | "map"
+                            | "filter"
+                            | "for_each"
+                            | "find"
+                            | "find_index"
+                            | "contains"
+                            | "index"
+                            | "remove"
+                            | "sort"
+                            | "length"
+                            | "get"
+                            | "set"
+                            | "add"
+                            | "insert"
+                            | "delete"
+                            | "append"
+                            | "reverse"
+                            | "take"
+                            | "take_last"
+                            | "drop"
+                            | "drop_last"
+                            | "sublist"
+                            | "slice"
+                            | "to_sequence"
+                    )
+            }
             "math" => matches!(
                 member,
                 "sum"
@@ -456,13 +496,31 @@ impl Resolver<'_> {
                     | "is_whitespace"
                     | "is_blank"
                     | "is_iso_control"
+                    | "is_titlecase"
+                    | "is_symbolic"
+                    | "is_punctuation"
+                    | "is_graphic"
+                    | "general_category"
+                    | "is_extended_pictographic"
+                    | "grapheme_break_property"
+                    | "foldcase"
+                    | "upcase"
+                    | "downcase"
+                    | "titlecase"
             ),
-            "Symbol" => member == "from_string",
+            "Symbol" => matches!(
+                member,
+                "from_string" | "uninterned_from_string" | "unreadable_from_string" | "gen"
+            ),
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
+            "ReadableString" => member == "to_string",
             "String" => matches!(
                 member,
                 "make"
                     | "from_int"
+                    | "from_number"
+                    | "to_string"
+                    | "snapshot"
                     | "from_list"
                     | "join"
                     | "replace"
@@ -470,6 +528,7 @@ impl Resolver<'_> {
                     | "trim"
                     | "upcase"
                     | "downcase"
+                    | "foldcase"
                     | "normalize_nfc"
                     | "normalize_nfd"
                     | "normalize_nfkc"
@@ -536,6 +595,72 @@ impl Resolver<'_> {
         }
         Ok(())
     }
+    fn pattern(&self, pattern: &Pattern) -> Result<(), Diagnostic> {
+        let mut pending = vec![pattern];
+        while let Some(pattern) = pending.pop() {
+            match &pattern.kind {
+                PatternKind::Annotated {
+                    pattern: inner,
+                    annotation,
+                } => {
+                    self.binding_annotation(inner, &Some(annotation.clone()))?;
+                    pending.push(inner);
+                }
+                PatternKind::Box(inner) => {
+                    if self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("Box"))
+                    {
+                        return Err(Diagnostic::new(
+                            pattern.span,
+                            "Box patterns require the unshadowed built-in Box prefix",
+                        ));
+                    }
+                    pending.push(inner);
+                }
+                PatternKind::Range {
+                    qualified,
+                    elements,
+                    ..
+                } => {
+                    if *qualified
+                        && self
+                            .scopes
+                            .iter()
+                            .rev()
+                            .any(|scope| scope.contains_key("Range"))
+                    {
+                        return Err(Diagnostic::new(
+                            pattern.span,
+                            "Range patterns require the unshadowed built-in Range prefix",
+                        ));
+                    }
+                    pending.extend(elements.iter().rev());
+                }
+                PatternKind::QualifiedList(inner) => {
+                    if self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("List"))
+                    {
+                        return Err(Diagnostic::new(pattern.span, "List.cons/List.empty patterns require the unshadowed built-in List prefix"));
+                    }
+                    pending.push(inner);
+                }
+                PatternKind::List { elements, rest } => {
+                    pending.extend(elements);
+                    if let Some(rest) = rest {
+                        pending.push(rest);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
     fn binding_annotation(
         &self,
         pattern: &Pattern,
@@ -552,7 +677,71 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+    fn annotation(&self, mut name: &str, span: Span) -> Result<(), Diagnostic> {
+        loop {
+            let unary = [("List", "of"), ("NonemptyList", "of"), ("Box", "now_of")]
+                .into_iter()
+                .find_map(|(root, member)| {
+                    name.strip_prefix(&format!("{root}.{member}("))
+                        .and_then(|inner| inner.strip_suffix(')'))
+                        .map(|inner| (root, inner))
+                });
+            let Some((root, inner)) = unary else {
+                break;
+            };
+            self.annotation(root, span)?;
+            name = inner;
+        }
+        if let Some((left, right, _)) = annotation_binary_parts(name) {
+            self.annotation(left, span)?;
+            return self.annotation(right, span);
+        }
+        if let Some(inner) = name.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
+            return self.annotation(inner, span);
+        }
+        if let Some(fields) = name
+            .strip_prefix("List.tuple_of[")
+            .or_else(|| name.strip_prefix('['))
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            if name.starts_with("List.") {
+                self.annotation("List", span)?;
+            }
+            let mut depth = 0;
+            let mut start = 0;
+            for (i, ch) in fields
+                .char_indices()
+                .chain(std::iter::once((fields.len(), ',')))
+            {
+                match ch {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    ',' if depth == 0 => {
+                        let field = &fields[start..i];
+                        if !field.is_empty() && field != "..." {
+                            self.annotation(field, span)?;
+                        }
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
+        let name = if name.starts_with("Real.in(") {
+            "Real"
+        } else if name.starts_with("Int.in(") {
+            "Int"
+        } else if name.starts_with("Function.of_arity(") {
+            "Function"
+        } else if ["at_least", "above", "below", "at_most"]
+            .iter()
+            .any(|method| name.starts_with(&format!("Real.{method}(")))
+        {
+            "Real"
+        } else {
+            name
+        };
         if !PRIMITIVE_ANNOTATIONS.contains(&name) {
             return Err(Diagnostic::new(span, "unsupported primitive annotation"));
         }
@@ -602,7 +791,10 @@ impl Resolver<'_> {
             }
             ExprKind::RangeFrom { start } => self.expr(start)?,
             // Pattern names in a test neither refer to nor create lexical bindings.
-            ExprKind::Matches { value, .. } => self.expr(value)?,
+            ExprKind::Matches { value, pattern, .. } => {
+                self.expr(value)?;
+                self.pattern(pattern)?;
+            }
             ExprKind::Checked {
                 value,
                 annotation,
@@ -678,12 +870,14 @@ impl Resolver<'_> {
                         "numeric reducers require the unshadowed built-in math prefix",
                     ));
                 }
-                if let ForReducer::Fold { initial, .. } = reducer {
+                if let ForReducer::Fold { initial, pattern } = reducer {
+                    self.pattern(pattern)?;
                     self.expr(initial)?;
                 }
                 // Both the initializer and every sequence are outside the
                 // iteration/accumulator scope.
                 for binding in bindings {
+                    self.pattern(&binding.pattern)?;
                     self.expr(&binding.sequence)?;
                 }
                 let mut scope = HashMap::new();
@@ -726,6 +920,7 @@ impl Resolver<'_> {
             } => {
                 self.expr(target)?;
                 for (pattern, body) in clauses {
+                    self.pattern(pattern)?;
                     let mut scope = HashMap::new();
                     for (name, mutable, span) in pattern.bindings() {
                         if scope
@@ -773,4 +968,25 @@ impl Resolver<'_> {
         self.depth -= 1;
         Ok(())
     }
+}
+
+// Compiler descriptors enclose every binary node, so only an operator at the
+// outermost level separates its two already-canonical child descriptors.
+fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0_i32;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '&' | '|' if depth == 0 => {
+                let and = ch == '&';
+                if inner[i..].starts_with(if and { "&&" } else { "||" }) {
+                    return Some((&inner[..i], &inner[i + 2..], and));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

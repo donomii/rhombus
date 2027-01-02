@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+fun fields(s): String.split(s, "a", ~repeat: #true)
+export fields
