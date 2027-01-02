@@ -11118,3 +11118,59 @@ fn integer_range_descriptors_validate_all_endpoints_before_traversing_values() {
     assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
     assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
 }
+
+#[test]
+fn byte_annotation_accepts_exact_integers_zero_through_255_and_preserves_values() {
+    for byte in 0u16..=256 {
+        let value = n(&byte.to_string());
+        assert_eq!(annotation_matches(&value, "Byte").unwrap(), byte <= 255);
+        if byte <= 255 {
+            assert_eq!(
+                check_annotation(value, "Byte", SITE).unwrap().to_string(),
+                byte.to_string()
+            );
+        }
+    }
+    assert!(annotation_matches(&n("510/2"), "Byte").unwrap());
+    for source in [
+        "-1",
+        "256",
+        "1/2",
+        "0.0",
+        "255.0",
+        "-0.0",
+        "#inf",
+        "#neginf",
+        "#nan",
+        "100000000000000000000000000000000",
+    ] {
+        assert!(!annotation_matches(&n(source), "Byte").unwrap(), "{source}");
+    }
+    for value in [
+        Value::Void,
+        Value::Bool(false),
+        Value::Char('a'),
+        Value::string("a"),
+        Value::list(vec![]),
+    ] {
+        assert!(!annotation_matches(&value, "Byte").unwrap());
+    }
+}
+
+#[test]
+fn byte_annotations_compose_with_closed_predicates_and_report_source_failures() {
+    assert!(annotation_matches(
+        &Value::list(vec![n("0"), n("255")]),
+        "List.of((Byte&&Int.in(0..=255)))"
+    )
+    .unwrap());
+    assert!(!annotation_matches(&Value::list(vec![n("256")]), "List.of(Byte)").unwrap());
+    assert!(annotation_matches(&n("256"), "!(Byte)").unwrap());
+    let error = check_annotation(n("256"), "Byte", SITE).err().unwrap();
+    let text = error.to_string();
+    assert!(
+        text.contains("unit.rhm:3:7") && text.contains("Byte"),
+        "{text}"
+    );
+    assert!(annotation_matches(&Value::list(vec![]), "List.of((Byte||Unknown))").is_err());
+}

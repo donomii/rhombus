@@ -1322,7 +1322,7 @@ inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
-`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`, `ReadableString`, `StringNoNull`,
+`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Byte`, `Char`, `String`, `ReadableString`, `StringNoNull`,
 `Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `ImmutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
@@ -4883,3 +4883,39 @@ registered in the optional reference comparison suite. Public technical referenc
 [Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Byte annotations and single-byte literals
+
+`Byte` matches exact integers from 0 through 255 inclusive. `Byte#"a"` is the
+exact integer 97, and `Byte#"\377"` or `Byte#"\xFF"` is 255. These are ordinary
+exact integer values, so arithmetic, equality and integer operations retain their
+existing behavior. Inexact numbers, nonintegral rationals, characters and strings
+do not satisfy `Byte`. Exact rational literals that reduce to integers in range
+are accepted. The annotation works in all existing checked expression, binding,
+nested pattern, imported parameter and deferred result positions and composes
+with the closed list/tuple, Boolean and current box-content predicates.
+
+The literal form requires a literal byte-string operand that decodes to exactly
+one byte. It supports raw ASCII, the existing control/quote/backslash escapes,
+one-to-three-digit octal escapes up to 255 and one-to-two-digit hexadecimal
+escapes. Raw non-ASCII text is UTF-8 encoded and therefore fails the one-byte
+length check. Unicode escapes are not byte-string escapes; use a byte escape
+such as `\xFF` for values above ASCII. Complete source spans include the `Byte`
+prefix. Literals also work in definitions, function parameter patterns, list
+patterns, match probes and loop bindings, matching exact integer values only.
+
+Checks preserve the original value and numeric exactness, evaluate operands
+once, retain annotation shadowing rules and support native checked tail calls.
+General byte-string values, byte-string binding patterns and methods, mutable
+bytes, multiline/continued byte strings and the full Bytes API remain unsupported.
+The reader decodes byte-string operands for `Byte` literals; standalone byte
+strings still produce an explicit unsupported-value diagnostic.
+
+Shared native/reference fixture: `examples/byte-literals.rhm`, registered in the
+optional reference comparison suite and covering all 256 literal values. Public
+technical references: [Rhombus Byte annotations and literal/binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+(component MIT/Apache-2.0 dual license) and the
+[public reader's byte-string escape specification](https://docs.racket-lang.org/reference/reader.html#%28part._parse-string%29).
+No implementation source copied, no dependencies added and no Scheme/Racket
+compiler/build/runtime path introduced.

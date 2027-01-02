@@ -8249,3 +8249,74 @@ fn native_integer_range_annotations_reject_mismatches_invalid_ranges_and_preserv
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_byte_literals_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/byte-literals.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte literal checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_byte_literals_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def x :: Byte = 256\nprint(\"after\")", "Byte", ""),
+        (
+            "fun use(x :: Byte): print(\"body\")\nuse(255.0)",
+            "parameter annotation",
+            "",
+        ),
+        ("fun make() :: Byte: -1\nmake()", "result annotation", ""),
+        (
+            "fun use(Byte#\"a\"): print(\"body\")\nuse(97.0)",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "def [Byte#\"a\"] = [98]",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "fun tail(n) :: Byte:\n  if n == 0 | 256 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Byte",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

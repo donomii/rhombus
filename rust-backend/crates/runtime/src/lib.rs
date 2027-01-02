@@ -9,7 +9,7 @@ mod letter_data;
 mod numeric_data;
 mod string;
 
-use num_traits::Signed;
+use num_traits::{Signed, ToPrimitive};
 use number::Number;
 use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
 
@@ -2444,6 +2444,9 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
             Value::Number(Number::Inexact(n)) => n.is_finite() && n.fract() == 0.0,
             _ => false,
         },
+        "Byte" => {
+            matches!(value, Value::Number(Number::Exact(n)) if n.is_integer() && n.to_integer().to_u8().is_some())
+        }
         "Char" => matches!(value, Value::Char(_)),
         "String" | "ReadableString" => matches!(value, Value::String(_)),
         "StringNoNull" => matches!(value, Value::String(text) if !text.contains('\0')),

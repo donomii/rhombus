@@ -21,6 +21,7 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "NonnegInt",
     "Nat",
     "Integral",
+    "Byte",
     "Flonum",
     "Char",
     "String",

@@ -7,6 +7,7 @@ pub enum Kind {
     Quote,
     Number(String),
     String(String),
+    ByteString(Vec<u8>),
     Bool(bool),
     Void,
     Op(String),
@@ -286,6 +287,10 @@ impl Lexer<'_> {
                     let value = self.source[span.start..self.pos].to_owned();
                     self.emit(Kind::Number(value), span);
                 }
+                '#' if self.starts("#\"") => {
+                    let value = self.byte_string()?;
+                    self.emit(Kind::ByteString(value), span);
+                }
                 '#' if self.starts("#'") => {
                     self.advance();
                     self.advance();
@@ -495,6 +500,44 @@ impl Lexer<'_> {
             ));
         }
         Ok(value)
+    }
+    fn byte_string(&mut self) -> Result<Vec<u8>, Diagnostic> {
+        let start = self.span();
+        self.advance(); // #
+        self.advance(); // opening quote
+        let mut value = Vec::new();
+        loop {
+            match self.advance() {
+                Some('"') => return Ok(value),
+                Some('\n' | '\r') | None => {
+                    return Err(Diagnostic::new(start, "unterminated byte string literal"))
+                }
+                Some('\\') => {
+                    let byte = match self.advance() {
+                        Some('a') => 7,
+                        Some('b') => 8,
+                        Some('e') => 27,
+                        Some('f') => 12,
+                        Some('v') => 11,
+                        Some('n') => b'\n',
+                        Some('r') => b'\r',
+                        Some('t') => b'\t',
+                        Some('\'') => b'\'',
+                        Some('"') => b'"',
+                        Some('\\') => b'\\',
+                        Some(c @ '0'..='7') => u8::try_from(self.escape_number(8, 3, Some(c as u32 - '0' as u32), start)?)
+                            .map_err(|_| Diagnostic::new(start, "octal byte string escape exceeds byte range (255)"))?,
+                        Some('x') => self.escape_number(16, 2, None, start)? as u8,
+                        _ => return Err(Diagnostic::new(start, "unsupported byte string escape; Unicode escapes require a string literal")),
+                    };
+                    value.push(byte);
+                }
+                Some(c) => {
+                    let mut buffer = [0; 4];
+                    value.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+                }
+            }
+        }
     }
     fn string(&mut self) -> Result<String, Diagnostic> {
         let start = self.span();

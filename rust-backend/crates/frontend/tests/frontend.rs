@@ -4809,3 +4809,69 @@ fn integer_range_annotations_reject_computed_chained_and_missing_required_endpoi
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn byte_literals_decode_every_byte_and_preserve_complete_source_spans() {
+    for byte in 0u8..=255 {
+        for escape in [format!("\\{byte:03o}"), format!("\\x{byte:02x}")] {
+            let source = format!("Byte#\"{escape}\"");
+            let tokens = lex(&source).unwrap();
+            assert_eq!(tokens[1].kind, Kind::ByteString(vec![byte]));
+            let expr = expression(&source);
+            assert_eq!(expr.kind, ExprKind::Number(byte.to_string()));
+            assert_eq!((expr.span.start, expr.span.end), (0, source.len()));
+        }
+    }
+    for (source, byte) in [
+        (r#"Byte#"a""#, 97),
+        (r#"Byte#"\e""#, 27),
+        (r#"Byte#"\n""#, 10),
+        (r#"Byte#"\"""#, 34),
+        (r#"Byte#"\\""#, 92),
+    ] {
+        assert_eq!(expression(source).kind, ExprKind::Number(byte.to_string()));
+    }
+    let tokens = lex("#\"é\"").unwrap();
+    assert_eq!(tokens[0].kind, Kind::ByteString(vec![0xc3, 0xa9]));
+}
+
+#[test]
+fn byte_literals_and_annotations_work_in_closed_patterns_and_checked_positions() {
+    check(
+        r#"import "user.rhm" as Byte
+Byte.only_a(97)"#,
+    )
+    .unwrap();
+    check("check Byte#\"a\" ~is_a Byte\ndef x :: Byte = Byte#\"\\377\"\nfun f(x :: Byte) :: List.of(Byte): [x]\ndef [Byte#\"a\", part :: Box.now_of(Byte)] = [97, Box(1)]\ncheck [97] matches [Byte#\"a\"] ~is #true\nfun g(Byte#\"a\"): 1").unwrap();
+    for source in [
+        "import \"user.rhm\" as Byte\n1 is_a Byte",
+        "Byte.of(Int)",
+        "def mutable x :: Byte = 1",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn byte_literals_reject_wrong_lengths_nonliteral_operands_bad_escapes_and_general_byte_strings() {
+    for source in [
+        r#"Byte#"""#,
+        r#"Byte#"ab""#,
+        r#"Byte#"é""#,
+        r#"Byte#"\x100""#,
+        r#"Byte#"\400""#,
+        r#"Byte#"\x""#,
+        r#"Byte#"\u0041""#,
+        r#"Byte#"\q""#,
+        r#"Byte"a""#,
+        "Byte(x)",
+        "Byte",
+        r#"#"a""#,
+        r#"def #"a" = 1"#,
+        r#"def Byte#"ab" = 1"#,
+        "Byte#\"unterminated",
+        "Byte#\"a\nb\"",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

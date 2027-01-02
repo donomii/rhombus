@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as Byte
+export run
+fun run(): Byte.only_a(97)

@@ -434,6 +434,14 @@ impl Parser {
                 span,
             });
         }
+        if self.word("Byte") {
+            self.bump();
+            let (value, end) = self.byte_literal()?;
+            return Ok(Pattern {
+                kind: PatternKind::Literal(Literal::Number(value.to_string())),
+                span: start.through(end),
+            });
+        }
         if self.word("Char") {
             self.bump();
             let (value, end) = self.character_literal()?;
@@ -608,6 +616,18 @@ impl Parser {
             span: start.through(self.previous_span()),
         })
     }
+    fn byte_literal(&mut self) -> Result<(u8, Span), Diagnostic> {
+        let Kind::ByteString(bytes) = &self.token().kind else {
+            return Err(
+                self.error("Byte requires a literal byte string containing exactly one byte")
+            );
+        };
+        let [value] = bytes.as_slice() else {
+            return Err(self.error("Byte literal must contain exactly one byte"));
+        };
+        let value = *value;
+        Ok((value, self.bump().span))
+    }
     fn character_literal(&mut self) -> Result<(char, Span), Diagnostic> {
         let token = self.token();
         let Kind::String(text) = &token.kind else {
@@ -773,6 +793,17 @@ impl Parser {
                 Expr {
                     span: start.through(value.span),
                     kind: ExprKind::Unary { op, value },
+                }
+            }
+            Kind::ByteString(_) => return Err(Diagnostic::new(
+                start,
+                "byte-string values are not implemented; Byte requires a one-byte literal operand",
+            )),
+            Kind::Ident(ref name) if name == "Byte" && !self.at(&Kind::Dot) => {
+                let (value, end) = self.byte_literal()?;
+                Expr {
+                    kind: ExprKind::Number(value.to_string()),
+                    span: start.through(end),
                 }
             }
             Kind::Ident(ref name) if name == "Char" && !self.at(&Kind::Dot) => {
