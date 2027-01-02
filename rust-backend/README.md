@@ -1266,7 +1266,7 @@ inside parentheses:
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
 `NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
-`Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Function`, `Range`, and `Void`.
+`Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
 boolean values. `Int` requires an exact integer, while `Nat` additionally
@@ -3514,3 +3514,48 @@ ranges, signs, callbacks, imports, evaluation effects and checked tail results.
 It runs natively without compiler/runtime tools in PATH and is registered in the
 optional public-reference comparison. Public specification:
 [Rhombus String.from_int](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
+
+
+### Mutable boxes and value properties
+
+```rhombus
+def cell :: Box = Box(1)
+def alias :: MutableBox = cell
+cell.value := 2
+check alias.value ~is 2
+check cell == Box(2) ~is #false
+```
+
+`Box(value)` constructs a mutable single-value cell. The constructor is a
+first-class unary function, including callbacks, imports/exports and existing
+argument splices. `.value` reads its current value, and `receiver.value := expr`
+updates the same cell through every alias. The binding holding a box need not be
+mutable. The receiver is evaluated once before the replacement, which is also
+evaluated once; wrong receiver errors follow both evaluations, matching the
+public dynamic assignment behavior. Assignment yields Void. Receiver errors
+prevent replacement evaluation, and replacement errors preserve old contents.
+
+Boxes can contain any represented value, including lists, functions, other boxes
+and themselves. A function stored in `.value` can be called normally, through
+splices, or in tail position; no cell borrow is held across a Rhombus call.
+Mutable boxes compare by identity, regardless of equal contents. `Box` and
+`MutableBox` primitive predicate annotations match these cells in all existing
+annotation contexts. Checks preserve identity and do not inspect contents.
+Boxes are neither lists, sequences nor functions.
+
+This increment does not implement immutable boxes, snapshots/copies,
+compare-and-set/atomic memory operations, Box.value namespace functions,
+Box binding patterns, compound assignment operators, or delayed/element
+annotations. The runtime is single-threaded and has no cycle collector;
+self-referential cells retain their storage until the cycle is broken. The
+initial printer deliberately renders every box as `Box(...)`, without traversing
+contents, so cyclic graphs print safely. This opaque representation is not the
+public graph/contents printer. No dependency is added.
+
+`examples/mutable-boxes.rhm` covers shared module state, nested properties,
+constructor callbacks, stored callbacks that mutate their own box, effects and
+10,000 checked tail transfers. It runs natively without compiler/runtime tools
+in PATH and matches the public reference in the optional differential suite.
+Separate native tests cover cycles/opaque printing and failure effects; module
+checks validate receiver and replacement exports even in dead branches. Public
+specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).

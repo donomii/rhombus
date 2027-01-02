@@ -3681,3 +3681,35 @@ fn integer_string_formatter_resolves_values_callbacks_and_shadowed_import_member
     .unwrap();
     assert_eq!(paths.into_inner(), ["String.from_int"]);
 }
+
+#[test]
+fn mutable_boxes_parse_property_assignments_and_resolve_receivers_before_replacements() {
+    let program = check("def b = Box(1)\nb.value := 2\ncheck b.value ~is 2").unwrap();
+    assert!(matches!(program.body[1].kind, StmtKind::AssignBox { .. }));
+    for source in [
+        "fun f(x :: Box) :: MutableBox: x\nf(Box([])).value := 1",
+        "def b :: MutableBox = Box(1)\nb.value := b\nb.value is_a Box",
+        "def b = Box(fun (x): x)\nb.value(1)\nb.value(& [1])",
+        "import \"user.rhm\" as user\nuser.box.value := 1\nuser.box.value",
+        "fun Box(x): x\nBox(1)",
+    ] {
+        check(source).unwrap();
+    }
+    for source in ["missing.value := 1", "Box(1).value := missing"] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box.value(Box(1))",
+        "Box.snapshot(Box(1))",
+        "Box(1).snapshot()",
+        "Box(1) is_a ImmutableBox",
+        "def Box = 1\n1 is_a Box",
+        "Box(1).other := 2",
+        "(1 + 2) := 3",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

@@ -5534,3 +5534,102 @@ fn native_integer_strings_preserve_type_arity_and_callback_failure_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_mutable_boxes_preserve_aliases_properties_imports_callbacks_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mutable-boxes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native mutable box checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_mutable_boxes_keep_assignment_errors_contracts_and_effect_order() {
+    for (source, expected, output) in [
+        ("Box()", "expected 1 arguments; got 0", ""),
+        (
+            "Box(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        ("(1).value", "case.rhm:1:1: box property expected a box", ""),
+        (
+            "(1).value := print(\"rhs\")",
+            "case.rhm:1:1: box property assignment expected a mutable box",
+            "rhs",
+        ),
+        (
+            "fun receiver():\n  print(\"receiver\")\n  1\nreceiver().value := print(\"rhs\")",
+            "box property assignment expected a mutable box",
+            "receiverrhs",
+        ),
+        (
+            "fun receiver(): error(\"receiver failure\")\nreceiver().value := print(\"rhs\")",
+            "receiver failure",
+            "",
+        ),
+        ("Box(0).value := error(\"rhs failure\")", "rhs failure", ""),
+        ("Box(1).value()", "value is not callable", ""),
+        (
+            "Function.map(Box, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun keep(x :: Box): x\nkeep(1)",
+            "function parameter annotation failed: expected Box",
+            "",
+        ),
+        (
+            "fun f() :: MutableBox: 1\nf()",
+            "function result annotation failed: expected MutableBox",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_mutable_box_cycles_have_safe_opaque_printing_and_assignments_return_void() {
+    let (_temp, binary) = native("def b = Box(0)\nb.value := b\ncheck b.value == b ~is #true\nprintln(b)\nprintln([b])\nfun set(b): b.value := #void\ncheck set(b) ~is #void\ncheck b.value ~is #void");
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"Box(...)\n[Box(...)]\n");
+    assert!(result.stderr.is_empty());
+}

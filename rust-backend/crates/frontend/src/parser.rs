@@ -214,7 +214,28 @@ impl Parser {
                 value: self.expr(0)?,
             }
         } else {
-            StmtKind::Expr(self.expr(0)?)
+            let expr = self.expr(0)?;
+            if self.op(":=") {
+                self.bump();
+                let ExprKind::Member { receiver, name } = expr.kind else {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "assignment requires a mutable binding or box .value property",
+                    ));
+                };
+                if name != "value" {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "only box .value property assignment is implemented",
+                    ));
+                }
+                StmtKind::AssignBox {
+                    receiver: *receiver,
+                    value: self.expr(0)?,
+                }
+            } else {
+                StmtKind::Expr(expr)
+            }
         };
         Ok(Stmt {
             kind,

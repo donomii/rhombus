@@ -299,6 +299,17 @@ impl Generator {
                     .unwrap();
                     "Value::Void".to_owned()
                 }
+                StmtKind::AssignBox { receiver, value } => {
+                    let receiver = self.expr(receiver, out);
+                    let value = self.expr(value, out);
+                    writeln!(
+                        out,
+                        "rt.assign_box({receiver}, {value}, {})?;",
+                        self.site(stmt.span)
+                    )
+                    .unwrap();
+                    "Value::Void".to_owned()
+                }
                 StmtKind::CheckType { actual, annotation } => {
                     let actual = self.expr(actual, out);
                     writeln!(

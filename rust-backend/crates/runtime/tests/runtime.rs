@@ -7569,3 +7569,105 @@ fn integer_string_formatter_rejects_inexact_numbers_nonintegers_and_wrong_arity(
         );
     }
 }
+
+#[test]
+fn mutable_boxes_share_identity_and_preserve_arbitrary_values_and_short_borrows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let box_value = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let alias = box_value.clone();
+    assert!(box_value.equals(&alias));
+    assert!(!box_value.equals(&rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap()));
+    for annotation in ["Box", "MutableBox"] {
+        assert!(check_annotation(box_value.clone(), annotation, SITE)
+            .unwrap()
+            .equals(&alias));
+    }
+    for annotation in ["List", "Sequence", "Function", "Number"] {
+        assert!(!annotation_matches(&box_value, annotation).unwrap());
+    }
+    let contents = Value::list(vec![Value::string("λ"), Value::Bool(false)]);
+    rt.assign_box(alias.clone(), contents.clone(), SITE)
+        .unwrap();
+    let retrieved = rt.member(box_value.clone(), "value", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (&contents, &retrieved) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, b));
+    // A property is a stored value, not a bound method; call dispatch returns
+    // the original callback and releases the borrow before it can mutate the box.
+    let callback = Value::Builtin("Box");
+    rt.assign_box(alias.clone(), callback.clone(), SITE)
+        .unwrap();
+    let target = rt.call_member(&box_value, "value", SITE).unwrap().unwrap();
+    assert!(target.equals(&callback));
+    let nested = rt.call(target, vec![alias.clone()], SITE).unwrap();
+    assert!(rt.member(nested, "value", SITE).unwrap().equals(&alias));
+    // Self-reference is valid, with identity comparison and an opaque printer.
+    rt.assign_box(alias.clone(), box_value.clone(), SITE)
+        .unwrap();
+    assert!(rt
+        .member(alias.clone(), "value", SITE)
+        .unwrap()
+        .equals(&box_value));
+    assert_eq!(alias.to_string(), "Box(...)");
+    assert_eq!(Value::list(vec![alias.clone()]).to_string(), "[Box(...)]");
+    // Break the cycle explicitly; this runtime has no cycle collector yet.
+    rt.assign_box(alias, Value::Void, SITE).unwrap();
+    assert!(output.is_empty());
+}
+
+#[test]
+fn mutable_box_arity_wrong_receivers_and_annotations_report_source_errors() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [vec![], vec![n("1"), n("2")]] {
+        assert!(rt
+            .call(Value::Builtin("Box"), args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected 1 arguments"));
+    }
+    for value in [
+        n("1"),
+        Value::Void,
+        Value::list(vec![]),
+        Value::Builtin("Box"),
+    ] {
+        assert_eq!(
+            rt.member(value.clone(), "value", SITE)
+                .err()
+                .unwrap()
+                .to_string(),
+            "unit.rhm:3:7: box property expected a box"
+        );
+        assert_eq!(
+            rt.assign_box(value.clone(), n("2"), SITE)
+                .unwrap_err()
+                .to_string(),
+            "unit.rhm:3:7: box property assignment expected a mutable box"
+        );
+        for annotation in ["Box", "MutableBox"] {
+            assert!(!annotation_matches(&value, annotation).unwrap());
+            assert!(check_parameter_annotation(value.clone(), annotation, SITE).is_err());
+            assert!(check_result_annotation(value.clone(), annotation, SITE).is_err());
+        }
+    }
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![
+                Value::Builtin("Box"),
+                Value::list(vec![]),
+                Value::list(vec![])
+            ],
+            SITE
+        )
+        .is_err());
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.bind(env, "value", n("42"));
+    assert!(rt.member(module, "value", SITE).unwrap().equals(&n("42")));
+}

@@ -29,6 +29,8 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "List",
     "NonemptyList",
     "Sequence",
+    "Box",
+    "MutableBox",
     "Function",
     "Range",
     "Void",
@@ -63,6 +65,10 @@ pub enum StmtKind {
     },
     Assign {
         name: String,
+        value: Expr,
+    },
+    AssignBox {
+        receiver: Expr,
         value: Expr,
     },
     CheckType {
