@@ -1,0 +1,42 @@
+#lang rhombus
+import "real-bound-annotations/support.rhm" as user
+check 1 ~is_a Real.at_least(1)
+check (1.0 is_a Real.above(1)) ~is #false
+check 1/2 ~is_a Real.at_most(0.5)
+check 1/10 ~is_a Real.below(0.1)
+check 0.1 ~is_a Real.above(1/10)
+check 9007199254740993 ~is_a Real.above(9007199254740992.0)
+check (9007199254740992.0 is_a Real.at_least(9007199254740993)) ~is #false
+check -0.0 ~is_a Real.at_least(0)
+check (-0.0 is_a Real.above(0.0)) ~is #false
+check (0 is_a Real.below(-0.0)) ~is #false
+check #inf ~is_a Real.at_most(#inf)
+check (#neginf is_a Real.above(#neginf)) ~is #false
+check (#nan is_a Real.at_least(0)) ~is #false
+check (#nan is_a Real.at_most(#nan)) ~is #false
+check (0 is_a Real.below(#nan)) ~is #false
+check 255 ~is_a Real.at_least(0xff)
+check 1000 ~is_a Real.at_most(1_000,)
+check -1/2 ~is_a Real.at_least(-1/2)
+check 0.0 ~is_a Real.below(+1e-10)
+check ("1" is_a Real.above(0)) ~is #false
+check [] ~is_a List.of(Real.above(0))
+check [1, 2] ~is_a List.of(Real.above(0) && Real.at_most(2))
+check [Box(1)] ~is_a [Box.now_of(Real.at_least(1))]
+check [1] matches [part :: Real.above(0)] ~is #true
+check [0] matches [part :: Real.above(0)] ~is #false
+check user.keep(-1/2) ~is -1/2
+check user.choose([2]) ~is 2
+check user.choose([0]) ~is #false
+check user.tail(10000, 7) ~is 7
+def original :: Real.at_most(0) = -0.0
+check original ~is -0.0
+def [item :: Real.above(0)] = [3]
+check item ~is 3
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  1
+check make() ~is_a Real.above(0)
+check calls ~is 1
+println("native real bound annotation checks passed")

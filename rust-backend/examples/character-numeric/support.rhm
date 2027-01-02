@@ -1,0 +1,5 @@
+#lang rhombus
+def numeric = Char.is_numeric
+fun tail(n :: Nat, c :: Char) :: Boolean:
+  if n == 0 | numeric(c) | tail(n - 1, c)
+export numeric tail

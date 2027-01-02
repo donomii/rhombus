@@ -1,0 +1,6 @@
+#lang rhombus
+export make tail copy
+fun make() :: MutableBytes: Bytes.from_list([97, 98, 99])
+fun tail(n, bytes :: MutableBytes) :: MutableBytes:
+  if n == 0 | bytes | tail(n - 1, bytes)
+fun copy(bytes): bytes.copy()

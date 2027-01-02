@@ -1,0 +1,6 @@
+#lang rhombus
+export first tail utf8_index
+fun first(bytes :: Bytes) :: Char: Bytes.utf8_ref(bytes, 0)
+fun tail(n, bytes :: ImmutableBytes) :: Nat:
+  if n == 0 | bytes.utf8_length() | tail(n - 1, bytes)
+fun utf8_index(bytes, skip): 99

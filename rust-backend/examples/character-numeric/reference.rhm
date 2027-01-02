@@ -1,0 +1,19 @@
+#lang rhombus
+// Agreement cases: public Char.is_numeric omits numeric Han ideographs.
+// The parent native fixture separately follows the documented Numeric_Type.
+import "support.rhm" as user
+for (c in [Char"0", Char"٩", Char"²", Char"½", Char"Ⅻ"]):
+  check Char.is_numeric(c) ~is #true
+  check c.is_numeric() ~is #true
+  check user.numeric(c) ~is #true
+for (c in [Char"\0", Char"a", Char"。", Char"🙂", Char"\u0301", Char"\U10ffff"]):
+  check Char.is_numeric(c) ~is #false
+  check c.is_numeric() ~is #false
+check [Char"0", Char"a", Char"²"].map(user.numeric) ~is [#true, #false, #true]
+check Function.map(user.numeric, []) ~is []
+check Char.is_numeric(& [Char"0"]) ~is #true
+check (to_string compose user.numeric)(Char"0") ~is "#true"
+fun use(c, classify = user.numeric) :: Boolean: classify(c)
+check use(Char"0") ~is #true
+check user.tail(10000, Char"0") ~is #true
+println("native numeric character reference checks passed")

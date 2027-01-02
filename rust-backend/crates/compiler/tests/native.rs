@@ -783,12 +783,12 @@ fn native_for_errors_stop_later_effects_and_preserve_sequence_pattern_and_body_s
     for (source, expected, output) in [
         (
             "print(\"before\")\nfor (x in 1, y in error(\"later\")): print(\"body\")",
-            "case.rhm:2:11: for expected a list, string or range sequence",
+            "case.rhm:2:11: for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
             "print(\"before\")\nfor (x in [], y in 1): print(\"body\")",
-            "case.rhm:2:20: for expected a list, string or range sequence",
+            "case.rhm:2:20: for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -958,7 +958,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor fold([x] = []) (n in 9): x",
-            "for expected a list, string or range sequence",
+            "for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -973,7 +973,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor any (n in [] , _ in 1): error(\"body\")",
-            "for expected a list, string or range sequence",
+            "for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -1034,7 +1034,7 @@ fn native_for_guard_errors_preserve_pattern_condition_body_order_and_output() {
         ("print(\"before\")\nfor ([x] in [[]]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:6: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor fold([x] = []) (n in [1]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor (n in [0, 1, 2]):\n  keep_when n == 1\n  print(n)\n  error(\"body failed\")", "body failed", "before1"),
-        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list, string or range sequence", "before"),
+        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list, string, byte string or range sequence", "before"),
     ] {
         let (_temp, binary) = native(source);
         let result = Command::new(binary).output().unwrap();
@@ -6263,4 +6263,2453 @@ fn native_nested_pattern_annotations_preserve_error_sites_and_effect_order() {
         assert!(error.contains(expected), "{source}: {error}");
         assert!(!error.contains("panicked"), "{error}");
     }
+}
+
+#[test]
+fn native_range_patterns_support_exact_bounds_probes_loops_defaults_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/range-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native range pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_patterns_preserve_shape_errors_operand_effects_and_skipped_defaults() {
+    for (source, expected, output) in [
+        ("def Range.from_to(a, b) = 1..=3", "case.rhm:1:5: binding pattern expected the matching range constructor shape", ""),
+        ("def Range.from(a) = 1..3", "matching range constructor shape", ""),
+        ("def Range.from_to(0, b) = 1..3", "literal binding pattern did not match", ""),
+        ("fun f(Range.from(a), b = print(\"late\")): a\nf(1)", "matching range constructor shape", ""),
+        ("fun rhs():\n  print(\"rhs\")\n  1\ndef Range.from(a) = rhs()", "matching range constructor shape", "rhs"),
+        ("for List (Range.from_to(a, b) in [1..3, 1..=3]): println(a)", "matching range constructor shape", "1\n"),
+        ("for fold(Range.from(a) = 0..) (n in [1]):\n  print(\"body\")\n  1", "matching range constructor shape", "body"),
+        ("fun once():\n  print(\"once\")\n  1..3\ncheck once() matches Range.from_to(1, 3) ~is #true", "", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty(), "{source}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_range_operator_patterns_preserve_bounds_precedence_shadows_loops_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/range-operator-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native range operator pattern checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_range_operator_patterns_preserve_failures_effects_defaults_and_single_evaluation() {
+    for (source, expected, output) in [
+        (
+            "def a..b = 1..=3",
+            "case.rhm:1:5: binding pattern expected the matching range constructor shape",
+            "",
+        ),
+        ("def a.. = 1..3", "matching range constructor shape", ""),
+        (
+            "def 0..b = 1..3",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "fun f(a.., b = print(\"late\")): a\nf(1)",
+            "matching range constructor shape",
+            "",
+        ),
+        (
+            "fun rhs():\n  print(\"rhs\")\n  1\ndef a..b = rhs()",
+            "matching range constructor shape",
+            "rhs",
+        ),
+        (
+            "for List (a..b in [1..3, 1..=3]): println(a)",
+            "matching range constructor shape",
+            "1\n",
+        ),
+        (
+            "fun once():\n  print(\"once\")\n  1..3\ncheck once() matches (1..3) ~is #true",
+            "",
+            "once",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(
+            result.status.success(),
+            expected.is_empty(),
+            "{source}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_immutable_string_snapshots_support_imports_unicode_callbacks_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-snapshots.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native immutable string snapshot checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_immutable_string_snapshots_preserve_errors_effects_and_callback_contracts() {
+    for (source, expected, output) in [
+        ("String.snapshot(1)", "case.rhm:1:1: expected a string", ""),
+        ("String.to_string(#false)", "expected a string", ""),
+        ("String.snapshot()", "expected 1 arguments; got 0", ""),
+        ("\"a\".snapshot(1)", "expected 0 arguments; got 1", ""),
+        ("Function.map(String.to_string, [], [])", "expected a function accepting 2 arguments", ""),
+        ("fun rhs():\n  print(\"rhs\")\n  1\nString.snapshot(rhs())", "expected a string", "rhs"),
+        ("fun once():\n  print(\"once\")\n  \"abc\"\ncheck once().to_string().snapshot() ~is \"abc\"", "", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty(), "{source}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_text_contracts_support_unicode_null_probes_imports_callbacks_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/text-contracts.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native text contract checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_text_contracts_preserve_error_sites_effects_defaults_and_deferred_result_checks() {
+    for (source, expected, output) in [
+        (
+            "def s :: StringNoNull = \"a\\0b\"",
+            "case.rhm:1:10: annotation check failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun f(s :: StringNoNull, later = print(\"late\")): s\nf(\"a\\0b\")",
+            "function parameter annotation failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun f() :: StringNoNull:\n  print(\"body\")\n  \"a\\0b\"\nf()",
+            "function result annotation failed: expected StringNoNull",
+            "body",
+        ),
+        (
+            "fun f(n) :: StringNoNull: if n == 0 | \"a\\0b\" | f(n - 1)\nf(10000)",
+            "function result annotation failed: expected StringNoNull",
+            "",
+        ),
+        (
+            "fun rhs():\n  print(\"rhs\")\n  \"a\\0b\"\ndef s :: StringNoNull = rhs()",
+            "annotation check failed: expected StringNoNull",
+            "rhs",
+        ),
+        ("ReadableString.to_string(1)", "expected a string", ""),
+        (
+            "Function.map(ReadableString.to_string, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_categories_support_imports_callbacks_all_scalar_categories_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-categories.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character category checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_categories_reject_types_wrong_arity_and_preserve_evaluation_effects() {
+    for (source, expected, output) in [
+        ("Char.general_category(0)", "case.rhm:1:1: general_category expected a character", ""),
+        ("Char.is_graphic(\"a\")", "is_graphic expected a character", ""),
+        ("Char.is_punctuation()", "expected 1 arguments; got 0", ""),
+        ("Char\"a\".is_titlecase(print(\"argument\"))", "expected 0 arguments; got 1", "argument"),
+        ("Function.map(Char.general_category, [], [])", "expected a function accepting 2 arguments", ""),
+        ("fun bad():\n  error(\"inner failure\")\nChar.is_symbolic(bad())", "case.rhm:2:3: inner failure", ""),
+        ("fun receiver():\n  print(\"receiver\")\n  Char\"a\"\nreceiver().general_category(print(\"argument\"))", "expected 0 arguments; got 1", "receiverargument"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_symbol_kinds_support_identity_patterns_imports_callbacks_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/symbol-kinds.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native symbol kind checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_symbol_kinds_preserve_type_arity_pattern_errors_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "Symbol.uninterned_from_string(1)",
+            "case.rhm:1:1: expected a string",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(#'ready)",
+            "expected a string",
+            "",
+        ),
+        (
+            "Symbol.uninterned_from_string()",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(print(\"first\"), print(\"second\"))",
+            "expected 1 arguments; got 2",
+            "firstsecond",
+        ),
+        (
+            "Function.map(Symbol.uninterned_from_string, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nSymbol.unreadable_from_string(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "def #'ready = Symbol.uninterned_from_string(\"ready\")",
+            "binding pattern",
+            "",
+        ),
+        (
+            "Symbol.unreadable_from_string(\"ready\") < #'~ready",
+            "comparison expected two symbols or two keywords",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_generated_symbols_support_optional_names_imports_callbacks_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/generated-symbols.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native generated symbol checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_generated_symbols_enforce_name_domains_arity_and_evaluation_order() {
+    for (source, expected, output) in [
+        (
+            "Symbol.gen(1)",
+            "case.rhm:1:1: Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(#'~name)",
+            "Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(Char\"a\")",
+            "Symbol.gen expected a string or symbol",
+            "",
+        ),
+        (
+            "Symbol.gen(print(\"first\"), print(\"second\"))",
+            "expected 0 to 1 arguments; got 2",
+            "firstsecond",
+        ),
+        (
+            "Function.map(Symbol.gen, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nSymbol.gen(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+        (
+            "def [#'g, x] = [Symbol.gen(), print(\"rhs\")]",
+            "binding pattern",
+            "rhs",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_foldcase_supports_unicode_exports_callbacks_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-foldcase.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native character foldcase checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_foldcase_enforces_types_arity_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "Char.foldcase(\"A\")",
+            "case.rhm:1:1: foldcase expected a character",
+            "",
+        ),
+        ("Char.foldcase()", "expected 1 arguments; got 0", ""),
+        (
+            "Char\"A\".foldcase(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "Function.map(Char.foldcase, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.foldcase(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_case_supports_unicode_imports_callbacks_and_checked_tail_transfers() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/character-case.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native simple character case checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_case_preserves_type_arity_errors_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "Char.upcase(\"a\")",
+            "case.rhm:1:1: upcase expected a character",
+            "",
+        ),
+        ("Char.downcase()", "expected 1 arguments; got 0", ""),
+        (
+            "Char\"a\".titlecase(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "Function.map(Char.upcase, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.titlecase(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_numeric_matches_han_numeric_types_and_preserves_callbacks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-numeric.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native Unicode numeric character checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_numeric_reference_subset_matches_established_classifications() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-numeric/reference.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native numeric character reference checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_grapheme_properties_support_unicode_imports_callbacks_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-grapheme-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native character grapheme property checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_character_grapheme_properties_preserve_contracts_arity_sites_and_effects() {
+    for (source, expected, output) in [
+        (
+            "Char.grapheme_break_property(\"a\")",
+            "case.rhm:1:1: grapheme_break_property expected a character",
+            "",
+        ),
+        (
+            "Char.is_extended_pictographic()",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "Char\"a\".is_extended_pictographic(print(\"argument\"))",
+            "expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "Function.map(Char.grapheme_break_property, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        (
+            "fun bad():\n  error(\"inner failure\")\nChar.is_extended_pictographic(bad())",
+            "case.rhm:2:3: inner failure",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_full_foldcase_supports_unicode_expansions_imports_callbacks_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/string-foldcase.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native full string foldcase checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_full_foldcase_errors_preserve_sites_effects_and_callback_arity() {
+    for (source, expected, output) in [
+        ("String.foldcase(1)", "case.rhm:1:1: expected a string", ""),
+        ("(1).foldcase()", "case.rhm:1:1: expected a string", ""),
+        (
+            "String.foldcase()",
+            "case.rhm:1:1: expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "String.foldcase(print(\"a\"), print(\"b\"))",
+            "case.rhm:1:1: expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "\"a\".foldcase(print(\"argument\"))",
+            "case.rhm:1:1: expected 0 arguments; got 1",
+            "argument",
+        ),
+        (
+            "[].sort(String.foldcase)",
+            "function accepting 2 arguments",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_character_letter_properties_match_the_pinned_unicode_version() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/character-letter-properties.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native Unicode 16 letter property checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_keyword_radix_supports_saved_composed_spliced_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/keyword-radix.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native keyword radix checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_keyword_radix_reports_contracts_shadowing_and_argument_errors() {
+    for (source, expected, output) in [
+        (
+            "String.from_int(3, ~radix: 1)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(3, ~radix: 17)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(3, ~radix: 2.0)",
+            "~radix expected an exact integer",
+            "",
+        ),
+        (
+            "String.from_int(~radix: 2)",
+            "expected 1 arguments; got 0",
+            "",
+        ),
+        (
+            "String.from_int(3, ~unknown: 2)",
+            "does not accept keyword ~unknown",
+            "",
+        ),
+        (
+            "fun f(x): x\nf(3, ~radix: 2)",
+            "function does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "fun f(x) :: Int: String.from_int(x, ~radix: 2)\nf(3)",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "fun f(x) :: Int: String.from_int(x, ~radix: 1)\nf(3)",
+            "~radix expected",
+            "",
+        ),
+        (
+            "String.from_int(print(\"p\"), ~radix: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+        (
+            "String.from_int(& 3, ~radix: print(\"later\"))",
+            "expected a list",
+            "",
+        ),
+        (
+            "\"x\".length(~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "String.length(\"x\", ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        (
+            "def String = fun (x): x\nString(3, ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_keyword_options_support_saved_values_receivers_exports_splices_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-keyword-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native string keyword option checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_keyword_option_errors_preserve_contracts_sources_and_effects() {
+    for (source, expected, output) in [
+        (
+            "String.join([], ~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        (
+            "String.replace(\"a\", \"a\", \"b\", ~before_last: \"\")",
+            "does not accept keyword ~before_last",
+            "",
+        ),
+        (
+            "\"a\".replace(\"a\", \"b\", ~radix: 2)",
+            "does not accept keyword ~radix",
+            "",
+        ),
+        ("String.join([], ~before_last: 0)", "expected a string", ""),
+        (
+            "String.join([0], ~before_last: \"\")",
+            "expected a list of strings",
+            "",
+        ),
+        (
+            "String.join(~before_last: \"\")",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.replace(\"a\", \"a\", ~all: #true)",
+            "expected 3 arguments; got 2",
+            "",
+        ),
+        (
+            "(1).replace(\"a\", \"b\", ~all: #true)",
+            "expected a string",
+            "",
+        ),
+        (
+            "fun f() :: Int: \"aaa\".replace(\"a\", \"b\", ~all: #true)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "String.join(print(\"p\"), ~before_last: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_trim_options_support_saved_values_receivers_imports_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-trim-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string trim option checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_trim_options_report_contracts_arity_empty_repetition_and_effects() {
+    for (source, expected, output) in [
+        (
+            "String.trim(\"abc\", ~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        (
+            "\"abc\".trim(~before_last: \"x\")",
+            "does not accept keyword ~before_last",
+            "",
+        ),
+        (
+            "\"\".trim(1, ~start: #false, ~end: #false)",
+            "expected a string",
+            "",
+        ),
+        ("(1).trim(~repeat: #true)", "expected a string", ""),
+        (
+            "String.trim(~start: #false)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.trim(\"a\", \"a\", \"a\", ~repeat: #true)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "\"abc\".trim(\"\", ~repeat: #true)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "\"abc\".trim(\"\", ~repeat: #true, ~start: #false, ~end: #false)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "fun f() :: Int: \"aaXaa\".trim(\"a\", ~repeat: #true)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "\"abc\".trim(print(\"p\"), ~repeat: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_split_options_support_saved_values_receivers_imports_splices_and_checked_tail_calls(
+) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-split-options.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native string split option checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_split_options_report_contracts_empty_repetition_and_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "String.split(\"abc\", ~start: #false)",
+            "does not accept keyword ~start",
+            "",
+        ),
+        (
+            "\"abc\".split(~all: #true)",
+            "does not accept keyword ~all",
+            "",
+        ),
+        ("\"\".split(1, ~trim: #false)", "expected a string", ""),
+        ("(1).split(~trim: #false)", "expected a string", ""),
+        (
+            "String.split(~trim: #false)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "String.split(\"a\", \"a\", \"a\", ~repeat: #true)",
+            "expected 1 to 2 arguments",
+            "",
+        ),
+        (
+            "\"abc\".split(\"\", ~repeat: #true)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "\"\".split(\"\", ~repeat: #true, ~trim: #false)",
+            "cannot repeat an empty separator",
+            "",
+        ),
+        (
+            "fun f() :: String: \"a\".split(~trim: #false)\nf()",
+            "function result annotation failed",
+            "",
+        ),
+        (
+            "\"abc\".split(print(\"p\"), ~trim: error(\"keyword failed\"))",
+            "keyword failed",
+            "p",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_list_filter_preserves_predicates_imports_identity_splices_and_checked_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-filter.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list filter checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_filter_rejects_invalid_contracts_before_traversal_and_keeps_callback_failures() {
+    for (source, expected, output) in [
+        ("List.filter()", "expected 1 arguments; got 0", ""),
+        ("List.filter(\"abc\")", "expected a list", ""),
+        ("[].filter(1)", "expected 0 arguments; got 1", ""),
+        ("List.filter([], ~keep: #false)", "expected a function", ""),
+        ("[].filter(~skip: fun (a, b): a)", "function accepting 1 argument", ""),
+        ("List.filter([], ~other: math.abs)", "does not accept keyword ~other", ""),
+        ("fun keep(x): print(\"visited\")\n[1].filter(~keep: keep, ~skip: 7)", "expected a function", ""),
+        ("fun keep(x):\n  print(x)\n  if x == 2 | error(\"keep failed\") | #true\n[1, 2, 3].filter(~keep: keep)", "keep failed", "12"),
+        ("fun skip(x):\n  print(x)\n  if x == 2 | error(\"skip failed\") | #false\nList.filter([1, 2, 3], ~skip: skip)", "skip failed", "12"),
+        ("List.filter(print(\"receiver\"), ~keep: print(\"predicate\"))", "expected a list", "receiverpredicate"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_string_from_number_preserves_exactness_specials_imports_and_tail_transfers() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/string-from-number.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native string number formatting checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_string_from_number_rejects_bad_contracts_arities_and_retains_argument_effects() {
+    for (source, expected, output) in [
+        ("String.from_number()", "expected 1 arguments; got 0", ""),
+        (
+            "String.from_number(1, print(\"extra\"))",
+            "expected 1 arguments; got 2",
+            "extra",
+        ),
+        (
+            "String.from_number(print(\"arg\"))",
+            "expected a number",
+            "arg",
+        ),
+        ("String.from_number(\"1\")", "expected a number", ""),
+        (
+            "String.from_number(1, ~radix: print(\"keyword\"))",
+            "does not accept keyword",
+            "keyword",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_function_arity_annotations_preserve_imports_keywords_checked_patterns_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/function-arity.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native function arity annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_function_arity_annotations_reject_mismatches_before_later_effects() {
+    for (source, expected, output) in [
+        ("def f :: Function.of_arity(2) = math.abs\nprint(\"after\")", "Function.of_arity(2)", ""),
+        ("fun use(f :: Function.of_arity(2)): print(\"body\")\nuse(math.abs)", "parameter annotation", ""),
+        ("fun make() :: Function.of_arity(2): math.abs\nmake()", "result annotation", ""),
+        ("fun make() :: Function.of_arity(1):\n  print(\"inside\")\n  error(\"inner failed\")\nmake()", "inner failed", "inside"),
+        ("def f = print(\"operand\") :: Function.of_arity(0)", "Function.of_arity(0)", "operand"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_list_element_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-element-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native list element annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_element_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def xs :: List.of(Int) = [1, 2.0]\nprint(\"after\")",
+            "List.of(Int)",
+            "",
+        ),
+        (
+            "fun use(xs :: NonemptyList.of(Int)): print(\"body\")\nuse([])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: List.of(Int): [1.0]\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: List.of(Int)] = [[1.0]]", "List.of(Int)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: List.of(Int)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+#[test]
+fn native_list_tuple_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-tuple-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native list tuple annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_tuple_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def xs :: List.tuple_of[Int] = [1, 2.0]\nprint(\"after\")",
+            "List.tuple_of[Int]",
+            "",
+        ),
+        (
+            "fun use(xs :: List.tuple_of[Int, String]): print(\"body\")\nuse([])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: List.tuple_of[Int]: [1.0]\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: List.tuple_of[Int]] = [[1.0]]", "List.tuple_of[Int]", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: List.tuple_of[Int]",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_bracket_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bracket-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native bracket annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bracket_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def xs :: [Int] = [1, 2.0]\nprint(\"after\")", "[Int]", ""),
+        (
+            "fun use(xs :: [Int, String]): print(\"body\")\nuse([])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: [Int]: [1.0]\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: [Int]] = [[1.0]]", "[Int]", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: [Int]",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_negated_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/negated-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native negated annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_negated_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def xs :: !Int = 1\nprint(\"after\")", "!(Int)", ""),
+        (
+            "fun use(xs :: ![String]): print(\"body\")\nuse([\"a\"])",
+            "parameter annotation",
+            "",
+        ),
+        ("fun make() :: !Int: 1\nmake()", "result annotation", ""),
+        ("def [part :: !String] = [\"a\"]", "!(String)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: !String",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_binary_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/binary-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native binary annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_binary_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def xs :: Int || String = #false\nprint(\"after\")",
+            "(Int||String)",
+            "",
+        ),
+        (
+            "fun use(xs :: List.of(Int) && NonemptyList): print(\"body\")\nuse([\"a\"])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Int || String: #false\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: Int && Real] = [\"a\"]", "(Int&&Real)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Int && Real",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_box_current_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/box-current-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native box current annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_box_current_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def x :: Box.now_of(Int) = Box(1.0)\nprint(\"after\")", "Box.now_of(Int)", ""),
+        ("fun use(x :: Box.now_of(Int)): print(\"body\")\nuse(Box(\"a\"))", "parameter annotation", ""),
+        ("fun make() :: Box.now_of(Int): Box(\"a\")\nmake()", "result annotation", ""),
+        ("def [x :: Box.now_of(Int)] = [Box(\"a\")]", "Box.now_of(Int)", ""),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Box.now_of(Int)", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_real_bound_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/real-bound-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native real bound annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_real_bound_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Real.above(0) = 0\nprint(\"after\")",
+            "Real.above(0)",
+            "",
+        ),
+        (
+            "fun use(x :: Real.above(0)): print(\"body\")\nuse(-1)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Real.above(0): -1\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Real.above(0)] = [-1]", "Real.above(0)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Real.above(0)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_numeric_interval_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/numeric-interval-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native numeric interval annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_interval_annotations_reject_mismatches_invalid_bounds_and_preserve_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Int.in(0, 2 ~exclusive) = 2\nprint(\"after\")",
+            "Int.in",
+            "",
+        ),
+        (
+            "fun use(x :: Real.in(0 ~exclusive, 1)): print(\"body\")\nuse(0)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Int.in(0, 2): 1.0\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Real.in(0, 1)] = [2]", "Real.in", ""),
+        (
+            "[] is_a List.of(Int.in(0.0, 2))",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "1 :: Any || Int.in(0, #inf)",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "fun tail(n) :: Int.in(0, 2 ~exclusive):\n  if n == 0 | 2 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Real.in(0, 1)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_integer_range_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/integer-range-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native integer range annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_integer_range_annotations_reject_mismatches_invalid_ranges_and_preserve_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Int.in(0 .. 2) = 2\nprint(\"after\")",
+            "Int.in",
+            "",
+        ),
+        (
+            "fun use(x :: Int.in(0 <..)): print(\"body\")\nuse(0)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Int.in(..): 1.0\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Int.in(..= 1)] = [2]", "Int.in", ""),
+        (
+            "[] is_a List.of(Int.in(0.0 ..))",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "1 :: Any || Int.in(.. #inf)",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "[] is_a List.of(Int.in(2 .. 0))",
+            "starting point must be less than or equal",
+            "",
+        ),
+        (
+            "fun tail(n) :: Int.in(0 .. 2):\n  if n == 0 | 2 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Int.in(..)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_immutable_bytes_preserve_binary_output_patterns_imports_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/immutable-bytes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"\0\xff[#\"ab\", #\"\\377\"]\nnative immutable byte-string checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_immutable_bytes_reject_invalid_operations_and_preserve_effects() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nBytes.get(#\"a\", 1)",
+            "index out of range",
+            "before",
+        ),
+        (
+            "Bytes.length(print(\"arg\"))",
+            "expected a byte string",
+            "arg",
+        ),
+        (
+            "fun use(x :: Bytes): print(\"body\")\nuse(\"a\")",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "#\"a\".set(0, print(\"arg\"))",
+            "cannot mutate an immutable byte string",
+            "arg",
+        ),
+        (
+            "fun use(#\"a\"): print(\"body\")\nuse(#\"b\")",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "Function.map(Bytes.get, [])",
+            "expected a function accepting 1 argument",
+            "",
+        ),
+        (
+            "fun tail(n) :: BytesNoNull:\n  if n == 0 | #\"\\0\" | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Bytes",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_byte_literals_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/byte-literals.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte literal checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_byte_literals_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def x :: Byte = 256\nprint(\"after\")", "Byte", ""),
+        (
+            "fun use(x :: Byte): print(\"body\")\nuse(255.0)",
+            "parameter annotation",
+            "",
+        ),
+        ("fun make() :: Byte: -1\nmake()", "result annotation", ""),
+        (
+            "fun use(Byte#\"a\"): print(\"body\")\nuse(97.0)",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "def [Byte#\"a\"] = [98]",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "fun tail(n) :: Byte:\n  if n == 0 | 256 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Byte",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_bytes_conversions_preserve_imports_callbacks_cursors_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-conversions.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte conversion checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_conversions_check_arity_effects_contracts_and_nonlistable_wrappers() {
+    for (source, expected, output) in [
+        (
+            "Bytes.snapshot(print(\"arg\"))",
+            "expected a byte string",
+            "arg",
+        ),
+        ("Bytes.to_list(\"a\")", "expected a byte string", ""),
+        ("Bytes.to_sequence([])", "expected a byte string", ""),
+        (
+            "#\"a\".snapshot(print(\"arg\"))",
+            "expected 0 arguments",
+            "arg",
+        ),
+        (
+            "Bytes.to_list(#\"a\", print(\"arg\"))",
+            "expected 1 argument",
+            "arg",
+        ),
+        (
+            "def x :: Bytes = #\"a\".to_sequence()\nprint(\"after\")",
+            "annotation check failed",
+            "",
+        ),
+        (
+            "Function.map(Bytes.to_sequence, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        ("[& #\"a\".to_sequence()]", "expected a list", ""),
+        ("#\"a\".to_sequence()[0]", "value is not indexable", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.snapshot(make())",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_bytes_text_decoding_preserves_unicode_bounds_imports_callbacks_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-text-decoding.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte text decoding checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_text_decoding_preserves_strict_errors_argument_effects_and_contract_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n#\"é\".utf8_string()\nprint(\"after\")", "not valid UTF-8", "before"),
+        ("#\"a\".latin1_string(#true)", "character or #false", ""),
+        ("#\"ab\".utf8_string(#false, 2, 1)", "slice out of range", ""),
+        ("Bytes.utf8_string(#\"a\", #false, 0, 1, print(\"arg\"))", "expected 1 to 4 arguments", "arg"),
+        ("Bytes.latin1_string(\"a\")", "expected a byte string", ""),
+        ("Bytes.utf8_string(#\"a\", print(\"r\"), print(\"s\"), print(\"e\"))", "character or #false", "rse"),
+        ("Function.map(Bytes.utf8_string, [], [], [], [], [])", "accepting 5 arguments", ""),
+        ("fun tail(n) :: StringNoNull:\n  if n == 0 | #\"\\0\".utf8_string() | tail(n - 1)\ntail(10000)", "result annotation", ""),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.utf8_string(make())", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_bytes_utf8_inspection_preserves_indices_imports_callbacks_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-utf8-inspection.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native UTF-8 inspection checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_utf8_inspection_bounds_results_after_malformed_trailing_bytes() {
+    // Follow the documented slice bounds rather than the reference runtime's
+    // extra end-sentinel result after replacing a malformed trailing byte.
+    let (_temp, binary) = native(
+        r##"
+check #"a\xff".utf8_ref(2, Char"?") ~is #false
+check #"a\xff".utf8_index(2, Char"?") ~is #false
+check #"x\xffy".utf8_ref(1, Char"?", 1, 2) ~is #false
+check #"x\xffy".utf8_index(1, Char"?", 1, 2) ~is #false
+println("native UTF-8 bounds checks passed")
+"##,
+    );
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native UTF-8 bounds checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_utf8_inspection_preserves_skip_contracts_arity_effects_and_result_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n#\"a\".utf8_ref(0.0)", "UTF-8 skip", "before"),
+        ("#\"\".utf8_length(#true)", "character or #false", ""),
+        ("#\"a\".utf8_index(999999999999999999999999999999, #false, 2)", "slice out of range", ""),
+        ("Bytes.utf8_ref(print(\"arg\"), 0)", "expected a byte string", "arg"),
+        ("Function.map(Bytes.utf8_index, [])", "accepting 1 argument", ""),
+        ("fun tail(n) :: Nat:\n  if n == 0 | #\"\\xff\".utf8_length() | tail(n - 1)\ntail(10000)", "result annotation", ""),
+        ("Bytes.utf8_index(#\"a\", 0, #false, 0, 1, print(\"arg\"))", "expected 2 to 5 arguments", "arg"),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.utf8_length(make())", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_mutable_bytes_preserve_aliases_snapshots_live_cursors_imports_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mutable-bytes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native mutable byte checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_mutable_bytes_report_contracts_effects_and_resource_limits() {
+    for (source, expected, output) in [
+        ("Bytes.make(-1)", "nonnegative exact integer", ""),
+        ("Bytes.make(0, 256)", "expected a Byte", ""),
+        ("Bytes.make(16777217)", "16777216 bytes", ""),
+        ("Bytes.from_list([1, 2.0])", "expected a Byte", ""),
+        ("Bytes.from_list(1)", "expected a list", ""),
+        ("Bytes.copy(1)", "expected a byte string", ""),
+        ("Bytes.make(1).set(1, 0)", "index out of range", ""),
+        ("Bytes.set(Bytes.make(1), 0, -1)", "expected a Byte", ""),
+        (
+            "#\"a\".set(0, print(\"effect\"))",
+            "immutable byte string",
+            "effect",
+        ),
+        (
+            "Bytes.make(print(\"one\"), print(\"two\"), print(\"three\"))",
+            "expected 1 to 2 arguments",
+            "onetwothree",
+        ),
+        (
+            "Bytes.make(1).copy(print(\"effect\"))",
+            "expected 0 arguments",
+            "effect",
+        ),
+        (
+            "Function.map(Bytes.set, [], [])",
+            "accepting 2 arguments",
+            "",
+        ),
+        (
+            "def x :: ImmutableBytes = Bytes.make(1)\nprint(\"after\")",
+            "annotation check failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{source}: {error}");
+    }
+}
+
+#[test]
+fn native_mutable_bytes_print_raw_binary_and_readable_nested_values() {
+    let (_temp, binary) = native(
+        r##"def bytes = Bytes.make(2)
+bytes.set(1, 255)
+print(bytes)
+println([bytes])
+"##,
+    );
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"\0\xff[#\"\\000\\377\".copy()]\n");
+    assert!(result.stderr.is_empty());
 }

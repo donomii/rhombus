@@ -1,0 +1,6 @@
+#lang rhombus
+export decode text tail
+fun decode(bytes :: Bytes, replacement = #false) :: String: Bytes.utf8_string(bytes, replacement)
+def text = #"hi \xce\xbb\xf0\x9f\x98\x80"
+fun tail(n, bytes :: ImmutableBytes) :: StringNoNull:
+  if n == 0 | bytes.utf8_string() | tail(n - 1, bytes)

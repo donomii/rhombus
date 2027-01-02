@@ -1,0 +1,32 @@
+#lang rhombus
+import "list-tuple-annotations/support.rhm" as user
+check [] ~is_a List.tuple_of[]
+check [] ~is_a List.tuple_of[Never, ...]
+check [1, "a"] ~is_a List.tuple_of[Int, String]
+check [1] ~is_a List.tuple_of[Int, String, ...]
+check [1, "a", "b"] ~is_a List.tuple_of[Int, String, ...]
+check ([] is_a List.tuple_of[Int, String, ...]) ~is #false
+check ([1, 2] is_a List.tuple_of[Int, String, ...]) ~is #false
+check ([1.0] is_a List.tuple_of[Int]) ~is #false
+check ([1, 2] is_a List.tuple_of[Int]) ~is #false
+check [[1, "a"]] ~is_a List.of(List.tuple_of[Int, String])
+check [[1], []] ~is_a List.tuple_of[NonemptyList.of(Int), List.tuple_of[]]
+check [String.from_int] ~is_a List.tuple_of[Function.of_arity(1, ~radix)]
+check [[1, "a"]] matches [xs :: List.tuple_of[Int, String]] ~is #true
+check user.keep([1]) ~is [1]
+check user.choose([7, "a"]) ~is 7
+check user.choose([7.0, "a"]) ~is #false
+check user.tail(10000, [[1, "a"]]) ~is [[1, "a"]]
+def cell = Box(1)
+def xs :: List.tuple_of[Box] = [cell]
+cell.value := 7
+check xs[0].value ~is 7
+def [part :: List.tuple_of[Int]] = [[1]]
+check part ~is [1]
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  [1, "a"]
+check make() ~is_a List.tuple_of[Int, String]
+check calls ~is 1
+println("native list tuple annotation checks passed")

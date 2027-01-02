@@ -1,0 +1,9 @@
+#lang rhombus
+export keep choose tail
+fun keep(x :: ImmutableBytes) :: Bytes: x
+fun choose(x):
+  match x
+  | [#"a", part :: BytesNoNull]: part
+  | _: #false
+fun tail(n, x :: ImmutableBytes) :: BytesNoNull:
+  if n == 0 | x | tail(n - 1, x)

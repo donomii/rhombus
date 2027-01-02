@@ -1,0 +1,4 @@
+#lang rhombus
+import "user.rhm" as Symbol
+def result = [Symbol.gen(), Symbol.gen(4)]
+export result

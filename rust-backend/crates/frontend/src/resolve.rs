@@ -8,12 +8,18 @@ pub const LIST_PROPERTIES: &[&str] = &["first", "last", "rest"];
 pub const METHODS: &[&str] = &[
     "copy",
     "snapshot",
+    "utf8_string",
+    "latin1_string",
+    "utf8_length",
+    "utf8_ref",
+    "utf8_index",
     "length",
     "get",
     "set",
     "add",
     "reverse",
     "map",
+    "filter",
     "find_index",
     "index",
     "remove",
@@ -67,6 +73,15 @@ pub const METHODS: &[&str] = &[
     "is_whitespace",
     "is_blank",
     "is_iso_control",
+    "is_titlecase",
+    "is_symbolic",
+    "is_punctuation",
+    "is_graphic",
+    "general_category",
+    "is_extended_pictographic",
+    "grapheme_break_property",
+    "foldcase",
+    "titlecase",
 ];
 
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
@@ -411,6 +426,7 @@ impl Resolver<'_> {
                             | "iota"
                             | "to_list"
                             | "map"
+                            | "filter"
                             | "for_each"
                             | "find"
                             | "find_index"
@@ -485,13 +501,48 @@ impl Resolver<'_> {
                     | "is_whitespace"
                     | "is_blank"
                     | "is_iso_control"
+                    | "is_titlecase"
+                    | "is_symbolic"
+                    | "is_punctuation"
+                    | "is_graphic"
+                    | "general_category"
+                    | "is_extended_pictographic"
+                    | "grapheme_break_property"
+                    | "foldcase"
+                    | "upcase"
+                    | "downcase"
+                    | "titlecase"
             ),
-            "Symbol" => member == "from_string",
+            "Symbol" => matches!(
+                member,
+                "from_string" | "uninterned_from_string" | "unreadable_from_string" | "gen"
+            ),
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
+            "Bytes" => matches!(
+                member,
+                "make"
+                    | "from_list"
+                    | "copy"
+                    | "set"
+                    | "length"
+                    | "get"
+                    | "snapshot"
+                    | "to_list"
+                    | "to_sequence"
+                    | "utf8_string"
+                    | "latin1_string"
+                    | "utf8_length"
+                    | "utf8_ref"
+                    | "utf8_index"
+            ),
+            "ReadableString" => member == "to_string",
             "String" => matches!(
                 member,
                 "make"
                     | "from_int"
+                    | "from_number"
+                    | "to_string"
+                    | "snapshot"
                     | "from_list"
                     | "join"
                     | "replace"
@@ -499,6 +550,7 @@ impl Resolver<'_> {
                     | "trim"
                     | "upcase"
                     | "downcase"
+                    | "foldcase"
                     | "normalize_nfc"
                     | "normalize_nfd"
                     | "normalize_nfkc"
@@ -590,6 +642,25 @@ impl Resolver<'_> {
                     }
                     pending.push(inner);
                 }
+                PatternKind::Range {
+                    qualified,
+                    elements,
+                    ..
+                } => {
+                    if *qualified
+                        && self
+                            .scopes
+                            .iter()
+                            .rev()
+                            .any(|scope| scope.contains_key("Range"))
+                    {
+                        return Err(Diagnostic::new(
+                            pattern.span,
+                            "Range patterns require the unshadowed built-in Range prefix",
+                        ));
+                    }
+                    pending.extend(elements.iter().rev());
+                }
                 PatternKind::QualifiedList(inner) => {
                     if self
                         .scopes
@@ -628,7 +699,71 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+    fn annotation(&self, mut name: &str, span: Span) -> Result<(), Diagnostic> {
+        loop {
+            let unary = [("List", "of"), ("NonemptyList", "of"), ("Box", "now_of")]
+                .into_iter()
+                .find_map(|(root, member)| {
+                    name.strip_prefix(&format!("{root}.{member}("))
+                        .and_then(|inner| inner.strip_suffix(')'))
+                        .map(|inner| (root, inner))
+                });
+            let Some((root, inner)) = unary else {
+                break;
+            };
+            self.annotation(root, span)?;
+            name = inner;
+        }
+        if let Some((left, right, _)) = annotation_binary_parts(name) {
+            self.annotation(left, span)?;
+            return self.annotation(right, span);
+        }
+        if let Some(inner) = name.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
+            return self.annotation(inner, span);
+        }
+        if let Some(fields) = name
+            .strip_prefix("List.tuple_of[")
+            .or_else(|| name.strip_prefix('['))
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            if name.starts_with("List.") {
+                self.annotation("List", span)?;
+            }
+            let mut depth = 0;
+            let mut start = 0;
+            for (i, ch) in fields
+                .char_indices()
+                .chain(std::iter::once((fields.len(), ',')))
+            {
+                match ch {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    ',' if depth == 0 => {
+                        let field = &fields[start..i];
+                        if !field.is_empty() && field != "..." {
+                            self.annotation(field, span)?;
+                        }
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
+        let name = if name.starts_with("Real.in(") {
+            "Real"
+        } else if name.starts_with("Int.in(") {
+            "Int"
+        } else if name.starts_with("Function.of_arity(") {
+            "Function"
+        } else if ["at_least", "above", "below", "at_most"]
+            .iter()
+            .any(|method| name.starts_with(&format!("Real.{method}(")))
+        {
+            "Real"
+        } else {
+            name
+        };
         if !PRIMITIVE_ANNOTATIONS.contains(&name) {
             return Err(Diagnostic::new(span, "unsupported primitive annotation"));
         }
@@ -855,4 +990,25 @@ impl Resolver<'_> {
         self.depth -= 1;
         Ok(())
     }
+}
+
+// Compiler descriptors enclose every binary node, so only an operator at the
+// outermost level separates its two already-canonical child descriptors.
+fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0_i32;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '&' | '|' if depth == 0 => {
+                let and = ch == '&';
+                if inner[i..].starts_with(if and { "&&" } else { "||" }) {
+                    return Some((&inner[..i], &inner[i + 2..], and));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

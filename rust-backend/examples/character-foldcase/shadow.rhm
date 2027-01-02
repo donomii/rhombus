@@ -1,0 +1,4 @@
+#lang rhombus
+import "user.rhm" as Char
+def result = Char.foldcase(4)
+export result

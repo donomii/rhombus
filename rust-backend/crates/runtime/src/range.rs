@@ -3,13 +3,48 @@ use crate::{arity, number::Number, Error, Result, Site, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::ToPrimitive;
-use std::{fmt, rc::Rc};
+use std::{cell::RefCell, fmt, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Range {
     start: BigInt,
     end: Option<BigInt>,
     inclusive: bool,
+}
+
+/// Constructor shapes supported by the closed native range binding forms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
+}
+
+/// Match represented bounds, without canonicalizing endpoints or iterating.
+pub fn try_destructure_range(value: &Value, kind: RangePatternKind) -> Option<Vec<Value>> {
+    let Value::Range(range) = value else {
+        return None;
+    };
+    let matches = match kind {
+        RangePatternKind::FromTo => range.end.is_some() && !range.inclusive,
+        RangePatternKind::FromToInclusive => range.end.is_some() && range.inclusive,
+        RangePatternKind::From => range.end.is_none(),
+    };
+    if !matches {
+        return None;
+    }
+    let exact = |n: &BigInt| Value::Number(Number::Exact(BigRational::from_integer(n.clone())));
+    let mut fields = vec![exact(&range.start)];
+    if let Some(end) = &range.end {
+        fields.push(exact(end));
+    }
+    Some(fields)
+}
+
+pub fn destructure_range(value: Value, kind: RangePatternKind, site: Site) -> Result<Vec<Value>> {
+    try_destructure_range(&value, kind).ok_or_else(|| {
+        Error::new("binding pattern expected the matching range constructor shape").at(site)
+    })
 }
 
 fn integer(value: &Value) -> Result<BigInt> {
@@ -276,11 +311,32 @@ pub(crate) fn list_sequence(values: Rc<Vec<Value>>) -> Value {
     Value::ListSequence(Rc::new(ListSequence { values }))
 }
 
+/// Identity-bearing reusable wrapper retaining shared binary storage.
+pub struct BytesSequence {
+    bytes: Value,
+}
+
+pub(crate) fn bytes_sequence(bytes: Rc<Vec<u8>>) -> Value {
+    Value::BytesSequence(Rc::new(BytesSequence {
+        bytes: Value::Bytes(bytes),
+    }))
+}
+
+pub(crate) fn mutable_bytes_sequence(bytes: Rc<RefCell<Vec<u8>>>) -> Value {
+    Value::BytesSequence(Rc::new(BytesSequence {
+        bytes: Value::MutableBytes(bytes),
+    }))
+}
+
 pub struct Sequence {
     state: State,
 }
 
 enum State {
+    Bytes {
+        bytes: Value,
+        index: usize,
+    },
     String {
         text: Rc<str>,
         byte: usize,
@@ -295,11 +351,13 @@ enum State {
     },
 }
 
-/// Retain shared immutable source storage, with an independent cursor for each
+/// Retain shared source storage, with an independent cursor for each
 /// loop evaluation. Ranges never allocate an intermediate list or narrow bounds.
 pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
+            bytes @ (Value::Bytes(_) | Value::MutableBytes(_)) => State::Bytes { bytes, index: 0 },
+            Value::BytesSequence(sequence) => State::Bytes { bytes: sequence.bytes.clone(), index: 0 },
             Value::List(values) => State::List { values, index: 0 },
             Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },
@@ -316,7 +374,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
                 sequence,
             },
             _ => return Err(Error::new(
-                "for expected a list, string or range sequence; other sequence types are not implemented",
+                "for expected a list, string, byte string or range sequence; other sequence types are not implemented",
             )
             .at(site)),
         };
@@ -327,6 +385,11 @@ impl Iterator for Sequence {
     type Item = Value;
     fn next(&mut self) -> Option<Value> {
         match &mut self.state {
+            State::Bytes { bytes, index } => {
+                let value = *bytes.as_bytes().unwrap().get(*index)?;
+                *index += 1;
+                Some(Value::Number(Number::integer(usize::from(value))))
+            }
             State::String { text, byte } => {
                 // The offset starts at zero and advances by complete UTF-8
                 // scalars only, keeping every cursor position on a boundary.
