@@ -8486,3 +8486,54 @@ fn native_bytes_conversions_check_arity_effects_contracts_and_nonlistable_wrappe
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bytes_text_decoding_preserves_unicode_bounds_imports_callbacks_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-text-decoding.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte text decoding checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_text_decoding_preserves_strict_errors_argument_effects_and_contract_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n#\"é\".utf8_string()\nprint(\"after\")", "not valid UTF-8", "before"),
+        ("#\"a\".latin1_string(#true)", "character or #false", ""),
+        ("#\"ab\".utf8_string(#false, 2, 1)", "slice out of range", ""),
+        ("Bytes.utf8_string(#\"a\", #false, 0, 1, print(\"arg\"))", "expected 1 to 4 arguments", "arg"),
+        ("Bytes.latin1_string(\"a\")", "expected a byte string", ""),
+        ("Bytes.utf8_string(#\"a\", print(\"r\"), print(\"s\"), print(\"e\"))", "character or #false", "rse"),
+        ("Function.map(Bytes.utf8_string, [], [], [], [], [])", "accepting 5 arguments", ""),
+        ("fun tail(n) :: StringNoNull:\n  if n == 0 | #\"\\0\".utf8_string() | tail(n - 1)\ntail(10000)", "result annotation", ""),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.utf8_string(make())", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

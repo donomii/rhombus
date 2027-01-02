@@ -2,6 +2,7 @@
 pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
+mod bytes;
 mod character;
 mod fold_data;
 mod grapheme_data;
@@ -420,6 +421,7 @@ impl Value {
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 "Symbol.gen" => Some((0, Some(1))),
+                "Bytes.utf8_string" | "Bytes.latin1_string" => Some((1, Some(4))),
                 _ => None,
             },
             _ => None,
@@ -756,6 +758,8 @@ impl<'a> Runtime<'a> {
                 ("snapshot", "Bytes.snapshot"),
                 ("to_list", "Bytes.to_list"),
                 ("to_sequence", "Bytes.to_sequence"),
+                ("utf8_string", "Bytes.utf8_string"),
+                ("latin1_string", "Bytes.latin1_string"),
             ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
@@ -1153,9 +1157,18 @@ impl<'a> Runtime<'a> {
                 }
                 Ok(Value::Void)
             }
-            "Bytes.length" | "Bytes.get" | "Bytes.snapshot" | "Bytes.to_list"
-            | "Bytes.to_sequence" => {
-                arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
+            "Bytes.length"
+            | "Bytes.get"
+            | "Bytes.snapshot"
+            | "Bytes.to_list"
+            | "Bytes.to_sequence"
+            | "Bytes.utf8_string"
+            | "Bytes.latin1_string" => {
+                if matches!(name, "Bytes.utf8_string" | "Bytes.latin1_string") {
+                    arity_range(&args, 1, 4)?;
+                } else {
+                    arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
+                }
                 let Value::Bytes(_) = &args[0] else {
                     return Err(Error::new("Bytes operation expected a byte string"));
                 };
@@ -1703,6 +1716,9 @@ impl<'a> Runtime<'a> {
                     ),
                 });
             }
+        }
+        if let Some(result) = bytes::method(&receiver, name, &args) {
+            return result;
         }
         if name == "copy" || (name == "snapshot" && !matches!(receiver, Value::String(_))) {
             arity(&args, 0)?;

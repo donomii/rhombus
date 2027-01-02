@@ -4943,7 +4943,7 @@ Raw literal characters must have code points 0–255 and contribute that byte
 directly: `#"é"` contains 233, while `#"\xc3\xa9"` contains the UTF-8 bytes
 for é. This also corrects the earlier single-byte reader's non-ASCII behavior.
 
-Mutable constructors, mutation, append/concatenation, copying, codecs,
+Mutable constructors, mutation, append/concatenation, copying, locale decoding,
 general sequence protocols and static information
 remain unsupported. `.set` rejects immutable byte strings after evaluating its
 arguments. No dependencies or runtime source files are added.
@@ -4978,7 +4978,7 @@ The three namespace functions are first-class unary callbacks, respect lexical
 and module-prefix shadowing, and preserve ordinary argument effects, arity
 validation and source-located contract errors. Existing checked parameters and
 deferred tail-call results accept byte or sequence values as appropriate.
-Mutable byte creation and copy/append operations, `Bytes.from_list`, codecs,
+Mutable byte creation and copy/append operations, `Bytes.from_list`, locale decoding,
 general Sequenceable protocols and static information remain gaps. Existing
 string and box snapshot behavior is retained.
 
@@ -4990,3 +4990,47 @@ wrapper identity and fused cursor exhaustion. Public technical reference:
 [Rhombus Bytes methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
 under the component MIT/Apache-2.0 dual license. No source copied, dependencies
 added or Scheme/Racket compiler/build/runtime execution path introduced.
+
+### Explicit UTF-8 and Latin-1 byte decoding
+
+`bytes.utf8_string()` decodes a byte string as UTF-8 and rejects malformed input
+by default. `bytes.latin1_string()` maps each byte directly to the same Unicode
+code point. `Bytes.utf8_string(bytes, ...)` and `Bytes.latin1_string(bytes, ...)`
+provide first-class namespace equivalents. Both accept three optional positional
+arguments after the receiver: a replacement character or `#false`, a starting
+byte index (default 0), and an exclusive ending byte index (default byte length).
+Replacement and index arguments are validated even when decoding an empty slice.
+
+```rhombus
+check #"hi \316\273".utf8_string() ~is "hi λ"
+check #"\377".utf8_string(Char"?") ~is "?"
+check Bytes.latin1_string(#"\377") ~is "ÿ"
+check #"x\316\273y".utf8_string(#false, 1, 3) ~is "λ"
+```
+
+UTF-8 replacement operates on each invalid byte, including separate bytes in
+truncated sequences or encoded surrogates; valid sequences preserve every
+Unicode scalar without normalization. Byte bounds may split encoded characters,
+which are then handled by the same strict/replacement rule. Unselected bytes are
+never decoded. Latin-1 accepts all 256 byte values. Replacement may be any
+character, including zero or a supplementary scalar. Generic `to_string` retains
+its existing replacement behavior.
+
+The native decoded-result budget is 16,777,216 UTF-8 bytes, shared with existing
+string construction operations. Final decoded length is checked before allocation,
+including replacement expansion and Latin-1 expansion. Large inputs with small
+selected slices remain valid. This budget is an implementation resource limit,
+not a public language restriction. Argument effects, exact natural index checks,
+source locations, import shadowing, callback arity 1–4 and deferred checked tail
+returns follow the existing native call semantics.
+
+Locale decoding, UTF-8 length/ref/index inspection, string-to-byte encoders,
+mutable byte creation and the full Bytes API remain gaps. No dependency is added;
+the new Rust decoder module is embedded in native compiler output.
+
+Shared native/reference fixture: `examples/bytes-text-decoding.rhm`, covering
+malformed byte classes, zero/supplementary replacements, sliced UTF-8, all 256
+Latin-1 values, saved callbacks, imports and 10,000 checked tail transfers.
+Public reference: [Rhombus Bytes decoding methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied and no
+Scheme/Racket compiler/build/runtime execution path introduced.

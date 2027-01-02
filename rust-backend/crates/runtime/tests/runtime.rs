@@ -11448,3 +11448,185 @@ fn bytes_conversion_namespace_contracts_arity_and_module_shadowing_are_checked()
         assert!(rt.member(module, name, SITE).unwrap().equals(&n("9")));
     }
 }
+
+#[test]
+fn byte_text_decoders_preserve_unicode_and_replace_each_invalid_utf8_byte() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (input, expected) in [
+        (b"a\0b".to_vec(), "a\0b"),
+        ("λ😀e\u{301}".as_bytes().to_vec(), "λ😀e\u{301}"),
+        (vec![0xe2, 0x82], "??"),
+        (vec![0xed, 0xa0, 0x80], "???"),
+        (vec![0xc0, 0xaf], "??"),
+        (vec![0xf4, 0x90, 0x80, 0x80], "????"),
+        (vec![0xe2, 0x28, 0xa1], "?(?"),
+    ] {
+        let bytes = Value::bytes(input);
+        let result = rt
+            .method(bytes.clone(), "utf8_string", vec![Value::Char('?')], SITE)
+            .unwrap();
+        assert!(result.equals(&Value::string(expected)));
+        let result = rt
+            .call(
+                Value::Builtin("Bytes.utf8_string"),
+                vec![bytes, Value::Char('?')],
+                SITE,
+            )
+            .unwrap();
+        assert!(result.equals(&Value::string(expected)));
+    }
+    let bytes = Value::bytes((0..=255).collect());
+    let expected: String = (0..=255u8).map(char::from).collect();
+    for result in [
+        rt.method(bytes.clone(), "latin1_string", vec![], SITE)
+            .unwrap(),
+        rt.call(Value::Builtin("Bytes.latin1_string"), vec![bytes], SITE)
+            .unwrap(),
+    ] {
+        assert!(result.equals(&Value::string(&expected)));
+    }
+    assert!(rt
+        .method(
+            Value::bytes(vec![255]),
+            "utf8_string",
+            vec![Value::Char('😀')],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::string("😀")));
+    assert!(rt
+        .method(
+            Value::bytes(vec![255]),
+            "utf8_string",
+            vec![Value::Char('\0')],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::string("\0")));
+}
+
+#[test]
+fn byte_decoding_checks_byte_bounds_replacements_arity_and_strict_utf8() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::bytes(vec![255, 0xce, 0xbb, 255]);
+    assert!(rt
+        .method(
+            bytes.clone(),
+            "utf8_string",
+            vec![Value::Bool(false), n("1"), n("3")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::string("λ")));
+    assert!(rt
+        .method(
+            bytes.clone(),
+            "utf8_string",
+            vec![Value::Bool(false), n("4")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::string("")));
+    for name in ["utf8_string", "latin1_string"] {
+        for args in [
+            vec![Value::Bool(true)],
+            vec![n("0")],
+            vec![Value::string("?")],
+            vec![Value::Bool(false), n("-1")],
+            vec![Value::Bool(false), n("1.0")],
+            vec![Value::Bool(false), n("1/2")],
+            vec![Value::Bool(false), n("999999999999999999999999999999")],
+            vec![Value::Bool(false), n("3"), n("2")],
+            vec![Value::Bool(false), n("0"), n("5")],
+            vec![Value::Bool(false), n("0"), n("0"), n("0")],
+        ] {
+            let error = rt
+                .method(bytes.clone(), name, args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+    }
+    for invalid in [
+        vec![255],
+        vec![0xe2, 0x82],
+        vec![0xed, 0xa0, 0x80],
+        vec![0xc0, 0xaf],
+    ] {
+        assert!(rt
+            .method(Value::bytes(invalid), "utf8_string", vec![], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("not valid UTF-8"));
+    }
+    for name in ["Bytes.utf8_string", "Bytes.latin1_string"] {
+        let function = Value::Builtin(name);
+        for count in 1..=4 {
+            assert!(annotation_matches(&function, &format!("Function.of_arity({count})")).unwrap());
+        }
+        for count in [0, 5] {
+            assert!(
+                !annotation_matches(&function, &format!("Function.of_arity({count})")).unwrap()
+            );
+        }
+        for args in [
+            vec![],
+            vec![Value::string("a")],
+            vec![Value::bytes(vec![]); 5],
+        ] {
+            assert!(rt.call(function.clone(), args, SITE).is_err());
+        }
+    }
+}
+
+#[test]
+fn byte_decoding_preflights_decoded_output_budget_and_ignores_unselected_bytes() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let limit = 16 * 1024 * 1024;
+    let bytes = Value::bytes(vec![b'a'; limit + 1]);
+    assert!(rt
+        .method(bytes.clone(), "utf8_string", vec![], SITE)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("current limit"));
+    let result = rt
+        .method(
+            bytes.clone(),
+            "utf8_string",
+            vec![Value::Bool(false), n("1")],
+            SITE,
+        )
+        .unwrap();
+    assert!(matches!(result, Value::String(ref text) if text.len() == limit));
+    let result = rt
+        .method(
+            bytes,
+            "latin1_string",
+            vec![Value::Bool(false), n(&limit.to_string())],
+            SITE,
+        )
+        .unwrap();
+    assert!(result.equals(&Value::string("a")));
+    for (name, count, replacement) in [
+        ("latin1_string", limit / 2 + 1, Value::Bool(false)),
+        ("utf8_string", limit / 4 + 1, Value::Char('😀')),
+    ] {
+        let error = rt
+            .method(
+                Value::bytes(vec![255; count]),
+                name,
+                vec![replacement],
+                SITE,
+            )
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("16777216 UTF-8 bytes"), "{error}");
+    }
+}

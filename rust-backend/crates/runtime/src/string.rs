@@ -9,7 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 const MAX_CONSTRUCTION_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SPLIT_FIELDS: usize = 1_000_000;
 
-fn construction_length(length: Option<usize>) -> Result<usize> {
+pub(crate) fn construction_length(length: Option<usize>) -> Result<usize> {
     length
         .filter(|&length| length <= MAX_CONSTRUCTION_BYTES)
         .ok_or_else(|| {
@@ -17,7 +17,7 @@ fn construction_length(length: Option<usize>) -> Result<usize> {
         })
 }
 
-fn construction_storage(bytes: usize) -> Result<String> {
+pub(crate) fn construction_storage(bytes: usize) -> Result<String> {
     let mut text = String::new();
     text.try_reserve_exact(bytes)
         .map_err(|_| Error::new("could not allocate string construction storage"))?;

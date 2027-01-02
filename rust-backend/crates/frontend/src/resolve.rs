@@ -8,6 +8,8 @@ pub const LIST_PROPERTIES: &[&str] = &["first", "last", "rest"];
 pub const METHODS: &[&str] = &[
     "copy",
     "snapshot",
+    "utf8_string",
+    "latin1_string",
     "length",
     "get",
     "set",
@@ -515,7 +517,13 @@ impl Resolver<'_> {
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "Bytes" => matches!(
                 member,
-                "length" | "get" | "snapshot" | "to_list" | "to_sequence"
+                "length"
+                    | "get"
+                    | "snapshot"
+                    | "to_list"
+                    | "to_sequence"
+                    | "utf8_string"
+                    | "latin1_string"
             ),
             "ReadableString" => member == "to_string",
             "String" => matches!(

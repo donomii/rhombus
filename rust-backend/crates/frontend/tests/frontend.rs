@@ -4962,3 +4962,25 @@ check #"a".snapshot().to_list() ~is [97]
         assert!(check(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn byte_text_decoders_resolve_optional_saved_callbacks_and_module_shadowing() {
+    check(
+        r##"def decode = Bytes.utf8_string
+check decode(#"a") ~is "a"
+check Bytes.latin1_string(#"é", #false, 0, 1) ~is "é"
+check Function.map(decode, [#"a"]) ~is ["a"]
+check #"a".utf8_string() ~is "a"
+"##,
+    )
+    .unwrap();
+    check("import \"user.rhm\" as Bytes\nBytes.utf8_string(1)\nBytes.latin1_string(1)").unwrap();
+    for source in [
+        "Bytes.utf8_string(missing)",
+        "Bytes.latin1_string(missing)",
+        "Bytes.locale_string(1)",
+        "Bytes.utf8_length(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
