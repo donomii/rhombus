@@ -1,0 +1,11 @@
+#lang rhombus
+export keep
+export choose
+export tail
+fun keep(x :: Box.now_of(Int || String)) :: Box.now_of(Int || String): x
+fun choose(x):
+  match x
+  | (part :: Box.now_of(Int)): part.value
+  | _: #false
+fun tail(n, x) :: Box.now_of(Int):
+  if n == 0 | x | tail(n - 1, x)

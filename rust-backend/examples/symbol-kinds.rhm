@@ -1,0 +1,57 @@
+#lang rhombus
+import "symbol-kinds/support.rhm" as user
+import "symbol-kinds/shadow.rhm" as shadow
+check shadow.result ~is [5, 6]
+for (name in ["", "ready", "λ🙂", "é", "e\u0301", "a\0b", "~name", "a b"]):
+  def ordinary = Symbol.from_string(name)
+  def unique = user.unique(name)
+  def hidden = user.hidden(name)
+  check unique == unique ~is #true
+  check unique <= unique ~is #true
+  check hidden >= hidden ~is #true
+  check unique == user.unique(name) ~is #false
+  check hidden == user.hidden(name) ~is #true
+  check unique == hidden ~is #false
+  check hidden == ordinary ~is #false
+  check unique == ordinary ~is #false
+  for (s in [ordinary, unique, hidden]):
+    check s ~is_a Symbol
+    check s is_a Keyword ~is #false
+    check to_string(s) ~is name
+    check s +& "!" ~is name +& "!"
+    check Keyword.from_symbol(s) ~is Keyword.from_string(name)
+    check s <= ordinary ~is (s == ordinary)
+    check s >= ordinary ~is (s == ordinary)
+    check s < ordinary ~is #false
+    check s > ordinary ~is #false
+    check user.identity(s) ~is s
+    check [s] ~is [user.identity(s)]
+    check Function.black_box(s) ~is s
+  check unique in [hidden, ordinary] ~is #false
+  check unique in [hidden, unique] ~is #true
+  check [unique, unique, hidden].remove(unique) ~is [unique, hidden]
+  check Box(unique).snapshot() ~is Box(unique).snapshot()
+  check Box(hidden).snapshot() ~is Box(user.hidden(name)).snapshot()
+  check [unique] == [user.unique(name)] ~is #false
+check user.hidden("é") == user.hidden("e\u0301") ~is #false
+check [user.unique("b"), user.hidden("a"), #'c].sort(fun (a, b): a < b).map(to_string) ~is ["a", "b", "c"]
+def u = user.unique("ready")
+def h = user.hidden("ready")
+check u matches #'ready ~is #false
+check h matches #'ready ~is #false
+check u matches (_ :: Symbol) ~is #true
+check h matches (_ :: Symbol) ~is #true
+fun classify(s):
+  match s
+  | #'ready: "ordinary"
+  | _: "different"
+check classify(u) ~is "different"
+check classify(h) ~is "different"
+check classify(#'ready) ~is "ordinary"
+check Function.map(user.unique, []) ~is []
+check [].map(user.hidden) ~is []
+check (Keyword.from_symbol compose user.unique)("ready") ~is #'~ready
+check Symbol.unreadable_from_string(& ["ready"]) ~is h
+check user.tail(10000, u) ~is u
+check user.tail(10000, h) ~is h
+println("native symbol kind checks passed")

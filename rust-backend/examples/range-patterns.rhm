@@ -1,0 +1,40 @@
+#lang rhombus
+import "range-patterns/support.rhm" as user
+def Range.from_to(start :: Int, end :: Int) = 1..4
+check [start, end] ~is [1, 4]
+def Range.from_to_inclusive(mutable low, high,) = -2..=5
+low := 0
+check [low, high] ~is [0, 5]
+def Range.from(origin :: Int,) = -7..
+check origin ~is -7
+check user.bounds(3..6) ~is [3, 6]
+check user.bounds(3..=6) ~is [3, 6]
+check user.bounds(3..) ~is [3]
+check user.bounds(1) ~is []
+check (0..=2) matches Range.from_to(_, _) ~is #false
+check (0..3) matches Range.from_to_inclusive(_, _) ~is #false
+check (0..) matches Range.from_to(_, _) ~is #false
+check (0..3) matches Range.from(_) ~is #false
+check [] matches Range.from(_) ~is #false
+check (0..0) matches Range.from_to(0, 0) ~is #true
+check (0..=0) matches Range.from_to_inclusive(0, 0) ~is #true
+check (1..3) !matches Range.from_to(0, _) ~is #true
+check (1..3) matches Range.from_to(_ :: String, _) ~is #false
+def huge = 10 ** 400
+def Box([Range.from_to(a, b), Range.from(c)]) = Box([huge..huge + 2, huge..])
+check [a, b, c] ~is [huge, huge + 2, huge]
+fun local(r):
+  let Range.from_to(a, b) = r
+  b - a
+check local(2..5) ~is 3
+fun defaults(Range.from_to(a, b), result = b - a): result
+check defaults(3..8) ~is 5
+fun packed(& [Range.from(n)]): n
+check packed(9..) ~is 9
+check Function.map(local, [1..3, 5..9]) ~is [2, 4]
+check (for List (Range.from_to(a, b) in [1..3, 5..9]): b - a) ~is [2, 4]
+check (for fold(Range.from_to(a, b) = 0..1) (n in [1, 2, 3]): a..b + n) ~is (0..7)
+fun tail(n, Range.from_to(a, b)) :: Int:
+  if n == 0 | b - a | tail(n - 1, a..b)
+check tail(10000, 1..4) ~is 3
+println("native range pattern checks passed")

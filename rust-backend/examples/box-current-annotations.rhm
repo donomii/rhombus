@@ -1,0 +1,36 @@
+#lang rhombus
+import "box-current-annotations/support.rhm" as user
+check Box(1) ~is_a Box.now_of(Int)
+check (Box(1.0) is_a Box.now_of(Int)) ~is #false
+check Box("a") ~is_a Box.now_of(Int || String)
+check (1 is_a Box.now_of(Any)) ~is #false
+check Box([1, "a"]) ~is_a Box.now_of(List.of(Int || String))
+check [Box(1), Box("a")] ~is_a List.of(Box.now_of(!Boolean))
+check Box(String.from_int) ~is_a Box.now_of(Function.of_arity(1, ~radix))
+check [Box(1)] matches [x :: Box.now_of(Int)] ~is #true
+check [Box("a")] matches [x :: Box.now_of(Int)] ~is #false
+check user.keep(Box(1)).value ~is 1
+check user.choose(Box(1)) ~is 1
+check user.choose(Box("a")) ~is #false
+check user.tail(10000, Box(7)).value ~is 7
+def original :: Box.now_of(Int) = Box(1)
+def alias :: Box.now_of(Int) = original
+def frozen = original.snapshot()
+alias.value := "changed"
+check original.value ~is "changed"
+check original ~is_a Box.now_of(String)
+check (original is_a Box.now_of(Int)) ~is #false
+check frozen ~is_a ImmutableBox && Box.now_of(Int)
+def [part :: Box.now_of(Int)] = [Box(3)]
+check part.value ~is 3
+def recursive = Box(0)
+recursive.value := recursive
+check recursive ~is_a Box.now_of(Box.now_of(Box))
+recursive.value := 0
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  Box(1)
+check make() ~is_a Box.now_of(Int)
+check calls ~is 1
+println("native box current annotation checks passed")

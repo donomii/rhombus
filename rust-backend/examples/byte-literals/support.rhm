@@ -1,0 +1,10 @@
+#lang rhombus
+export keep choose tail only_a
+fun keep(x :: Byte) :: Byte: x
+fun choose(x):
+  match x
+  | [Byte#"a", part :: Byte]: part
+  | _: #false
+fun tail(n, x :: Byte) :: Byte:
+  if n == 0 | x | tail(n - 1, x)
+fun only_a(Byte#"a"): 97

@@ -1,0 +1,3 @@
+#lang rhombus
+export from_number
+fun from_number(n): "shadow"

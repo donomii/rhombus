@@ -133,6 +133,7 @@ impl Generator {
             Literal::Keyword(value) => format!("Value::keyword({value:?})"),
             Literal::Char(value) => format!("Value::Char({value:?})"),
             Literal::String(value) => format!("Value::string({value:?})"),
+            Literal::Bytes(value) => format!("Value::bytes(vec!{value:?})"),
             Literal::Bool(value) => format!("Value::Bool({value})"),
             Literal::Void => "Value::Void".into(),
         }
@@ -156,6 +157,54 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::Annotated {
+                pattern,
+                annotation,
+            } => {
+                if probe {
+                    let checked = self.temp();
+                    writeln!(out, "let {checked} = {value};").unwrap();
+                    writeln!(out, "if !annotation_matches(&{checked}, {:?}).map_err(|e| e.at({}))? {{ return Ok(None); }}", annotation.name, self.site(annotation.span)).unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                } else {
+                    let checked = self.temp();
+                    writeln!(
+                        out,
+                        "let {checked} = check_annotation({value}, {:?}, {})?;",
+                        annotation.name,
+                        self.site(annotation.span)
+                    )
+                    .unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                }
+            }
+            PatternKind::Range { kind, elements, .. } => {
+                let parts = self.temp();
+                if probe {
+                    writeln!(out, "let Some({parts}) = range::try_destructure_range(&({value}), range::RangePatternKind::{kind:?}) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(out, "let {parts} = range::destructure_range({value}, range::RangePatternKind::{kind:?}, {})?;", self.site(pattern.span)).unwrap();
+                }
+                for (index, element) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    writeln!(out, "let {field} = {parts}[{index}].clone();").unwrap();
+                    self.pattern_checks(element, field, out, bindings, probe);
+                }
+            }
+            PatternKind::Box(inner_pattern) => {
+                let inner = self.temp();
+                if probe {
+                    writeln!(out, "let Some({inner}) = try_destructure_box(&({value})) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "let {inner} = destructure_box({value}, {})?;",
+                        self.site(pattern.span)
+                    )
+                    .unwrap();
+                }
+                self.pattern_checks(inner_pattern, inner, out, bindings, probe);
+            }
             PatternKind::QualifiedList(pattern) => {
                 self.pattern_checks(pattern, value, out, bindings, probe)
             }
@@ -619,16 +668,28 @@ impl Generator {
         let site = self.site(expr.span);
         match &expr.kind {
             ExprKind::Call { function, args } => {
-                let (function, args) = self.call_inputs(function, args, out);
-                format!("Step::TailCall {{ function: {function}, args: {args}, site: {site} }}")
+                if args.iter().any(|arg| arg.keyword.is_some()) {
+                    let (function, args, keywords) = self.keyword_call_inputs(function, args, out);
+                    format!("Step::KeywordTailCall {{ function: {function}, args: {args}, keywords: {keywords}, site: {site} }}")
+                } else {
+                    let (function, args) = self.call_inputs(function, args, out);
+                    format!("Step::TailCall {{ function: {function}, args: {args}, site: {site} }}")
+                }
             }
             ExprKind::Method {
                 receiver,
                 name,
                 args,
             } => {
-                let (receiver, member, args) = self.method_inputs(receiver, name, args, &site, out);
-                format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
+                if args.iter().any(|arg| arg.keyword.is_some()) {
+                    let (receiver, member, args, keywords) =
+                        self.keyword_method_inputs(receiver, name, args, &site, out);
+                    format!("if let Some(function) = {member} {{ Step::KeywordTailCall {{ function, args: {args}, keywords: {keywords}, site: {site} }} }} else {{ Step::Return(rt.method_keywords({receiver}, {name:?}, {args}, {keywords}, {site})?) }}")
+                } else {
+                    let (receiver, member, args) =
+                        self.method_inputs(receiver, name, args, &site, out);
+                    format!("if let Some(function) = {member} {{ Step::TailCall {{ function, args: {args}, site: {site} }} }} else {{ Step::Return(rt.method({receiver}, {name:?}, {args}, {site})?) }}")
+                }
             }
             ExprKind::Match {
                 target,
@@ -705,6 +766,7 @@ impl Generator {
             ExprKind::Keyword(value) => format!("Value::keyword({value:?})"),
             ExprKind::Char(value) => format!("Value::Char({value:?})"),
             ExprKind::String(s) => format!("Value::string({s:?})"),
+            ExprKind::Bytes(bytes) => format!("Value::bytes(vec!{bytes:?})"),
             ExprKind::Bool(b) => format!("Value::Bool({b})"),
             ExprKind::Void => "Value::Void".into(),
             ExprKind::Name(s) => format!("rt.get(env, {s:?}, {site})?"),
@@ -777,16 +839,28 @@ impl Generator {
                 }
             }
             ExprKind::Call { function, args } => {
-                let (function, args) = self.call_inputs(function, args, out);
-                format!("rt.call({function}, {args}, {site})?")
+                if args.iter().any(|arg| arg.keyword.is_some()) {
+                    let (function, args, keywords) = self.keyword_call_inputs(function, args, out);
+                    format!("rt.call_keywords({function}, {args}, {keywords}, {site})?")
+                } else {
+                    let (function, args) = self.call_inputs(function, args, out);
+                    format!("rt.call({function}, {args}, {site})?")
+                }
             }
             ExprKind::Method {
                 receiver,
                 name,
                 args,
             } => {
-                let (receiver, member, args) = self.method_inputs(receiver, name, args, &site, out);
-                format!("if let Some(function) = {member} {{ rt.call(function, {args}, {site})? }} else {{ rt.method({receiver}, {name:?}, {args}, {site})? }}")
+                if args.iter().any(|arg| arg.keyword.is_some()) {
+                    let (receiver, member, args, keywords) =
+                        self.keyword_method_inputs(receiver, name, args, &site, out);
+                    format!("if let Some(function) = {member} {{ rt.call_keywords(function, {args}, {keywords}, {site})? }} else {{ rt.method_keywords({receiver}, {name:?}, {args}, {keywords}, {site})? }}")
+                } else {
+                    let (receiver, member, args) =
+                        self.method_inputs(receiver, name, args, &site, out);
+                    format!("if let Some(function) = {member} {{ rt.call(function, {args}, {site})? }} else {{ rt.method({receiver}, {name:?}, {args}, {site})? }}")
+                }
             }
             ExprKind::Index { receiver, index } => {
                 let receiver = self.expr(receiver, out);
@@ -932,6 +1006,66 @@ impl Generator {
         .unwrap();
         let values = values.unwrap_or_else(|| self.elements(args, out));
         (receiver, member, values)
+    }
+    fn keyword_call_inputs(
+        &mut self,
+        function: &Expr,
+        args: &[Argument],
+        out: &mut String,
+    ) -> (String, String, String) {
+        if Self::arguments_first(args) {
+            let (values, keywords) = self.keyword_arguments(args, out);
+            let function = self.expr(function, out);
+            (function, values, keywords)
+        } else {
+            let function = self.expr(function, out);
+            let (values, keywords) = self.keyword_arguments(args, out);
+            (function, values, keywords)
+        }
+    }
+    fn keyword_method_inputs(
+        &mut self,
+        receiver: &Expr,
+        name: &str,
+        args: &[Argument],
+        site: &str,
+        out: &mut String,
+    ) -> (String, String, String, String) {
+        let values = Self::arguments_first(args).then(|| self.keyword_arguments(args, out));
+        let receiver = self.member_receiver(receiver, out);
+        let member = self.temp();
+        writeln!(
+            out,
+            "let {member} = rt.call_member(&{receiver}, {name:?}, {site})?;"
+        )
+        .unwrap();
+        let (values, keywords) = values.unwrap_or_else(|| self.keyword_arguments(args, out));
+        (receiver, member, values, keywords)
+    }
+    fn keyword_arguments(&mut self, args: &[Argument], out: &mut String) -> (String, String) {
+        let values = self.temp();
+        let keywords = self.temp();
+        writeln!(
+            out,
+            "let mut {values} = Vec::new();\nlet mut {keywords} = Vec::new();"
+        )
+        .unwrap();
+        for arg in args {
+            let value = self.expr(&arg.value, out);
+            if let Some(name) = &arg.keyword {
+                writeln!(out, "{keywords}.push(({name:?}, {value}));").unwrap();
+            } else if arg.splice {
+                writeln!(
+                    out,
+                    "splice_arguments(&mut {values}, {value}, {})?;",
+                    self.site(arg.span)
+                )
+                .unwrap();
+            } else {
+                writeln!(out, "{values}.push({value});").unwrap();
+            }
+        }
+        (values, keywords)
     }
     fn elements(&mut self, args: &[Argument], out: &mut String) -> String {
         // Calls and list constructions evaluate each element once and validate
