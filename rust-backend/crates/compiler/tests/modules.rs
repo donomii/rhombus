@@ -415,3 +415,22 @@ fn box_property_assignment_validates_exported_receivers_and_replacements() {
         assert!(error.contains(expected), "{source}: {error}");
     }
 }
+
+#[test]
+fn box_namespace_shadow_imports_validate_actual_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun value(x): x\nexport value").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as Box\nBox.value(1)").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as Box\nBox.copy(1)",
+        "import \"user.rhm\" as Box\nwhen #false | Box.snapshot(1)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

@@ -7783,3 +7783,96 @@ fn immutable_box_equality_checks_contents_and_stops_at_mutable_identity_boundari
     }
     assert!(!annotation_matches(&Value::Void, "ImmutableBox").unwrap());
 }
+
+#[test]
+fn box_namespace_prefix_lookup_keeps_constructor_aliases_and_lexical_shadows_distinct() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let constructor = rt.get(env, "Box", SITE).unwrap();
+    assert!(constructor.equals(&Value::Builtin("Box")));
+    assert!(rt.member(constructor, "value", SITE).is_err());
+    let prefix = rt.get_member_prefix(env, "Box", SITE).unwrap();
+    let get = rt.member(prefix.clone(), "value", SITE).unwrap();
+    let copy = rt.member(prefix.clone(), "copy", SITE).unwrap();
+    let freeze = rt.member(prefix, "snapshot", SITE).unwrap();
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![Value::list(vec![n("1")])], SITE)
+        .unwrap();
+    assert!(rt
+        .call(get.clone(), vec![cell.clone()], SITE)
+        .unwrap()
+        .equals(&Value::list(vec![n("1")])));
+    assert!(matches!(
+        rt.call(get.clone(), vec![cell.clone(), n("2")], SITE)
+            .unwrap(),
+        Value::Void
+    ));
+    assert!(rt
+        .member(cell.clone(), "value", SITE)
+        .unwrap()
+        .equals(&n("2")));
+    let frozen = rt.call(freeze, vec![cell.clone()], SITE).unwrap();
+    assert!(annotation_matches(&frozen, "ImmutableBox").unwrap());
+    let copied = rt.call(copy, vec![frozen.clone()], SITE).unwrap();
+    assert!(annotation_matches(&copied, "MutableBox").unwrap());
+    assert!(!copied.equals(&cell));
+    assert!(rt
+        .call(get, vec![frozen, n("3")], SITE)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("immutable box"));
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "Box", false);
+    assert!(rt.get_member_prefix(shadow, "Box", SITE).is_err());
+    rt.initialize(shadow, "Box", cell.clone());
+    assert!(rt
+        .get_member_prefix(shadow, "Box", SITE)
+        .unwrap()
+        .equals(&cell));
+    let child = rt.scope(Some(shadow));
+    assert!(rt
+        .get_member_prefix(child, "Box", SITE)
+        .unwrap()
+        .equals(&cell));
+    assert!(rt
+        .get(env, "Box", SITE)
+        .unwrap()
+        .equals(&Value::Builtin("Box")));
+}
+
+#[test]
+fn box_namespace_callback_arities_and_box_only_contracts_validate_empty_inputs() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.bind(env, "value", n("42"));
+    for name in ["Box.value", "Box.copy", "Box.snapshot"] {
+        assert!(rt
+            .call(Value::Builtin(name), vec![module.clone()], SITE)
+            .is_err());
+        assert!(rt.call(Value::Builtin(name), vec![], SITE).is_err());
+        assert!(rt
+            .call(Value::Builtin(name), vec![Value::Bool(false)], SITE)
+            .is_err());
+    }
+    for (name, count, valid) in [
+        ("Box.value", 1, true),
+        ("Box.value", 2, true),
+        ("Box.value", 3, false),
+        ("Box.copy", 1, true),
+        ("Box.copy", 2, false),
+        ("Box.snapshot", 1, true),
+        ("Box.snapshot", 2, false),
+    ] {
+        let mut args = vec![Value::Builtin(name)];
+        args.extend((0..count).map(|_| Value::list(vec![])));
+        assert_eq!(
+            rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+            valid,
+            "{name}/{count}"
+        );
+    }
+}

@@ -266,6 +266,8 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "Box"
+                | "Box.copy"
+                | "Box.snapshot"
                 | "error"
                 | "Function.black_box"
                 | "bits.length"
@@ -324,7 +326,7 @@ impl Value {
                 | "Range.is_connected"
                 | "Range.from_to"
                 | "Range.from_to_inclusive" => Some((2, Some(2))),
-                "math.atan" | "math.log" => Some((1, Some(2))),
+                "math.atan" | "math.log" | "Box.value" => Some((1, Some(2))),
                 "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
@@ -459,6 +461,7 @@ pub struct Runtime<'a> {
     native_string: Value,
     native_symbol: Value,
     native_keyword: Value,
+    native_box: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -469,6 +472,11 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
+            native_box: Value::native_namespace(&[
+                ("value", "Box.value"),
+                ("copy", "Box.copy"),
+                ("snapshot", "Box.snapshot"),
+            ]),
             native_bits: Value::native_namespace(&[
                 ("length", "bits.length"),
                 ("field", "bits.field"),
@@ -586,6 +594,15 @@ impl<'a> Runtime<'a> {
             .get(id)
             .cloned()
             .ok_or_else(|| Error::new("module dependency is not initialized"))
+    }
+    /// Only a syntactic member prefix uses this lookup. Bare/aliased Box
+    /// values still use get() and remain constructor callbacks.
+    pub fn get_member_prefix(&self, env: EnvId, name: &str, site: Site) -> Result<Value> {
+        if name == "Box" && self.find(env, name).is_none() {
+            Ok(self.native_box.clone())
+        } else {
+            self.get(env, name, site)
+        }
     }
     /// Resolve an exported call target; generated lowering chooses its order
     /// relative to argument evaluation. Other receivers use the method path.
@@ -851,6 +868,25 @@ impl<'a> Runtime<'a> {
                     args.into_iter().next().unwrap(),
                     true,
                 )))
+            }
+            "Box.value" => {
+                arity_range(&args, 1, 2)?;
+                if !matches!(args[0], Value::Box(_)) {
+                    return Err(Error::new("Box.value expected a box"));
+                }
+                if args.len() == 1 {
+                    self.member(args[0].clone(), "value", site)
+                } else {
+                    self.assign_box(args[0].clone(), args[1].clone(), site)?;
+                    Ok(Value::Void)
+                }
+            }
+            "Box.copy" | "Box.snapshot" => {
+                arity(&args, 1)?;
+                if !matches!(args[0], Value::Box(_)) {
+                    return Err(Error::new("box copy/snapshot expected a box"));
+                }
+                self.method(args[0].clone(), &name[4..], vec![], site)
             }
             "Function.pass" => Ok(Value::Void),
             "Function.count" => Ok(Value::Number(Number::integer(args.len()))),

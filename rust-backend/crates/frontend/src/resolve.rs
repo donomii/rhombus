@@ -388,11 +388,10 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
-        if prefix == "Box" {
-            return Err(Diagnostic::new(
-                span,
-                "Box namespace functions are not implemented; use the box .value property",
-            ));
+        // Grouping turns Box into the constructor value, not a namespace
+        // prefix. Parenthesized names keep a wider span in the current AST.
+        if prefix == "Box" && receiver.span.end - receiver.span.start != prefix.len() {
+            return Ok(false);
         }
         if prefix == "List" && LIST_PROPERTIES.contains(&member) {
             return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member} on a nonempty list value")));
@@ -500,6 +499,7 @@ impl Resolver<'_> {
                     | "span"
                     | "intersect"
             ),
+            "Box" => matches!(member, "value" | "copy" | "snapshot"),
             "Function" => matches!(member, "map" | "for_each" | "pass" | "count" | "black_box"),
             "bits" => matches!(member, "length" | "field"),
             _ => return Ok(false),

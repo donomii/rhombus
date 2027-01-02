@@ -3702,8 +3702,8 @@ fn mutable_boxes_parse_property_assignments_and_resolve_receivers_before_replace
             .contains("unbound identifier missing"));
     }
     for source in [
-        "Box.value(Box(1))",
-        "Box.snapshot(Box(1))",
+        "Box.missing(Box(1))",
+        "Box.compare_and_set(Box(1), 1, 2)",
         "Box(1).compare_and_set(1, 2)",
         "Box(1) is_a Box.later_of(Int)",
         "def Box = 1\n1 is_a Box",
@@ -3735,9 +3735,38 @@ fn box_snapshots_and_immutable_annotations_resolve_supported_contracts_and_impor
     }
     for source in [
         "Box(1) is_a ImmutableBox.of(Int)",
-        "Box.copy(Box(1))",
-        "Box.snapshot(Box(1))",
+        "Box.unknown(Box(1))",
+        "Box.compare_and_set(Box(1), 1, 2)",
         "Box(1).snapshot(~extra: 1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn box_namespace_functions_preserve_constructor_values_and_lexical_prefix_shadowing() {
+    for source in [
+        "def make = Box\ndef get = Box.value\ndef copy = Box.copy\ndef freeze = Box.snapshot\nget(make(1))\nFunction.map(get, [])",
+        "Box.value(Box(1), 2)\n(Box.value)(Box(1))\nBox . value(Box(1))",
+        "fun field(Box): Box.value\nfun call(Box, x): Box.value(x)\nfun copy(Box): Box.copy()",
+        "import \"user.rhm\" as Box\nBox.value(1)\nBox.copy(1)\nBox.snapshot(1)",
+        "fun f(x) :: Box: Box.copy(x)\nfun g(x) :: ImmutableBox: Box.snapshot(& [x])",
+        "(Box).value(Box(1))",
+    ] { check(source).unwrap(); }
+    for source in [
+        "Box.value(missing)",
+        "Box.copy(missing)",
+        "Box.snapshot(missing)",
+    ] {
+        assert!(check(source)
+            .unwrap_err()
+            .message
+            .contains("unbound identifier missing"));
+    }
+    for source in [
+        "Box.unknown",
+        "Box.compare_and_set(Box(1), 1, 2)",
+        "Box.value(Box(1), ~extra: 2)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
