@@ -131,6 +131,7 @@ fn native_output_matches_the_public_reference() {
         "binary-annotations",
         "box-current-annotations",
         "real-bound-annotations",
+        "numeric-interval-annotations",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

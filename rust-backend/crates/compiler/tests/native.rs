@@ -8078,3 +8078,86 @@ fn native_real_bound_annotations_reject_mismatches_and_preserve_operand_failures
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_numeric_interval_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/numeric-interval-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native numeric interval annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_numeric_interval_annotations_reject_mismatches_invalid_bounds_and_preserve_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Int.in(0, 2 ~exclusive) = 2\nprint(\"after\")",
+            "Int.in",
+            "",
+        ),
+        (
+            "fun use(x :: Real.in(0 ~exclusive, 1)): print(\"body\")\nuse(0)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Int.in(0, 2): 1.0\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Real.in(0, 1)] = [2]", "Real.in", ""),
+        (
+            "[] is_a List.of(Int.in(0.0, 2))",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "1 :: Any || Int.in(0, #inf)",
+            "bounds must be exact integers",
+            "",
+        ),
+        (
+            "fun tail(n) :: Int.in(0, 2 ~exclusive):\n  if n == 0 | 2 | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Real.in(0, 1)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

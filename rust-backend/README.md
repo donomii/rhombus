@@ -4805,10 +4805,44 @@ Successful checks preserve the original value and its exactness/float bits.
 Bounds are parsed once per descriptor check, before traversing values; all
 branches are validated even when a value check would short-circuit. The existing
 `Real` lexical/import shadowing rules and 128-layer runtime nesting bound apply.
-Computed bounds, `Real.in`, `Int.in`, converters, static information propagation
-and complex numbers remain unsupported.
+Literal two-bound `Real.in` and `Int.in` intervals are described below. Computed
+bounds, converters, static information propagation and complex numbers remain
+unsupported.
 
 Shared native/reference fixture: `examples/real-bound-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Literal numeric interval annotation predicates
+
+`Real.in(-1/2, 2.0)` matches real numbers between two numeric literal bounds.
+`Int.in(0, 2 ~exclusive)` additionally requires the checked value and both bounds
+to be exact integers. Bounds are inclusive by default; each can independently
+carry `~inclusive` or `~exclusive`. A trailing comma is accepted. Reversed bounds
+and an equal endpoint excluded by either side describe empty intervals.
+`Int.in` accepts exact rational literals that reduce to integers, such as `2/1`;
+inexact or nonintegral bounds are errors before value traversal, even for empty
+containers or unvisited Boolean branches. Bound type validation occurs at
+runtime, so the syntax-only compiler check can accept an invalid bound type.
+
+Comparisons preserve arbitrary precision, compare mixed finite flonums using
+exact binary values and treat both zero signs equally. `Real.in` permits infinite
+and NaN bounds; comparisons involving NaN never match. Successful checks preserve
+the original value and its exactness/float bits. Both bounds are parsed once per
+descriptor check, before inspecting values. These predicates compose with the
+existing closed Boolean, list, tuple, box-content and unary real-bound predicates,
+and work in checked expressions, bindings, nested patterns, imported parameters
+and deferred native tail results. Existing lexical/import shadowing rules and
+128-layer runtime annotation nesting limits apply.
+
+This increment implements the two-literal-bound form only. Computed bounds,
+`Int.in(range)` and direct range-operator bounds, omitted endpoints, converters,
+annotation exports and static information propagation remain unsupported.
+
+Shared native/reference fixture: `examples/numeric-interval-annotations.rhm`,
 registered in the optional reference comparison suite. Public technical reference:
 [Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,

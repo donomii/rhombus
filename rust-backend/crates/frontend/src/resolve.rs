@@ -728,7 +728,11 @@ impl Resolver<'_> {
             }
             return Ok(());
         }
-        let name = if name.starts_with("Function.of_arity(") {
+        let name = if name.starts_with("Real.in(") {
+            "Real"
+        } else if name.starts_with("Int.in(") {
+            "Int"
+        } else if name.starts_with("Function.of_arity(") {
             "Function"
         } else if ["at_least", "above", "below", "at_most"]
             .iter()

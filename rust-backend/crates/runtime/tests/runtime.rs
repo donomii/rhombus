@@ -10911,3 +10911,110 @@ fn real_bound_descriptors_validate_before_short_circuiting_and_shape_checks() {
     assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
     assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
 }
+
+#[test]
+fn numeric_intervals_preserve_exact_boundaries_endpoint_flags_and_integer_restrictions() {
+    for (value, annotation, expected) in [
+        ("0", "Int.in(0,2)", true),
+        ("2", "Int.in(0,2)", true),
+        ("0", "Int.in(0~exclusive,2)", false),
+        ("2", "Int.in(0,2~exclusive)", false),
+        ("1", "Int.in(0~exclusive,2~exclusive)", true),
+        ("1.0", "Int.in(0,2)", false),
+        ("1/2", "Int.in(0,2)", false),
+        ("1", "Int.in(0,2/1)", true),
+        ("1", "Int.in(2,0)", false),
+        ("0", "Real.in(0,0)", true),
+        ("0", "Real.in(0~exclusive,0)", false),
+        ("1", "Real.in(2,0)", false),
+        ("1.0", "Real.in(0,2)", true),
+        ("1/2", "Real.in(0.5~inclusive,1)", true),
+        ("1/10", "Real.in(0,0.1~exclusive)", true),
+        ("0.1", "Real.in(0,1/10)", false),
+        (
+            "9007199254740993",
+            "Int.in(9007199254740993,9007199254740993)",
+            true,
+        ),
+        (
+            "9007199254740992.0",
+            "Real.in(9007199254740993,#inf)",
+            false,
+        ),
+        ("-0.0", "Real.in(0,0)", true),
+        ("0.0", "Real.in(-0.0~exclusive,1)", false),
+        ("#inf", "Real.in(0,#inf)", true),
+        ("#inf", "Real.in(0,#inf~exclusive)", false),
+        ("#neginf", "Real.in(#neginf,0)", true),
+        ("#nan", "Real.in(#neginf,#inf)", false),
+        ("1", "Real.in(#nan,2)", false),
+        ("1", "Real.in(0,#nan)", false),
+    ] {
+        assert_eq!(
+            annotation_matches(&n(value), annotation).unwrap(),
+            expected,
+            "{value}: {annotation}"
+        );
+    }
+    let huge = format!("1{}", "0".repeat(400));
+    let tiny = format!("1/{huge}");
+    assert!(annotation_matches(&n(&huge), &format!("Int.in(0,{huge})")).unwrap());
+    assert!(annotation_matches(&n(&tiny), "Real.in(0~exclusive,1)").unwrap());
+    for value in [
+        Value::Void,
+        Value::Bool(false),
+        Value::string("1"),
+        Value::list(vec![]),
+    ] {
+        assert!(!annotation_matches(&value, "Real.in(0,2)").unwrap());
+    }
+    let Value::Number(number::Number::Inexact(zero)) =
+        check_annotation(n("-0.0"), "Real.in(0,0)", SITE).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(zero.to_bits(), (-0.0f64).to_bits());
+    assert!(annotation_matches(
+        &Value::list(vec![n("1"), n("2")]),
+        "List.of((Int.in(0,2)&&Real.above(0)))"
+    )
+    .unwrap());
+}
+
+#[test]
+fn numeric_interval_descriptors_validate_both_bounds_before_short_circuit_or_shape_checks() {
+    for value in [Value::Void, Value::list(vec![])] {
+        for annotation in [
+            "Int.in(0.0,2)",
+            "Int.in(0,2.0)",
+            "Int.in(1/2,2)",
+            "Int.in(0,#inf)",
+            "Int.in(0,#nan)",
+            "Real.in(0)",
+            "Real.in(0,1,2)",
+            "Real.in(,1)",
+            "Real.in(0,)",
+            "Real.in(0~wrong,1)",
+            "Real.in(0,1~exclusive~inclusive)",
+            "Real.in(0,1/0)",
+            "Real.in(0,--1)",
+            "Real.in(0,1 + 2)",
+            "Real.in(0,1))",
+            "List.of(Int.in(0,2.0))",
+            "(Any||Int.in(0.0,2))",
+            "(Never&&Real.in(0,Unknown))",
+            "!(Int.in(0,#inf))",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut annotation = "Real.in(0,1)".to_owned();
+    for _ in 0..128 {
+        annotation = format!("List.of({annotation})");
+    }
+    assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
+    assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
+}

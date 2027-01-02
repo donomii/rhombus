@@ -934,6 +934,77 @@ impl Parser {
             start.through(self.previous_span()),
         ))
     }
+    // Keep numeric parsing out of the recursive annotation atom's stack frame.
+    fn numeric_annotation(
+        &mut self,
+        name: String,
+        start: Span,
+    ) -> Result<(String, Span), Diagnostic> {
+        self.bump(); // dot
+        let member = self.bump();
+        let Kind::Ident(method) = member.kind else {
+            return Err(Diagnostic::new(
+                member.span,
+                "expected a supported numeric annotation",
+            ));
+        };
+        self.expect(Kind::Left('('), "expected ( after numeric annotation")?;
+        if method == "in" {
+            let lower = self.interval_annotation_bound()?;
+            self.expect(Kind::Comma, "numeric .in requires two literal bounds separated by a comma; range expressions are not implemented")?;
+            let upper = self.interval_annotation_bound()?;
+            if self.at(&Kind::Comma) {
+                self.bump();
+            }
+            self.expect(
+                Kind::Right(')'),
+                "numeric .in requires exactly two literal bounds",
+            )?;
+            return Ok((
+                format!("{name}.in({lower},{upper})"),
+                start.through(self.previous_span()),
+            ));
+        }
+        if name != "Real" || !matches!(method.as_str(), "at_least" | "above" | "below" | "at_most")
+        {
+            return Err(Diagnostic::new(member.span, "supported numeric annotations are Int.in, Real.in and Real.at_least/above/below/at_most with literal bounds"));
+        }
+        let bound = self.bump();
+        let Kind::Number(number) = bound.kind else {
+            return Err(Diagnostic::new(bound.span, "Real bound annotations currently require one numeric literal; computed bounds are not implemented"));
+        };
+        if self.at(&Kind::Comma) {
+            self.bump();
+        }
+        self.expect(Kind::Right(')'), "Real bound annotations require exactly one numeric literal; computed bounds are not implemented")?;
+        Ok((
+            format!("Real.{method}({number})"),
+            start.through(self.previous_span()),
+        ))
+    }
+    fn interval_annotation_bound(&mut self) -> Result<String, Diagnostic> {
+        let bound = self.bump();
+        let Kind::Number(number) = bound.kind else {
+            return Err(Diagnostic::new(bound.span, "interval annotations currently require two numeric literal bounds; computed bounds and range expressions are not implemented"));
+        };
+        let mut inclusive = true;
+        if let Kind::Keyword(flag) = &self.token().kind {
+            inclusive = match flag.as_str() {
+                "inclusive" => true,
+                "exclusive" => false,
+                _ => {
+                    return Err(
+                        self.error("expected ~inclusive or ~exclusive after an interval bound")
+                    )
+                }
+            };
+            self.bump();
+        }
+        Ok(format!(
+            "{number}~{}",
+            if inclusive { "inclusive" } else { "exclusive" }
+        ))
+    }
     fn primitive_annotation_inner(&mut self) -> Result<(String, Span), Diagnostic> {
         let token = self.bump();
         match token.kind {
@@ -945,31 +1016,8 @@ impl Parser {
                 ))
             }
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
-                if name == "Real" && self.at(&Kind::Dot) {
-                    self.bump();
-                    let member = self.bump();
-                    let Kind::Ident(method) = member.kind else {
-                        return Err(Diagnostic::new(
-                            member.span,
-                            "expected a supported Real bound annotation",
-                        ));
-                    };
-                    if !matches!(method.as_str(), "at_least" | "above" | "below" | "at_most") {
-                        return Err(Diagnostic::new(member.span, "only Real.at_least, Real.above, Real.below and Real.at_most are supported with literal bounds"));
-                    }
-                    self.expect(Kind::Left('('), "expected ( after Real bound annotation")?;
-                    let bound = self.bump();
-                    let Kind::Number(number) = bound.kind else {
-                        return Err(Diagnostic::new(bound.span, "Real bound annotations currently require one numeric literal; computed bounds are not implemented"));
-                    };
-                    if self.at(&Kind::Comma) {
-                        self.bump();
-                    }
-                    self.expect(Kind::Right(')'), "Real bound annotations require exactly one numeric literal; computed bounds are not implemented")?;
-                    return Ok((
-                        format!("Real.{method}({number})"),
-                        token.span.through(self.previous_span()),
-                    ));
+                if matches!(name.as_str(), "Real" | "Int") && self.at(&Kind::Dot) {
+                    return self.numeric_annotation(name, token.span);
                 }
                 if name == "Box" && self.at(&Kind::Dot) {
                     self.bump();

@@ -4706,11 +4706,59 @@ fn real_bound_annotations_reject_computed_bounds_bad_arity_and_shadowed_roots() 
         "1 is_a Real.above((1))",
         "1 is_a Real.above(\"a\")",
         "1 is_a Real.above(x)",
-        "1 is_a Real.in(0, 1)",
+        "1 is_a Real.in(0, missing)",
         "1 is_a Real.above(0 ~inclusive)",
         "def Real = 1\n1 is_a Real.above(0)",
         "import \"user.rhm\" as Real\n[] is_a List.of(Real.above(0))",
         "def Real = 1\n1 :: Any || Real.at_least(0)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn numeric_interval_annotations_accept_literal_endpoints_and_canonicalize_inclusivity() {
+    check("check 1 ~is_a Int.in(0, 2 ~exclusive)\ndef x :: Real.in(-1/2 ~exclusive, 2.0) = 1\nfun f(x :: List.of(Int.in(0, 2))) :: Real.in(#neginf, #inf): 1\ndef [part :: Box.now_of(Real.in(0, 1))] = [Box(1)]").unwrap();
+    for (source, expected) in [
+        ("1 is_a Int.in(0, 2)", "Int.in(0~inclusive,2~inclusive)"),
+        (
+            "1 :: Real.in(-1/2 ~exclusive, 1.0 ~inclusive,)",
+            "Real.in(-1/2~exclusive,1.0~inclusive)",
+        ),
+        (
+            "1 is_a Int.in(0xff ~inclusive, 1_000 ~exclusive)",
+            "Int.in(0xff~inclusive,1_000~exclusive)",
+        ),
+    ] {
+        let annotation = match expression(source).kind {
+            ExprKind::TypeTest { annotation, .. } | ExprKind::Checked { annotation, .. } => {
+                annotation
+            }
+            _ => panic!(),
+        };
+        assert_eq!(annotation, expected);
+    }
+    // Bound type validity is checked at runtime, even before an empty container.
+    check("[] is_a List.of(Int.in(0.0, 1))").unwrap();
+}
+
+#[test]
+fn numeric_interval_annotations_reject_computed_bounds_bad_flags_and_shadowed_roots() {
+    for source in [
+        "1 is_a Int.in()",
+        "1 is_a Int.in(1)",
+        "1 is_a Int.in(0, 1, 2)",
+        "1 is_a Real.in(0 ..= 2)",
+        "1 is_a Int.in(.. 2)",
+        "1 is_a Real.in(0, 1 + 2)",
+        "1 is_a Real.in(x, 1)",
+        "1 is_a Real.in(0 ~other, 1)",
+        "1 is_a Real.in(0 ~inclusive ~exclusive, 1)",
+        "1 is_a Int.in(0, \"a\")",
+        "1 is_a Real.in(0, (1))",
+        "def Int = 1\n1 is_a Int.in(0, 1)",
+        "import \"user.rhm\" as Real\n[] is_a List.of(Real.in(0, 1))",
+        "def Int = 1\n1 :: Any || Int.in(0, 2)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

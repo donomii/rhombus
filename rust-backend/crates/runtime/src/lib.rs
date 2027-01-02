@@ -2042,8 +2042,40 @@ fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
     None
 }
 
+fn numeric_annotation_bound(bound: &str) -> Result<Number> {
+    let unsigned = bound.strip_prefix(['+', '-']).unwrap_or(bound);
+    if !matches!(bound, "#inf" | "#neginf" | "#nan")
+        && (!unsigned.starts_with(|c: char| c.is_ascii_digit())
+            || bound.chars().any(char::is_whitespace))
+    {
+        return Err(Error::new(
+            "numeric annotation bound requires a numeric literal",
+        ));
+    }
+    Number::parse(bound)
+}
+
+fn interval_annotation_endpoint(endpoint: &str) -> Result<(Number, bool)> {
+    let (bound, inclusive) = if let Some(bound) = endpoint.strip_suffix("~exclusive") {
+        (bound, false)
+    } else {
+        (
+            endpoint.strip_suffix("~inclusive").unwrap_or(endpoint),
+            true,
+        )
+    };
+    Ok((numeric_annotation_bound(bound)?, inclusive))
+}
+
 // Parse and validate the whole closed descriptor before inspecting any values.
 enum ClosedPredicate<'a> {
+    NumericInterval {
+        integer: bool,
+        lower: Number,
+        lower_inclusive: bool,
+        upper: Number,
+        upper_inclusive: bool,
+    },
     RealBound(Number, std::cmp::Ordering, bool),
     BoxContents(Box<Self>),
     And(Box<Self>, Box<Self>),
@@ -2069,6 +2101,33 @@ impl<'a> ClosedPredicate<'a> {
                 Self::Or(left, right)
             });
         }
+        for (root, integer) in [("Real", false), ("Int", true)] {
+            if let Some(bounds) = annotation
+                .strip_prefix(&format!("{root}.in("))
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                let (lower, upper) = bounds.split_once(',').ok_or_else(|| {
+                    Error::new("numeric .in annotation requires two literal bounds")
+                })?;
+                let (lower, lower_inclusive) = interval_annotation_endpoint(lower)?;
+                let (upper, upper_inclusive) = interval_annotation_endpoint(upper)?;
+                if integer
+                    && (!matches!(&lower, Number::Exact(n) if n.is_integer())
+                        || !matches!(&upper, Number::Exact(n) if n.is_integer()))
+                {
+                    return Err(Error::new(
+                        "Int.in annotation bounds must be exact integers",
+                    ));
+                }
+                return Ok(Self::NumericInterval {
+                    integer,
+                    lower,
+                    lower_inclusive,
+                    upper,
+                    upper_inclusive,
+                });
+            }
+        }
         for (method, direction, inclusive) in [
             ("at_least", std::cmp::Ordering::Greater, true),
             ("above", std::cmp::Ordering::Greater, false),
@@ -2079,16 +2138,11 @@ impl<'a> ClosedPredicate<'a> {
                 .strip_prefix(&format!("Real.{method}("))
                 .and_then(|s| s.strip_suffix(')'))
             {
-                let unsigned = bound.strip_prefix(['+', '-']).unwrap_or(bound);
-                if !matches!(bound, "#inf" | "#neginf" | "#nan")
-                    && (!unsigned.starts_with(|c: char| c.is_ascii_digit())
-                        || bound.chars().any(char::is_whitespace))
-                {
-                    return Err(Error::new(
-                        "Real bound annotation requires a numeric literal",
-                    ));
-                }
-                return Ok(Self::RealBound(Number::parse(bound)?, direction, inclusive));
+                return Ok(Self::RealBound(
+                    numeric_annotation_bound(bound)?,
+                    direction,
+                    inclusive,
+                ));
             }
         }
         if let Some(inner) = annotation
@@ -2170,6 +2224,29 @@ impl<'a> ClosedPredicate<'a> {
             Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
             Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
             Self::Not(inner) => Ok(!inner.matches(value)?),
+            Self::NumericInterval {
+                integer,
+                lower,
+                lower_inclusive,
+                upper,
+                upper_inclusive,
+            } => {
+                let Value::Number(number) = value else {
+                    return Ok(false);
+                };
+                if *integer && !matches!(number, Number::Exact(n) if n.is_integer()) {
+                    return Ok(false);
+                }
+                let above = number.compare(lower).is_some_and(|order| {
+                    order == std::cmp::Ordering::Greater
+                        || *lower_inclusive && order == std::cmp::Ordering::Equal
+                });
+                let below = number.compare(upper).is_some_and(|order| {
+                    order == std::cmp::Ordering::Less
+                        || *upper_inclusive && order == std::cmp::Ordering::Equal
+                });
+                Ok(above && below)
+            }
             Self::RealBound(bound, direction, inclusive) => {
                 Ok(matches!(value, Value::Number(number)
                 if number.compare(bound).is_some_and(|order| order == *direction || *inclusive && order == std::cmp::Ordering::Equal)))
@@ -2224,6 +2301,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         || annotation.starts_with('(')
         || annotation.starts_with("Box.now_of(")
         || annotation.starts_with("Real.")
+        || annotation.starts_with("Int.in(")
     {
         ClosedPredicate::parse(annotation, 0)?.matches(value)
     } else {
