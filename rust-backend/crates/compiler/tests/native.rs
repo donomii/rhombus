@@ -6133,3 +6133,83 @@ fn native_qualified_list_empty_probes_reject_nonlists_without_reference_contract
     assert_eq!(result.stdout, b"native empty pattern type checks passed\n");
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn native_box_patterns_preserve_snapshots_imports_defaults_callbacks_loops_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/box-patterns.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native box pattern checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_box_patterns_preserve_mismatch_sites_skipped_defaults_and_preceding_effects() {
+    for (source, expected, output) in [
+        (
+            "def Box(x) = 1",
+            "case.rhm:1:5: binding pattern expected a box",
+            "",
+        ),
+        (
+            "def Box(0) = Box(1)",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "def Box([x, y]) = Box([1])",
+            "binding pattern expected exactly 2",
+            "",
+        ),
+        (
+            "fun f(Box(x), y = print(\"late\")): x\nf(1)",
+            "binding pattern expected a box",
+            "",
+        ),
+        (
+            "def Box(x) = block:\n  print(\"rhs\")\n  1",
+            "binding pattern expected a box",
+            "rhs",
+        ),
+        (
+            "for fold(Box(x) = Box(0)) (n in [1, 2]):\n  print(\"body\")\n  1",
+            "binding pattern expected a box",
+            "body",
+        ),
+        (
+            "for List (Box(x) in [Box(1), 2]): println(x)",
+            "binding pattern expected a box",
+            "1\n",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

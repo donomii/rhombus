@@ -156,6 +156,20 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::Box(inner_pattern) => {
+                let inner = self.temp();
+                if probe {
+                    writeln!(out, "let Some({inner}) = try_destructure_box(&({value})) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "let {inner} = destructure_box({value}, {})?;",
+                        self.site(pattern.span)
+                    )
+                    .unwrap();
+                }
+                self.pattern_checks(inner_pattern, inner, out, bindings, probe);
+            }
             PatternKind::QualifiedList(pattern) => {
                 self.pattern_checks(pattern, value, out, bindings, probe)
             }

@@ -3930,3 +3930,75 @@ fn qualified_list_patterns_require_the_builtin_prefix_in_every_pattern_context()
         );
     }
 }
+
+#[test]
+fn box_patterns_bind_only_contents_and_work_in_all_existing_binding_positions() {
+    let program = check("def Box([mutable x, Box(y)]) = Box([1, Box(2)])").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert!(matches!(pattern.kind, PatternKind::Box(_)));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "let Box(x) = Box(1)\nx",
+        "fun f(Box(x) = Box(1), & [Box(y)]): x + y",
+        "Box(1) matches Box(x)",
+        "match Box(1) | Box(x): x",
+        "for List (Box(x) in [Box(1)]): x",
+        "for fold(Box(x) = Box(0)) (n in []): Box(x)",
+        "def List.cons(Box(x), List.empty) = [Box(1)]",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn box_patterns_reject_bad_shapes_duplicates_annotations_and_excessive_nesting() {
+    for source in [
+        "def Box() = Box(1)",
+        "def Box(x, y) = Box(1)",
+        "def Box(x :: Int) = Box(1)",
+        "def MutableBox(x) = Box(1)",
+        "def Box([x, x]) = Box([1, 2])",
+        "fun f(Box(x), x): x",
+        "def Box(mutable x) :: Box = Box(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x{} = Box(1)", "Box(".repeat(300), ")".repeat(300));
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn box_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def Box = 1\ndef Box(x) = 1",
+        "fun f(mutable Box):\n  let Box(x) = 1\n  x",
+        "fun f(mutable Box, Box(x)): x",
+        "fun f(mutable Box, & [Box(x)]): x",
+        "import \"user.rhm\" as Box\ndef Box(x) = 1",
+        "def Box = 1\n1 matches Box(x)",
+        "def Box = 1\nmatch 1 | Box(x): x",
+        "def Box = 1\nfor List (Box(x) in [1]): x",
+        "def Box = 1\nfor fold(Box(x) = 1) (n in []): 1",
+        "def Box = 1\n[] matches List.cons(Box(x), xs)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Box prefix"),
+            "{source}"
+        );
+    }
+}

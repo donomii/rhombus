@@ -3547,7 +3547,7 @@ annotation contexts. Checks preserve identity and do not inspect contents.
 Boxes are neither lists, sequences nor functions.
 
 Immutable snapshots and mutable copies are described below. Compare-and-set/
-atomic memory operations, Box binding patterns, compound assignment operators,
+atomic memory operations, compound assignment operators,
 and delayed/element annotations remain gaps. Basic Box namespace functions are
 described below. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
@@ -3639,7 +3639,7 @@ only to a direct, unshadowed Box prefix in member position. Saving the construct
 under another name, or grouping it as `(Box).value`, does not transfer namespace
 members. Lexical expression bindings and imports named Box retain their normal
 meaning, including property reads and calls on box values. Other Box namespace
-functions, static method information, Box patterns, annotation protocols, atomic
+functions, static method information, annotation protocols, atomic
 operations, the public graph printer and cycle collection remain gaps. No
 dependency is added.
 
@@ -3809,3 +3809,31 @@ Shared fixture: `examples/list-cons-patterns.rhm`. Public reference:
 [Rhombus List binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No source copied, new dependencies,
 or Racket compiler/runtime dependency.
+
+
+### Box binding patterns
+
+`Box(pattern)` matches either a mutable or immutable box, then matches the nested
+pattern against its current field value. It works in definitions, let,
+positional/default/rest parameters, match clauses, `matches` probes, loop
+bindings and fold accumulators. Nested boxes and existing list/cons/literal
+patterns are supported. Non-box probes return no match; committed shape failures
+report the Box prefix location, and nested failures retain their own locations.
+
+Field extraction clones the current value and releases the RefCell borrow before
+matching inner patterns or running later defaults or bodies. Bindings retain a
+snapshot of the field at matching time. Replacing the original field does not
+replace a bound value; a mutable leaf changes its lexical variable, not the box.
+Nested mutable objects remain shared. Finite patterns can follow cyclic boxes;
+this adds neither recursive graph matching nor cycle collection.
+
+These are closed built-in patterns: Box must be unshadowed, and aliases,
+imported binding namespaces, inner annotation syntax, now/later converter
+annotations and user-defined binding protocols remain unsupported. Existing
+128-level pattern limits, duplicate-name checks and checked-mutable-pattern
+restrictions apply. Value-level Box constructor calls and namespace functions
+keep their existing behavior. Public technical reference:
+[Rhombus Box binding form](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. Shared fixture:
+`examples/box-patterns.rhm`. No copied source, new dependencies or Racket
+compiler/runtime execution path.

@@ -319,6 +319,27 @@ impl Parser {
             pattern.span = start.through(end.span);
             return Ok(pattern);
         }
+        if self.word("Box")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Left('('))
+        {
+            self.bump();
+            self.bump();
+            let inner = self.pattern()?;
+            if self.at(&Kind::Comma) {
+                self.bump();
+            }
+            let end = self.expect(
+                Kind::Right(')'),
+                "expected ) after the single Box binding pattern",
+            )?;
+            return Ok(Pattern {
+                kind: PatternKind::Box(Box::new(inner)),
+                span: start.through(end.span),
+            });
+        }
         if self.word("List")
             && self
                 .tokens

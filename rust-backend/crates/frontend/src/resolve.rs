@@ -569,6 +569,20 @@ impl Resolver<'_> {
         let mut pending = vec![pattern];
         while let Some(pattern) = pending.pop() {
             match &pattern.kind {
+                PatternKind::Box(inner) => {
+                    if self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("Box"))
+                    {
+                        return Err(Diagnostic::new(
+                            pattern.span,
+                            "Box patterns require the unshadowed built-in Box prefix",
+                        ));
+                    }
+                    pending.push(inner);
+                }
                 PatternKind::QualifiedList(inner) => {
                     if self
                         .scopes

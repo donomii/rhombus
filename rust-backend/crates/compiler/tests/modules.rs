@@ -541,3 +541,30 @@ fn qualified_list_patterns_reject_imported_binding_prefixes_and_validate_empty_e
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn box_patterns_reject_imported_prefixes_and_check_actual_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def cell = Box(1)\nexport cell").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Box(x) = user.cell",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&entry, "import \"user.rhm\" as Box\ndef Box(x) = 1").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in Box prefix"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def Box(x) = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

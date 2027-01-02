@@ -8319,3 +8319,64 @@ fn list_empty_namespace_constant_is_an_immutable_list_value_and_respects_shadows
         )
         .is_err());
 }
+
+#[test]
+fn box_destructuring_snapshots_both_cell_kinds_without_holding_a_borrow() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let child = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![child.clone()], SITE)
+        .unwrap();
+    let frozen = rt.method(cell.clone(), "snapshot", vec![], SITE).unwrap();
+    for candidate in [cell.clone(), frozen.clone()] {
+        assert!(try_destructure_box(&candidate).unwrap().equals(&child));
+        assert!(destructure_box(candidate, SITE).unwrap().equals(&child));
+    }
+    let extracted = try_destructure_box(&cell).unwrap();
+    rt.assign_box(cell.clone(), n("2"), SITE).unwrap();
+    assert!(extracted.equals(&child));
+    assert!(try_destructure_box(&cell).unwrap().equals(&n("2")));
+    assert!(try_destructure_box(&frozen).unwrap().equals(&child));
+    rt.assign_box(child.clone(), n("9"), SITE).unwrap();
+    assert!(try_destructure_box(&extracted).unwrap().equals(&n("9")));
+    // A finite nested pattern can follow a cyclic cell without retained borrows.
+    rt.assign_box(cell.clone(), cell.clone(), SITE).unwrap();
+    let inner = try_destructure_box(&cell).unwrap();
+    assert!(try_destructure_box(&inner).unwrap().equals(&cell));
+    rt.assign_box(cell, Value::Void, SITE).unwrap();
+}
+
+#[test]
+fn box_destructuring_rejects_other_values_and_preserves_field_storage_and_error_sites() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.declare(env, "value", false);
+    rt.initialize(env, "value", n("1"));
+    for invalid in [Value::Void, n("1"), Value::list(vec![]), module] {
+        assert!(try_destructure_box(&invalid).is_none());
+        assert_eq!(
+            destructure_box(invalid, SITE).err().unwrap().to_string(),
+            "unit.rhm:3:7: binding pattern expected a box"
+        );
+    }
+    let list = Value::list(vec![n("1")]);
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![list.clone()], SITE)
+        .unwrap();
+    let extracted = try_destructure_box(&cell).unwrap();
+    let (Value::List(a), Value::List(b)) = (&list, extracted) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    let empty_field = rt
+        .call(Value::Builtin("Box"), vec![Value::Void], SITE)
+        .unwrap();
+    assert!(matches!(
+        try_destructure_box(&empty_field),
+        Some(Value::Void)
+    ));
+}
