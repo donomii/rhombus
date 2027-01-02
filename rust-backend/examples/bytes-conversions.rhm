@@ -1,0 +1,69 @@
+#lang rhombus
+import "bytes-conversions/support.rhm" as source
+import "bytes-conversions/shadow.rhm" as shadow
+
+def bytes :: Bytes = #"\0\x80\xff"
+def expected = [0, 128, 255]
+check bytes.snapshot() ~is bytes
+check Bytes.snapshot(bytes) ~is bytes
+check #"".snapshot() ~is #""
+check bytes.snapshot() ~is_a ImmutableBytes
+check bytes.to_list() ~is expected
+check Bytes.to_list(bytes) ~is expected
+check #"".to_list() ~is []
+check bytes.to_list() ~is_a List.of(Byte)
+check #"é".to_list() ~is [233]
+check #"\xc3\xa9".to_list() ~is [195, 169]
+check [& bytes.to_list()] ~is expected
+
+def snapshot = Bytes.snapshot
+def to_list = Bytes.to_list
+def to_sequence = Bytes.to_sequence
+check snapshot ~is_a Function.of_arity(1)
+check to_list ~is_a Function.of_arity(1)
+check to_sequence ~is_a Function.of_arity(1)
+check Function.map(snapshot, [bytes, #""]) ~is [bytes, #""]
+check Function.map(to_list, [bytes, #""]) ~is [expected, []]
+check Function.map(to_sequence, []) ~is []
+
+def seq :: Sequence = to_sequence(bytes)
+def alias = seq
+check alias ~is seq
+check seq == bytes.to_sequence() ~is #false
+check seq == bytes ~is #false
+check seq !is_a Bytes ~is #true
+check seq !is_a BytesNoNull ~is #true
+check seq !is_a List ~is #true
+check to_string(seq) ~is "Sequence.make(...)"
+check (for List (b in seq): b) ~is expected
+check (for List (b in alias): b) ~is expected
+check (for List (b in Bytes.to_sequence(bytes)): b) ~is expected
+check (for List (b in #"".to_sequence()): error("empty")) ~is []
+check (for List (a in seq, b in seq): [a, b]) ~is [[0, 0], [128, 128], [255, 255]]
+check (for List (a in seq): for List (b in seq): [a, b]) ~is [[[0, 0], [0, 128], [0, 255]], [[128, 0], [128, 128], [128, 255]], [[255, 0], [255, 128], [255, 255]]]
+check (for List (b in seq, n in 5 .. 7): [b, n]) ~is [[0, 5], [128, 6]]
+check (for math.sum (b in seq): b) ~is 383
+check (for all ((b :: Byte) in seq): b >= 0) ~is #true
+check (for any (b in seq): b == 128) ~is #true
+check (for fold (acc = []) (b in seq): acc.add(b)) ~is expected
+
+def mutable effects = 0
+fun make():
+  effects := effects + 1
+  bytes
+check make().snapshot().to_list() ~is expected
+check (for List (b in make().to_sequence()): b) ~is expected
+check effects ~is 2
+check source.keep(bytes) ~is bytes
+check shadow.run() ~is bytes
+check (for List (b in source.sequence): b) ~is expected
+check (for List (b in source.tail(10000, seq)): b) ~is expected
+fun converted(n) :: ImmutableBytes:
+  if n == 0 | snapshot(bytes) | converted(n - 1)
+check converted(10000) ~is bytes
+
+def captures = for List (b in seq): fun (): b
+check captures[0]() ~is 0
+check captures[1]() ~is 128
+check captures[2]() ~is 255
+println("native byte conversion checks passed")

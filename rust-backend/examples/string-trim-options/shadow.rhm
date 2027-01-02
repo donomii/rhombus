@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+fun clean(s): String.trim(s, "a", ~repeat: #true, ~start: #false)
+export clean

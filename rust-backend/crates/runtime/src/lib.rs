@@ -3,14 +3,19 @@ pub mod number;
 pub mod range;
 pub use range::iteration_sequence;
 mod character;
+mod fold_data;
+mod grapheme_data;
+mod letter_data;
+mod numeric_data;
 mod string;
 
-use num_traits::Signed;
+use num_traits::{Signed, ToPrimitive};
 use number::Number;
 use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
+pub type KeywordArgs = Vec<(&'static str, Value)>;
 pub type Code = fn(&mut Runtime<'_>, EnvId, Vec<Value>) -> Result<Step>;
 
 /// A compiled function either finishes or transfers control to another call.
@@ -27,6 +32,19 @@ pub enum Step {
         args: Vec<Value>,
         site: Site,
         /// Result predicates for this transfer, innermost first.
+        checks: Vec<(&'static str, Site)>,
+    },
+    KeywordTailCall {
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    },
+    CheckedKeywordTailCall {
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
         checks: Vec<(&'static str, Site)>,
     },
 }
@@ -73,8 +91,11 @@ pub enum Value {
     Number(Number),
     Bool(bool),
     String(Rc<str>),
+    Bytes(Rc<Vec<u8>>),
     Char(char),
     Symbol(Rc<str>),
+    UninternedSymbol(Rc<str>),
+    UnreadableSymbol(Rc<str>),
     Keyword(Rc<str>),
     List(Rc<Vec<Value>>),
     Box(Rc<BoxValue>),
@@ -82,6 +103,7 @@ pub enum Value {
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
     ListSequence(Rc<range::ListSequence>),
+    BytesSequence(Rc<range::BytesSequence>),
     Function(Rc<Function>),
     Composed(Rc<ComposedFunction>),
     Module(Rc<Module>),
@@ -120,6 +142,7 @@ enum Export {
 // operands. The runtime arena owns those operands, like closure environments.
 pub struct ComposedFunction {
     index: usize,
+    keywords: &'static [&'static str],
     required: usize,
     arity: Option<usize>,
 }
@@ -141,11 +164,21 @@ impl Value {
     pub fn number(s: &str) -> Result<Self> {
         Number::parse(s).map(Self::Number)
     }
+    pub fn bytes(bytes: Vec<u8>) -> Self {
+        Self::Bytes(Rc::new(bytes))
+    }
     pub fn string(s: &str) -> Self {
         Self::String(s.into())
     }
     pub fn symbol(name: &str) -> Self {
         Self::Symbol(name.into())
+    }
+    /// A fresh identity on each construction; clones retain that identity.
+    pub fn uninterned_symbol(name: &str) -> Self {
+        Self::UninternedSymbol(name.into())
+    }
+    pub fn unreadable_symbol(name: &str) -> Self {
+        Self::UnreadableSymbol(name.into())
     }
     pub fn keyword(name: &str) -> Self {
         Self::Keyword(name.into())
@@ -220,8 +253,12 @@ impl Value {
             (Self::Number(a), Self::Number(b)) => a.equals(b),
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
+            (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::Char(a), Self::Char(b)) => a == b,
-            (Self::Symbol(a), Self::Symbol(b)) | (Self::Keyword(a), Self::Keyword(b)) => a == b,
+            (Self::Symbol(a), Self::Symbol(b))
+            | (Self::UnreadableSymbol(a), Self::UnreadableSymbol(b))
+            | (Self::Keyword(a), Self::Keyword(b)) => a == b,
+            (Self::UninternedSymbol(a), Self::UninternedSymbol(b)) => Rc::ptr_eq(a, b),
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.equals(b))
             }
@@ -235,6 +272,7 @@ impl Value {
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
             (Self::ListSequence(a), Self::ListSequence(b)) => Rc::ptr_eq(a, b),
+            (Self::BytesSequence(a), Self::BytesSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Composed(a), Self::Composed(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
@@ -275,6 +313,7 @@ impl Value {
                 | "List.first"
                 | "List.last"
                 | "List.rest"
+                | "List.filter"
                 | "Box.copy"
                 | "Box.snapshot"
                 | "error"
@@ -290,14 +329,33 @@ impl Value {
                 | "Char.is_whitespace"
                 | "Char.is_blank"
                 | "Char.is_iso_control"
+                | "Char.is_titlecase"
+                | "Char.is_symbolic"
+                | "Char.is_punctuation"
+                | "Char.is_graphic"
+                | "Char.general_category"
+                | "Char.is_extended_pictographic"
+                | "Char.grapheme_break_property"
+                | "Char.foldcase"
+                | "Char.upcase"
+                | "Char.downcase"
+                | "Char.titlecase"
                 | "Range.from"
                 | "String.from_int"
+                | "String.from_number"
+                | "String.to_string"
+                | "String.snapshot"
                 | "String.from_list"
+                | "Bytes.length"
+                | "Bytes.snapshot"
+                | "Bytes.to_list"
+                | "Bytes.to_sequence"
                 | "String.length"
                 | "String.to_list"
                 | "String.to_sequence"
                 | "String.upcase"
                 | "String.downcase"
+                | "String.foldcase"
                 | "String.normalize_nfc"
                 | "String.normalize_nfd"
                 | "String.normalize_nfkc"
@@ -323,9 +381,12 @@ impl Value {
                 | "math.numerator"
                 | "math.denominator"
                 | "Symbol.from_string"
+                | "Symbol.uninterned_from_string"
+                | "Symbol.unreadable_from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "List.cons"
+                "Bytes.get"
+                | "List.cons"
                 | "List.map"
                 | "List.for_each"
                 | "List.find"
@@ -358,9 +419,24 @@ impl Value {
                 "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
+                "Symbol.gen" => Some((0, Some(1))),
                 _ => None,
             },
             _ => None,
+        }
+    }
+    // Positional metadata and this static slice survive without consulting the
+    // composition arena. Compositions inherit the pre-function's keyword set.
+    fn keyword_parameters(&self) -> &'static [&'static str] {
+        match self {
+            Self::Composed(function) => function.keywords,
+            Self::Builtin("String.from_int") => &["radix"],
+            Self::Builtin("String.join") => &["before_last"],
+            Self::Builtin("String.replace") => &["all"],
+            Self::Builtin("String.trim") => &["start", "end", "repeat"],
+            Self::Builtin("String.split") => &["trim", "repeat"],
+            Self::Builtin("List.filter") => &["keep", "skip"],
+            _ => &[],
         }
     }
     // Callback contracts are checked even when no element is visited.
@@ -404,8 +480,11 @@ impl Value {
     fn repr(&self) -> String {
         match self {
             Self::String(s) => format!("{s:?}"),
+            Self::Bytes(bytes) => bytes_repr(bytes),
             Self::Char(c) => format!("Char{:?}", c.to_string()),
-            Self::Symbol(name) => quoted_name(name, false),
+            Self::Symbol(name) | Self::UninternedSymbol(name) | Self::UnreadableSymbol(name) => {
+                quoted_name(name, false)
+            }
             Self::Keyword(name) => quoted_name(name, true),
             _ => self.to_string(),
         }
@@ -428,20 +507,66 @@ fn quoted_name(name: &str, keyword: bool) -> String {
     }
 }
 
+// Match the public text printer: replace each malformed UTF-8 byte separately.
+fn bytes_text(mut bytes: &[u8]) -> String {
+    let mut text = String::new();
+    while !bytes.is_empty() {
+        match std::str::from_utf8(bytes) {
+            Ok(valid) => {
+                text.push_str(valid);
+                break;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                text.push_str(
+                    std::str::from_utf8(&bytes[..valid]).expect("validated UTF-8 prefix"),
+                );
+                text.push('�');
+                bytes = &bytes[valid + 1..];
+            }
+        }
+    }
+    text
+}
+
+fn bytes_repr(bytes: &[u8]) -> String {
+    let mut text = String::from("#\"");
+    for byte in bytes {
+        match byte {
+            b'"' => text.push_str("\\\""),
+            b'\\' => text.push_str("\\\\"),
+            b'\n' => text.push_str("\\n"),
+            b'\r' => text.push_str("\\r"),
+            b'\t' => text.push_str("\\t"),
+            32..=126 => text.push(char::from(*byte)),
+            _ => text.push_str(&format!("\\{byte:03o}")),
+        }
+    }
+    text.push('"');
+    text
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Number(n) => write!(f, "{n}"),
             Self::Range(range) => write!(f, "{range}"),
-            Self::RangeSequence(_) | Self::StringSequence(_) | Self::ListSequence(_) => {
+            Self::RangeSequence(_)
+            | Self::StringSequence(_)
+            | Self::ListSequence(_)
+            | Self::BytesSequence(_) => {
                 write!(f, "Sequence.make(...)")
             }
             // Opaque until the public graph/cycle-aware box printer is ported.
             Self::Box(_) => write!(f, "Box(...)"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
+            Self::Bytes(bytes) => write!(f, "{}", bytes_text(bytes)),
             Self::Char(c) => write!(f, "{c}"),
-            Self::Symbol(name) | Self::Keyword(name) => write!(f, "{name}"),
+            Self::Symbol(name)
+            | Self::UninternedSymbol(name)
+            | Self::UnreadableSymbol(name)
+            | Self::Keyword(name) => write!(f, "{name}"),
             Self::Void => write!(f, "#void"),
             Self::Function(_) | Self::Composed(_) => write!(f, "#<function>"),
             Self::Module(_) => write!(f, "#<module>"),
@@ -482,12 +607,15 @@ pub struct Runtime<'a> {
     native_function: Value,
     native_range: Value,
     native_string: Value,
+    native_bytes: Value,
+    native_readable_string: Value,
     native_symbol: Value,
     native_keyword: Value,
     native_box: Value,
     native_list: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
+    next_symbol: num_bigint::BigUint,
 }
 
 impl<'a> Runtime<'a> {
@@ -496,37 +624,41 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
-            native_list: Value::native_namespace(&[
-                ("cons", "List.cons"),
-                ("iota", "List.iota"),
-                ("to_list", "List.to_list"),
-                ("map", "List.map"),
-                ("for_each", "List.for_each"),
-                ("find", "List.find"),
-                ("find_index", "List.find_index"),
-                ("contains", "List.contains"),
-                ("index", "List.index"),
-                ("remove", "List.remove"),
-                ("sort", "List.sort"),
-                ("length", "List.length"),
-                ("get", "List.get"),
-                ("set", "List.set"),
-                ("add", "List.add"),
-                ("insert", "List.insert"),
-                ("delete", "List.delete"),
-                ("append", "List.append"),
-                ("reverse", "List.reverse"),
-                ("take", "List.take"),
-                ("take_last", "List.take_last"),
-                ("drop", "List.drop"),
-                ("drop_last", "List.drop_last"),
-                ("sublist", "List.sublist"),
-                ("slice", "List.slice"),
-                ("to_sequence", "List.to_sequence"),
-                ("first", "List.first"),
-                ("last", "List.last"),
-                ("rest", "List.rest"),
-            ]),
+            native_list: Value::native_namespace_with_constants(
+                &[
+                    ("cons", "List.cons"),
+                    ("iota", "List.iota"),
+                    ("to_list", "List.to_list"),
+                    ("map", "List.map"),
+                    ("filter", "List.filter"),
+                    ("for_each", "List.for_each"),
+                    ("find", "List.find"),
+                    ("find_index", "List.find_index"),
+                    ("contains", "List.contains"),
+                    ("index", "List.index"),
+                    ("remove", "List.remove"),
+                    ("sort", "List.sort"),
+                    ("length", "List.length"),
+                    ("get", "List.get"),
+                    ("set", "List.set"),
+                    ("add", "List.add"),
+                    ("insert", "List.insert"),
+                    ("delete", "List.delete"),
+                    ("append", "List.append"),
+                    ("reverse", "List.reverse"),
+                    ("take", "List.take"),
+                    ("take_last", "List.take_last"),
+                    ("drop", "List.drop"),
+                    ("drop_last", "List.drop_last"),
+                    ("sublist", "List.sublist"),
+                    ("slice", "List.slice"),
+                    ("to_sequence", "List.to_sequence"),
+                    ("first", "List.first"),
+                    ("last", "List.last"),
+                    ("rest", "List.rest"),
+                ],
+                &[("empty", Value::list(vec![]))],
+            ),
             native_box: Value::native_namespace(&[
                 ("value", "Box.value"),
                 ("copy", "Box.copy"),
@@ -575,7 +707,12 @@ impl<'a> Runtime<'a> {
                 ],
                 &[("pi", Value::Number(Number::Inexact(std::f64::consts::PI)))],
             ),
-            native_symbol: Value::native_namespace(&[("from_string", "Symbol.from_string")]),
+            native_symbol: Value::native_namespace(&[
+                ("from_string", "Symbol.from_string"),
+                ("gen", "Symbol.gen"),
+                ("uninterned_from_string", "Symbol.uninterned_from_string"),
+                ("unreadable_from_string", "Symbol.unreadable_from_string"),
+            ]),
             native_keyword: Value::native_namespace(&[
                 ("from_string", "Keyword.from_string"),
                 ("from_symbol", "Keyword.from_symbol"),
@@ -591,6 +728,17 @@ impl<'a> Runtime<'a> {
                 ("is_whitespace", "Char.is_whitespace"),
                 ("is_blank", "Char.is_blank"),
                 ("is_iso_control", "Char.is_iso_control"),
+                ("is_titlecase", "Char.is_titlecase"),
+                ("is_symbolic", "Char.is_symbolic"),
+                ("is_punctuation", "Char.is_punctuation"),
+                ("is_graphic", "Char.is_graphic"),
+                ("general_category", "Char.general_category"),
+                ("is_extended_pictographic", "Char.is_extended_pictographic"),
+                ("grapheme_break_property", "Char.grapheme_break_property"),
+                ("foldcase", "Char.foldcase"),
+                ("upcase", "Char.upcase"),
+                ("downcase", "Char.downcase"),
+                ("titlecase", "Char.titlecase"),
             ]),
             native_range: Value::native_namespace(&[
                 ("from", "Range.from"),
@@ -601,10 +749,21 @@ impl<'a> Runtime<'a> {
                 ("intersect", "Range.intersect"),
                 ("is_connected", "Range.is_connected"),
             ]),
+            native_readable_string: Value::native_namespace(&[("to_string", "String.to_string")]),
+            native_bytes: Value::native_namespace(&[
+                ("length", "Bytes.length"),
+                ("get", "Bytes.get"),
+                ("snapshot", "Bytes.snapshot"),
+                ("to_list", "Bytes.to_list"),
+                ("to_sequence", "Bytes.to_sequence"),
+            ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
                 ("from_int", "String.from_int"),
+                ("from_number", "String.from_number"),
+                ("to_string", "String.to_string"),
+                ("snapshot", "String.snapshot"),
                 ("join", "String.join"),
                 ("replace", "String.replace"),
                 ("split", "String.split"),
@@ -614,6 +773,7 @@ impl<'a> Runtime<'a> {
                 ("append", "String.append"),
                 ("upcase", "String.upcase"),
                 ("downcase", "String.downcase"),
+                ("foldcase", "String.foldcase"),
                 ("normalize_nfc", "String.normalize_nfc"),
                 ("normalize_nfd", "String.normalize_nfd"),
                 ("normalize_nfkc", "String.normalize_nfkc"),
@@ -639,6 +799,7 @@ impl<'a> Runtime<'a> {
             ]),
             output,
             call_depth: 0,
+            next_symbol: num_bigint::BigUint::default(),
         }
     }
     pub fn install_module(&mut self, module: Value) {
@@ -775,6 +936,8 @@ impl<'a> Runtime<'a> {
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
             "String" => Ok(self.native_string.clone()),
+            "Bytes" => Ok(self.native_bytes.clone()),
+            "ReadableString" => Ok(self.native_readable_string.clone()),
             "Symbol" => Ok(self.native_symbol.clone()),
             "Keyword" => Ok(self.native_keyword.clone()),
             "print" => Ok(Value::Builtin("print")),
@@ -821,19 +984,33 @@ impl<'a> Runtime<'a> {
             .ok_or_else(|| Error::new("compose expected a pre function").at(site))?;
         post.callback_arity(1).map_err(|error| error.at(site))?;
         let index = self.compositions.len();
+        let keywords = pre.keyword_parameters();
         self.compositions.push(Composition { post, pre });
         Ok(Value::Composed(Rc::new(ComposedFunction {
             index,
             required,
             arity,
+            keywords,
         })))
     }
     pub fn call(&mut self, function: Value, args: Vec<Value>, site: Site) -> Result<Value> {
+        self.call_keywords(function, args, Vec::new(), site)
+    }
+    /// Call with separately carried keyword values. Compiled user functions
+    /// currently accept positional parameters only; composition forwards named
+    /// values to its pre-function and clears them before its post-function.
+    pub fn call_keywords(
+        &mut self,
+        function: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
         if self.call_depth >= 256 {
             return Err(Error::new("native non-tail call depth limit reached (256)").at(site));
         }
         self.call_depth += 1;
-        let result = self.call_loop(function, args, site);
+        let result = self.call_loop(function, args, keywords, site);
         self.call_depth -= 1;
         result
     }
@@ -841,12 +1018,20 @@ impl<'a> Runtime<'a> {
         &mut self,
         mut function: Value,
         mut args: Vec<Value>,
+        mut keywords: KeywordArgs,
         mut site: Site,
     ) -> Result<Value> {
         let mut result_checks = Vec::new();
         loop {
+            let mut seen = std::collections::HashSet::new();
+            for (name, _) in &keywords {
+                if !seen.insert(*name) {
+                    return Err(Error::new(format!("duplicate keyword argument ~{name}")).at(site));
+                }
+            }
             let step = match function {
                 Value::Function(f) => {
+                    reject_keywords(&keywords).map_err(|e| e.at(site))?;
                     check_arity(&args, f.required, f.arity).map_err(|e| e.at(site))?;
                     (f.code)(self, f.captured, args).map_err(|e| e.at(site))?
                 }
@@ -857,19 +1042,66 @@ impl<'a> Runtime<'a> {
                         Error::new("composition is not available in this runtime").at(site)
                     })?;
                     let (post, pre) = (operands.post.clone(), operands.pre.clone());
-                    let value = self.call(pre, args, site)?;
+                    let value =
+                        self.call_keywords(pre, args, std::mem::take(&mut keywords), site)?;
                     Step::TailCall {
                         function: post,
                         args: vec![value],
                         site,
                     }
                 }
-                Value::Builtin(name) => {
-                    Step::Return(self.builtin(name, args, site).map_err(|e| e.at(site))?)
-                }
+                Value::Builtin(name) => Step::Return(
+                    if keywords.is_empty() {
+                        self.builtin(name, args, site)
+                    } else if name == "List.filter" {
+                        arity(&args, 1).map_err(|e| e.at(site))?;
+                        self.list_filter(
+                            args[0].clone(),
+                            Vec::new(),
+                            std::mem::take(&mut keywords),
+                            site,
+                        )
+                    } else if matches!(
+                        name,
+                        "String.from_int"
+                            | "String.join"
+                            | "String.replace"
+                            | "String.trim"
+                            | "String.split"
+                    ) {
+                        string::native_keywords(name, &args, &keywords)
+                    } else {
+                        reject_keywords(&keywords).and_then(|()| self.builtin(name, args, site))
+                    }
+                    .map_err(|e| e.at(site))?,
+                ),
                 _ => return Err(Error::new("value is not callable").at(site)),
             };
             match step {
+                Step::KeywordTailCall {
+                    function: next,
+                    args: next_args,
+                    keywords: next_keywords,
+                    site: next_site,
+                } => {
+                    function = next;
+                    args = next_args;
+                    keywords = next_keywords;
+                    site = next_site;
+                }
+                Step::CheckedKeywordTailCall {
+                    function: next,
+                    args: next_args,
+                    keywords: next_keywords,
+                    site: next_site,
+                    checks,
+                } => {
+                    result_checks.extend(checks.into_iter().rev());
+                    function = next;
+                    args = next_args;
+                    keywords = next_keywords;
+                    site = next_site;
+                }
                 Step::Return(mut value) => {
                     while let Some((annotation, result_site)) = result_checks.pop() {
                         value = check_result_annotation(value, annotation, result_site)?;
@@ -885,6 +1117,7 @@ impl<'a> Runtime<'a> {
                     // Existing callers are outer; this transfer's inner
                     // predicates must be popped before those callers.
                     result_checks.extend(checks.into_iter().rev());
+                    keywords.clear();
                     function = next;
                     args = next_args;
                     site = next_site;
@@ -894,6 +1127,7 @@ impl<'a> Runtime<'a> {
                     args: next_args,
                     site: next_site,
                 } => {
+                    keywords.clear();
                     function = next;
                     args = next_args;
                     site = next_site;
@@ -908,12 +1142,24 @@ impl<'a> Runtime<'a> {
                     if i != 0 {
                         write!(self.output, " ").map_err(io_error)?;
                     }
-                    write!(self.output, "{arg}").map_err(io_error)?;
+                    if let Value::Bytes(bytes) = arg {
+                        self.output.write_all(bytes).map_err(io_error)?;
+                    } else {
+                        write!(self.output, "{arg}").map_err(io_error)?;
+                    }
                 }
                 if name == "println" {
                     writeln!(self.output).map_err(io_error)?;
                 }
                 Ok(Value::Void)
+            }
+            "Bytes.length" | "Bytes.get" | "Bytes.snapshot" | "Bytes.to_list"
+            | "Bytes.to_sequence" => {
+                arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
+                let Value::Bytes(_) = &args[0] else {
+                    return Err(Error::new("Bytes operation expected a byte string"));
+                };
+                self.method(args[0].clone(), &name[6..], args[1..].to_vec(), site)
             }
             "to_string" => {
                 arity(&args, 1)?;
@@ -939,6 +1185,10 @@ impl<'a> Runtime<'a> {
                 // budget before reserving storage or enumerating any elements.
                 let range = range::Range::new(&Value::Number(Number::integer(0)), &args[0], false)?;
                 Ok(Value::list(range.to_list()?))
+            }
+            "List.filter" => {
+                arity(&args, 1)?;
+                self.list_filter(args[0].clone(), Vec::new(), Vec::new(), site)
             }
             "List.append" => self.method(Value::list(vec![]), "append", args, site),
             "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
@@ -1162,6 +1412,34 @@ impl<'a> Runtime<'a> {
                     Number::Inexact(number.as_f64())
                 }))
             }
+            "Symbol.gen" => {
+                arity_range(&args, 0, 1)?;
+                let stem = match args.first() {
+                    None => "g",
+                    Some(
+                        Value::String(name)
+                        | Value::Symbol(name)
+                        | Value::UninternedSymbol(name)
+                        | Value::UnreadableSymbol(name),
+                    ) => name,
+                    _ => return Err(Error::new("Symbol.gen expected a string or symbol")),
+                };
+                // The label is a debugging aid, not the source of identity.
+                // BigUint avoids counter overflow; separate Runtime instances
+                // can reuse labels while retaining distinct Rc identities.
+                let label = format!("{stem}{}", self.next_symbol);
+                self.next_symbol += 1u8;
+                Ok(Value::uninterned_symbol(&label))
+            }
+            "Symbol.uninterned_from_string" | "Symbol.unreadable_from_string" => {
+                arity(&args, 1)?;
+                let text = args[0].as_string()?;
+                Ok(if name == "Symbol.uninterned_from_string" {
+                    Value::uninterned_symbol(text)
+                } else {
+                    Value::unreadable_symbol(text)
+                })
+            }
             "Symbol.from_string" | "Keyword.from_string" => {
                 arity(&args, 1)?;
                 let name_value = args[0].as_string()?;
@@ -1173,7 +1451,10 @@ impl<'a> Runtime<'a> {
             }
             "Keyword.from_symbol" => {
                 arity(&args, 1)?;
-                let Value::Symbol(name) = &args[0] else {
+                let (Value::Symbol(name)
+                | Value::UninternedSymbol(name)
+                | Value::UnreadableSymbol(name)) = &args[0]
+                else {
                     return Err(Error::new("expected a symbol"));
                 };
                 Ok(Value::Keyword(name.clone()))
@@ -1192,6 +1473,9 @@ impl<'a> Runtime<'a> {
             }
             "String.make"
             | "String.from_int"
+            | "String.from_number"
+            | "String.to_string"
+            | "String.snapshot"
             | "String.from_list"
             | "String.join"
             | "String.replace"
@@ -1213,6 +1497,7 @@ impl<'a> Runtime<'a> {
             | "String.to_sequence"
             | "String.upcase"
             | "String.downcase"
+            | "String.foldcase"
             | "String.normalize_nfc"
             | "String.normalize_nfd"
             | "String.normalize_nfkc"
@@ -1225,7 +1510,18 @@ impl<'a> Runtime<'a> {
             | "Char.is_numeric"
             | "Char.is_whitespace"
             | "Char.is_blank"
-            | "Char.is_iso_control" => character::native(name, &args),
+            | "Char.is_iso_control"
+            | "Char.is_titlecase"
+            | "Char.is_symbolic"
+            | "Char.is_punctuation"
+            | "Char.is_graphic"
+            | "Char.general_category"
+            | "Char.is_extended_pictographic"
+            | "Char.grapheme_break_property"
+            | "Char.foldcase"
+            | "Char.upcase"
+            | "Char.downcase"
+            | "Char.titlecase" => character::native(name, &args),
             "Char.from_int" => {
                 arity(&args, 1)?;
                 let scalar = args[0].as_number()?.index().ok()
@@ -1286,6 +1582,92 @@ impl<'a> Runtime<'a> {
             Value::Void
         })
     }
+    fn list_filter(
+        &mut self,
+        receiver: Value,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
+        arity(&args, 0)?;
+        let values = receiver.as_list()?;
+        let (mut keep, mut skip) = (None, None);
+        for (name, predicate) in keywords {
+            let target = match name {
+                "keep" => &mut keep,
+                "skip" => &mut skip,
+                _ => {
+                    return Err(Error::new(format!(
+                        "List.filter does not accept keyword ~{name}"
+                    )))
+                }
+            };
+            if target.is_some() {
+                return Err(Error::new(format!("duplicate keyword argument ~{name}")));
+            }
+            *target = Some(predicate);
+        }
+        // Validate both optional predicates before visiting any element, including
+        // for empty input. Defaults need no callback invocation or allocation.
+        for predicate in [&keep, &skip].into_iter().flatten() {
+            predicate.callback_arity(1)?;
+        }
+        let mut result = Vec::new();
+        for value in values {
+            if let Some(predicate) = &keep {
+                if !self
+                    .call(predicate.clone(), vec![value.clone()], site)?
+                    .truthy()
+                {
+                    continue;
+                }
+            }
+            if let Some(predicate) = &skip {
+                if self
+                    .call(predicate.clone(), vec![value.clone()], site)?
+                    .truthy()
+                {
+                    continue;
+                }
+            }
+            result.push(value.clone());
+        }
+        Ok(Value::list(result))
+    }
+    pub fn method_keywords(
+        &mut self,
+        receiver: Value,
+        name: &str,
+        args: Vec<Value>,
+        keywords: KeywordArgs,
+        site: Site,
+    ) -> Result<Value> {
+        if let Some(function) = self.call_member(&receiver, name, site)? {
+            return self.call_keywords(function, args, keywords, site);
+        }
+        if name == "filter" {
+            return self
+                .list_filter(receiver, args, keywords, site)
+                .map_err(|e| e.at(site));
+        }
+        if matches!(name, "replace" | "trim" | "split") {
+            let mut seen = std::collections::HashSet::new();
+            for (name, _) in &keywords {
+                if !seen.insert(*name) {
+                    return Err(Error::new(format!("duplicate keyword argument ~{name}")).at(site));
+                }
+            }
+            return match name {
+                "replace" => string::replace_keywords(&receiver, &args, &keywords),
+                "trim" => string::trim_keywords(&receiver, &args, &keywords),
+                "split" => string::split_keywords(&receiver, &args, &keywords),
+                _ => unreachable!(),
+            }
+            .map_err(|e| e.at(site));
+        }
+        reject_keywords(&keywords).map_err(|e| e.at(site))?;
+        self.method(receiver, name, args, site)
+    }
     pub fn method(
         &mut self,
         receiver: Value,
@@ -1307,7 +1689,22 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
-        if matches!(name, "copy" | "snapshot") {
+        if let Value::Bytes(bytes) = &receiver {
+            if matches!(name, "snapshot" | "to_list" | "to_sequence") {
+                arity(&args, 0)?;
+                return Ok(match name {
+                    "snapshot" => receiver,
+                    "to_sequence" => range::bytes_sequence(bytes.clone()),
+                    _ => Value::list(
+                        bytes
+                            .iter()
+                            .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
+                            .collect(),
+                    ),
+                });
+            }
+        }
+        if name == "copy" || (name == "snapshot" && !matches!(receiver, Value::String(_))) {
             arity(&args, 0)?;
             let Value::Box(cell) = receiver else {
                 return Err(Error::new("box copy/snapshot expected a box"));
@@ -1335,6 +1732,9 @@ impl<'a> Runtime<'a> {
         if let Some(result) = string::method(&receiver, name, &args) {
             return result;
         }
+        if name == "filter" {
+            return self.list_filter(receiver, args, Vec::new(), site);
+        }
         match name {
             "to_list" => {
                 arity(&args, 0)?;
@@ -1352,6 +1752,7 @@ impl<'a> Runtime<'a> {
                 arity(&args, 0)?;
                 let n = match receiver {
                     Value::List(xs) => xs.len(),
+                    Value::Bytes(bytes) => bytes.len(),
                     _ => return Err(Error::new("length expects a string or list")),
                 };
                 Ok(Value::Number(Number::integer(n)))
@@ -1366,6 +1767,9 @@ impl<'a> Runtime<'a> {
             }
             "set" => {
                 arity(&args, 2)?;
+                if matches!(receiver, Value::Bytes(_)) {
+                    return Err(Error::new("cannot mutate an immutable byte string"));
+                }
                 let mut xs = receiver.as_list()?.clone();
                 let n = args[0].index()?;
                 let slot = xs
@@ -1607,6 +2011,19 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
     }
 }
 
+/// Snapshot a box field for matching, releasing the RefCell borrow before
+/// matching nested patterns or executing any subsequent user code.
+pub fn try_destructure_box(value: &Value) -> Option<Value> {
+    let Value::Box(cell) = value else {
+        return None;
+    };
+    Some(cell.contents.borrow().clone())
+}
+
+pub fn destructure_box(value: Value, site: Site) -> Result<Value> {
+    try_destructure_box(&value).ok_or_else(|| Error::new("binding pattern expected a box").at(site))
+}
+
 /// Validate one list-pattern shape before exposing any of its bindings.
 /// A rest match returns one extra value containing the unmatched suffix.
 pub fn destructure_list(
@@ -1657,9 +2074,425 @@ pub fn splice_arguments(args: &mut Vec<Value>, value: Value, site: Site) -> Resu
     Ok(())
 }
 
-/// Predicate-only primitive annotations. No conversion or static information
-/// is attached to a value; unknown names are errors instead of false matches.
+// Validate the complete descriptor before looking at the value, so malformed
+// runtime descriptors are errors even when the value is not a function.
+fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
+    let invalid = || Error::new("invalid Function.of_arity literal descriptor");
+    let mut counts = Vec::new();
+    let mut keywords = std::collections::HashSet::new();
+    for argument in arguments.split(',') {
+        let argument = argument.trim();
+        if let Some(keyword) = argument.strip_prefix('~') {
+            let mut chars = keyword.chars();
+            if !chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
+                || !chars.all(|c| c == '_' || c.is_alphanumeric())
+                || !keywords.insert(keyword)
+            {
+                return Err(invalid());
+            }
+        } else {
+            if argument.is_empty() || !argument.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            counts.push(
+                num_bigint::BigInt::parse_bytes(argument.as_bytes(), 10).ok_or_else(invalid)?,
+            );
+        }
+    }
+    let Some((required, maximum)) = value.positional_arity() else {
+        return Ok(false);
+    };
+    let required = num_bigint::BigInt::from(required);
+    let maximum = maximum.map(num_bigint::BigInt::from);
+    if !counts
+        .iter()
+        .all(|n| n >= &required && maximum.as_ref().is_none_or(|max| n <= max))
+    {
+        return Ok(false);
+    }
+    // All currently supported keyword parameters are optional. User keyword
+    // declarations/required keywords are outside the native language subset.
+    Ok(keywords
+        .iter()
+        .all(|keyword| value.keyword_parameters().contains(keyword)))
+}
+
+// Compiler descriptors enclose every binary node, so only an operator at the
+// outermost level separates its two already-canonical child descriptors.
+fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0_i32;
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '&' | '|' if depth == 0 => {
+                let and = ch == '&';
+                if inner[i..].starts_with(if and { "&&" } else { "||" }) {
+                    return Some((&inner[..i], &inner[i + 2..], and));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn numeric_annotation_bound(bound: &str) -> Result<Number> {
+    let unsigned = bound.strip_prefix(['+', '-']).unwrap_or(bound);
+    if !matches!(bound, "#inf" | "#neginf" | "#nan")
+        && (!unsigned.starts_with(|c: char| c.is_ascii_digit())
+            || bound.chars().any(char::is_whitespace))
+    {
+        return Err(Error::new(
+            "numeric annotation bound requires a numeric literal",
+        ));
+    }
+    Number::parse(bound)
+}
+
+fn interval_annotation_endpoint(endpoint: &str) -> Result<(Number, bool)> {
+    let (bound, inclusive) = if let Some(bound) = endpoint.strip_suffix("~exclusive") {
+        (bound, false)
+    } else {
+        (
+            endpoint.strip_suffix("~inclusive").unwrap_or(endpoint),
+            true,
+        )
+    };
+    Ok((numeric_annotation_bound(bound)?, inclusive))
+}
+
+// Parse and validate the whole closed descriptor before inspecting any values.
+enum ClosedPredicate<'a> {
+    IntegerRange {
+        lower: Option<Number>,
+        lower_inclusive: bool,
+        upper: Option<Number>,
+        upper_inclusive: bool,
+    },
+    NumericInterval {
+        integer: bool,
+        lower: Number,
+        lower_inclusive: bool,
+        upper: Number,
+        upper_inclusive: bool,
+    },
+    RealBound(Number, std::cmp::Ordering, bool),
+    BoxContents(Box<Self>),
+    And(Box<Self>, Box<Self>),
+    Or(Box<Self>, Box<Self>),
+    Not(Box<Self>),
+    Leaf(&'a str),
+    Elements(bool, Box<Self>),
+    Tuple(Vec<Self>, Option<Box<Self>>),
+}
+impl<'a> ClosedPredicate<'a> {
+    fn parse(annotation: &'a str, depth: usize) -> Result<Self> {
+        if depth > 128 {
+            return Err(Error::new(
+                "annotation nesting exceeds the current runtime limit (128)",
+            ));
+        }
+        if let Some((left, right, and)) = annotation_binary_parts(annotation) {
+            let left = Box::new(Self::parse(left, depth + 1)?);
+            let right = Box::new(Self::parse(right, depth + 1)?);
+            return Ok(if and {
+                Self::And(left, right)
+            } else {
+                Self::Or(left, right)
+            });
+        }
+        if let Some(bounds) = annotation
+            .strip_prefix("Int.in(")
+            .and_then(|s| s.strip_suffix(')'))
+            .filter(|s| !s.contains(','))
+        {
+            let (operator, lower, upper) = ["<..=", "<..", "..=", ".."]
+                .into_iter()
+                .find_map(|op| {
+                    bounds
+                        .split_once(op)
+                        .map(|(lower, upper)| (op, lower, upper))
+                })
+                .ok_or_else(|| {
+                    Error::new("Int.in annotation requires a literal range or two bounds")
+                })?;
+            if lower.is_empty() && operator.starts_with('<')
+                || upper.is_empty() && operator.ends_with('=')
+            {
+                return Err(Error::new(
+                    "Int.in range operator is missing a required endpoint",
+                ));
+            }
+            let parse = |bound: &str| -> Result<Option<Number>> {
+                if bound.is_empty() {
+                    return Ok(None);
+                }
+                let number = numeric_annotation_bound(bound)?;
+                if !matches!(&number, Number::Exact(n) if n.is_integer()) {
+                    return Err(Error::new(
+                        "Int.in annotation bounds must be exact integers",
+                    ));
+                }
+                Ok(Some(number))
+            };
+            let lower = parse(lower)?;
+            let upper = parse(upper)?;
+            if matches!((&lower, &upper), (Some(lower), Some(upper)) if lower.compare(upper) == Some(std::cmp::Ordering::Greater))
+            {
+                return Err(Error::new(
+                    "Int.in range starting point must be less than or equal to ending point",
+                ));
+            }
+            return Ok(Self::IntegerRange {
+                lower,
+                lower_inclusive: !operator.starts_with('<'),
+                upper,
+                upper_inclusive: operator.ends_with('='),
+            });
+        }
+        for (root, integer) in [("Real", false), ("Int", true)] {
+            if let Some(bounds) = annotation
+                .strip_prefix(&format!("{root}.in("))
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                let (lower, upper) = bounds.split_once(',').ok_or_else(|| {
+                    Error::new("numeric .in annotation requires two literal bounds")
+                })?;
+                let (lower, lower_inclusive) = interval_annotation_endpoint(lower)?;
+                let (upper, upper_inclusive) = interval_annotation_endpoint(upper)?;
+                if integer
+                    && (!matches!(&lower, Number::Exact(n) if n.is_integer())
+                        || !matches!(&upper, Number::Exact(n) if n.is_integer()))
+                {
+                    return Err(Error::new(
+                        "Int.in annotation bounds must be exact integers",
+                    ));
+                }
+                return Ok(Self::NumericInterval {
+                    integer,
+                    lower,
+                    lower_inclusive,
+                    upper,
+                    upper_inclusive,
+                });
+            }
+        }
+        for (method, direction, inclusive) in [
+            ("at_least", std::cmp::Ordering::Greater, true),
+            ("above", std::cmp::Ordering::Greater, false),
+            ("below", std::cmp::Ordering::Less, false),
+            ("at_most", std::cmp::Ordering::Less, true),
+        ] {
+            if let Some(bound) = annotation
+                .strip_prefix(&format!("Real.{method}("))
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                return Ok(Self::RealBound(
+                    numeric_annotation_bound(bound)?,
+                    direction,
+                    inclusive,
+                ));
+            }
+        }
+        if let Some(inner) = annotation
+            .strip_prefix("!(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            return Ok(Self::Not(Box::new(Self::parse(inner, depth + 1)?)));
+        }
+        if let Some(inner) = annotation
+            .strip_prefix("Box.now_of(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            return Ok(Self::BoxContents(Box::new(Self::parse(inner, depth + 1)?)));
+        }
+        for (prefix, nonempty) in [("List.of(", false), ("NonemptyList.of(", true)] {
+            if let Some(inner) = annotation
+                .strip_prefix(prefix)
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                return Ok(Self::Elements(
+                    nonempty,
+                    Box::new(Self::parse(inner, depth + 1)?),
+                ));
+            }
+        }
+        if let Some(fields) = annotation
+            .strip_prefix("List.tuple_of[")
+            .or_else(|| annotation.strip_prefix('['))
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            let mut parsed = Vec::new();
+            let mut rest = None;
+            if !fields.is_empty() {
+                let mut delimiters = Vec::new();
+                let mut start = 0;
+                for (i, ch) in fields
+                    .char_indices()
+                    .chain(std::iter::once((fields.len(), ',')))
+                {
+                    match ch {
+                        '(' | '[' => delimiters.push(ch),
+                        ')' | ']' => {
+                            if delimiters.pop() != Some(if ch == ')' { '(' } else { '[' }) {
+                                return Err(Error::new("malformed List.tuple_of descriptor"));
+                            }
+                        }
+                        ',' if delimiters.is_empty() => {
+                            let field = &fields[start..i];
+                            if field == "..." {
+                                if i != fields.len() || parsed.is_empty() {
+                                    return Err(Error::new("List.tuple_of repetition must follow an annotation and be final"));
+                                }
+                                rest = Some(Box::new(parsed.pop().unwrap()));
+                            } else {
+                                parsed.push(Self::parse(field, depth + 1)?);
+                            }
+                            start = i + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                if !delimiters.is_empty() {
+                    return Err(Error::new("malformed List.tuple_of descriptor"));
+                }
+            }
+            return Ok(Self::Tuple(parsed, rest));
+        }
+        primitive_annotation_matches(&Value::Void, annotation)?;
+        Ok(Self::Leaf(annotation))
+    }
+    fn matches(&self, value: &Value) -> Result<bool> {
+        match self {
+            Self::BoxContents(element) => {
+                let Value::Box(cell) = value else {
+                    return Ok(false);
+                };
+                element.matches(&cell.contents.borrow())
+            }
+            Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
+            Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
+            Self::Not(inner) => Ok(!inner.matches(value)?),
+            Self::IntegerRange {
+                lower,
+                lower_inclusive,
+                upper,
+                upper_inclusive,
+            } => {
+                let Value::Number(number @ Number::Exact(n)) = value else {
+                    return Ok(false);
+                };
+                if !n.is_integer() {
+                    return Ok(false);
+                }
+                let above = lower.as_ref().is_none_or(|lower| {
+                    number.compare(lower).is_some_and(|order| {
+                        order == std::cmp::Ordering::Greater
+                            || *lower_inclusive && order == std::cmp::Ordering::Equal
+                    })
+                });
+                let below = upper.as_ref().is_none_or(|upper| {
+                    number.compare(upper).is_some_and(|order| {
+                        order == std::cmp::Ordering::Less
+                            || *upper_inclusive && order == std::cmp::Ordering::Equal
+                    })
+                });
+                Ok(above && below)
+            }
+            Self::NumericInterval {
+                integer,
+                lower,
+                lower_inclusive,
+                upper,
+                upper_inclusive,
+            } => {
+                let Value::Number(number) = value else {
+                    return Ok(false);
+                };
+                if *integer && !matches!(number, Number::Exact(n) if n.is_integer()) {
+                    return Ok(false);
+                }
+                let above = number.compare(lower).is_some_and(|order| {
+                    order == std::cmp::Ordering::Greater
+                        || *lower_inclusive && order == std::cmp::Ordering::Equal
+                });
+                let below = number.compare(upper).is_some_and(|order| {
+                    order == std::cmp::Ordering::Less
+                        || *upper_inclusive && order == std::cmp::Ordering::Equal
+                });
+                Ok(above && below)
+            }
+            Self::RealBound(bound, direction, inclusive) => {
+                Ok(matches!(value, Value::Number(number)
+                if number.compare(bound).is_some_and(|order| order == *direction || *inclusive && order == std::cmp::Ordering::Equal)))
+            }
+            Self::Leaf(name) => primitive_annotation_matches(value, name),
+            Self::Elements(nonempty, element) => {
+                let Value::List(items) = value else {
+                    return Ok(false);
+                };
+                if *nonempty && items.is_empty() {
+                    return Ok(false);
+                }
+                for item in items.iter() {
+                    if !element.matches(item)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Self::Tuple(fixed, rest) => {
+                let Value::List(items) = value else {
+                    return Ok(false);
+                };
+                if items.len() < fixed.len() || (rest.is_none() && items.len() != fixed.len()) {
+                    return Ok(false);
+                }
+                for (item, predicate) in items.iter().zip(fixed) {
+                    if !predicate.matches(item)? {
+                        return Ok(false);
+                    }
+                }
+                if let Some(predicate) = rest {
+                    for item in &items[fixed.len()..] {
+                        if !predicate.matches(item)? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+}
+
+/// Predicate-only annotations, validated before traversal and without conversion.
 pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+    if annotation.starts_with("List.of(")
+        || annotation.starts_with("NonemptyList.of(")
+        || annotation.starts_with("List.tuple_of[")
+        || annotation.starts_with('[')
+        || annotation.starts_with("!(")
+        || annotation.starts_with('(')
+        || annotation.starts_with("Box.now_of(")
+        || annotation.starts_with("Real.")
+        || annotation.starts_with("Int.in(")
+    {
+        ClosedPredicate::parse(annotation, 0)?.matches(value)
+    } else {
+        primitive_annotation_matches(value, annotation)
+    }
+}
+
+fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+    if let Some(arguments) = annotation
+        .strip_prefix("Function.of_arity(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return function_arity_matches(value, arguments);
+    }
     Ok(match annotation {
         "Any" => true,
         "Never" => false,
@@ -1707,9 +2540,20 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
             Value::Number(Number::Inexact(n)) => n.is_finite() && n.fract() == 0.0,
             _ => false,
         },
+        "Byte" => {
+            matches!(value, Value::Number(Number::Exact(n)) if n.is_integer() && n.to_integer().to_u8().is_some())
+        }
         "Char" => matches!(value, Value::Char(_)),
-        "String" => matches!(value, Value::String(_)),
-        "Symbol" => matches!(value, Value::Symbol(_)),
+        "Bytes" | "ImmutableBytes" => matches!(value, Value::Bytes(_)),
+        // Native byte strings are currently all immutable literal values.
+        "MutableBytes" => false,
+        "BytesNoNull" => matches!(value, Value::Bytes(bytes) if !bytes.contains(&0)),
+        "String" | "ReadableString" => matches!(value, Value::String(_)),
+        "StringNoNull" => matches!(value, Value::String(text) if !text.contains('\0')),
+        "Symbol" => matches!(
+            value,
+            Value::Symbol(_) | Value::UninternedSymbol(_) | Value::UnreadableSymbol(_)
+        ),
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
         "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
@@ -1720,10 +2564,12 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Sequence" => matches!(
             value,
             Value::List(_)
+                | Value::Bytes(_)
                 | Value::String(_)
                 | Value::Range(_)
                 | Value::ListSequence(_)
                 | Value::StringSequence(_)
+                | Value::BytesSequence(_)
                 | Value::RangeSequence(_)
         ),
         "Function" => matches!(
@@ -1757,6 +2603,34 @@ pub fn check_result_step(step: Step, annotation: &'static str, result_site: Site
     Ok(match step {
         Step::Return(value) => {
             Step::Return(check_result_annotation(value, annotation, result_site)?)
+        }
+        Step::KeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+        } => Step::CheckedKeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+            checks: vec![(annotation, result_site)],
+        },
+        Step::CheckedKeywordTailCall {
+            function,
+            args,
+            keywords,
+            site,
+            mut checks,
+        } => {
+            checks.push((annotation, result_site));
+            Step::CheckedKeywordTailCall {
+                function,
+                args,
+                keywords,
+                site,
+                checks,
+            }
         }
         Step::TailCall {
             function,
@@ -1878,14 +2752,32 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
         "!=" => Ok(Value::Bool(!left.equals(&right))),
         "<" | "<=" | ">" | ">=" => {
             let order = match (&left, &right) {
-                (Value::Symbol(a), Value::Symbol(b)) | (Value::Keyword(a), Value::Keyword(b)) => {
-                    Some(a.cmp(b))
-                }
-                (Value::Symbol(_) | Value::Keyword(_), _)
-                | (_, Value::Symbol(_) | Value::Keyword(_)) => {
+                (
+                    Value::Symbol(a) | Value::UninternedSymbol(a) | Value::UnreadableSymbol(a),
+                    Value::Symbol(b) | Value::UninternedSymbol(b) | Value::UnreadableSymbol(b),
+                )
+                | (Value::Keyword(a), Value::Keyword(b)) => Some(a.cmp(b)),
+                (
+                    Value::Symbol(_)
+                    | Value::UninternedSymbol(_)
+                    | Value::UnreadableSymbol(_)
+                    | Value::Keyword(_),
+                    _,
+                )
+                | (
+                    _,
+                    Value::Symbol(_)
+                    | Value::UninternedSymbol(_)
+                    | Value::UnreadableSymbol(_)
+                    | Value::Keyword(_),
+                ) => {
                     return Err(Error::new(
                         "comparison expected two symbols or two keywords of the same kind",
                     ));
+                }
+                (Value::Bytes(a), Value::Bytes(b)) => Some(a.cmp(b)),
+                (Value::Bytes(_), _) | (_, Value::Bytes(_)) => {
+                    return Err(Error::new("comparison expected two byte strings"))
                 }
                 (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
                 (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
@@ -1897,11 +2789,20 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
                 _ => left.as_number()?.compare(right.as_number()?),
             };
             use std::cmp::Ordering::*;
+            // Symbols with the same spelling can be unequal. As in the public
+            // Symbol comparators, <= and >= require symbol equality at a tie;
+            // strict ordering still compares names across all symbol kinds.
+            let equal = match &left {
+                Value::Symbol(_) | Value::UninternedSymbol(_) | Value::UnreadableSymbol(_) => {
+                    left.equals(&right)
+                }
+                _ => order == Some(Equal),
+            };
             Ok(Value::Bool(match op {
                 "<" => order == Some(Less),
-                "<=" => matches!(order, Some(Less | Equal)),
+                "<=" => order == Some(Less) || equal,
                 ">" => order == Some(Greater),
-                _ => matches!(order, Some(Greater | Equal)),
+                _ => order == Some(Greater) || equal,
             }))
         }
         "+&" => Ok(Value::string(&(left.to_string() + &right.to_string()))),
@@ -1927,6 +2828,10 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
                 .get(n)
                 .cloned()
                 .ok_or_else(|| Error::new("list index out of range")),
+            Value::Bytes(bytes) => bytes
+                .get(n)
+                .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
+                .ok_or_else(|| Error::new("byte string index out of range")),
             Value::String(s) => string::scalar_get(&s, n),
             _ => Err(Error::new("value is not indexable")),
         }
@@ -1949,5 +2854,14 @@ pub fn check_equal(actual: Value, expected: Value, site: Site) -> Result<()> {
             expected.repr()
         ))
         .at(site))
+    }
+}
+
+fn reject_keywords(keywords: &[(&str, Value)]) -> Result<()> {
+    match keywords.first() {
+        Some((name, _)) => Err(Error::new(format!(
+            "function does not accept keyword ~{name}"
+        ))),
+        None => Ok(()),
     }
 }

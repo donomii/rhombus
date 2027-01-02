@@ -1,0 +1,53 @@
+#lang rhombus
+def empty = List.empty
+check empty ~is []
+def List.empty = []
+def List.cons(first, tail_items) = [1, 2, 3]
+check first ~is 1
+check tail_items ~is [2, 3]
+def List.cons([a, mutable b], List.cons(c, List.empty)) = [[1, 2], 3]
+b := 9
+check [a, b, c] ~is [1, 9, 3]
+def List.cons(one, []) :: NonemptyList = [1]
+check one ~is 1
+check [1] matches List.cons(x, List.empty) ~is #true
+check [] matches List.cons(x, xs) ~is #false
+check [1, 2] matches List.empty ~is #false
+check [] matches List.empty ~is #true
+check 9 !matches List.cons(x, xs) ~is #true
+check (match [1, 2] | List.cons(0, xs): 0 | List.cons(x, [y]): x + y) ~is 3
+check (for List (List.cons(x, xs) in [[1], [2, 3]]): [x, xs]) ~is [[1, []], [2, [3]]]
+check (for fold(List.cons(sum, List.empty) = [0]) (n in [1, 2, 3]): [sum + n]) ~is [6]
+fun local():
+  let List.cons(x, xs) = [4, 5]
+  x + xs.first
+check local() ~is 9
+fun unpack(List.cons(x, xs), y = x): [x, xs, y]
+check unpack([4, 5]) ~is [4, [5], 4]
+check Function.map(unpack, [[1], [2, 3]]) ~is [[1, [], 1], [2, [3], 2]]
+fun defaulted(List.cons(x, List.empty) = [8]): x
+check defaulted() ~is 8
+fun final_rest(& List.cons(x, xs)): [x, xs]
+check final_rest(1, 2) ~is [1, [2]]
+def box = Box(1)
+def List.cons(shared, others) = [box, box]
+check shared == box ~is #true
+check others.first == box ~is #true
+fun classify(xs):
+  match xs
+  | List.empty: "empty"
+  | List.cons(x, tail): [x, tail]
+  | ~else: "other"
+fun total(xs):
+  match xs
+  | List.empty: 0
+  | List.cons(x, tail): x + total(tail)
+fun tail(n, xs) :: Int:
+  match xs
+  | List.cons(x, List.empty):
+      if n == 0 | x | tail(n - 1, xs)
+  | ~else: 0
+export empty
+export classify
+export total
+export tail

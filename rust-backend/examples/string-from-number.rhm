@@ -1,0 +1,31 @@
+#lang rhombus
+import "string-from-number/support.rhm" as saved
+import "string-from-number/shadow.rhm" as String
+check String.from_number(12) ~is "shadow"
+check saved.show(0) ~is "0"
+check saved.show(-42) ~is "-42"
+check saved.show(1000000000000000000000000000000000001) ~is "1000000000000000000000000000000000001"
+check saved.show(-2/6) ~is "-1/3"
+check saved.show(6/3) ~is "2"
+check saved.show(1.0) ~is "1.0"
+check saved.show(0.0) ~is "0.0"
+check saved.show(-0.0) ~is "-0.0"
+check saved.show(1.25) ~is "1.25"
+check saved.show(0.00000001) ~is "1e-8"
+check saved.show(100000000000000000000.0) ~is "1e+20"
+check saved.show(#inf) ~is "+inf.0"
+check saved.show(#neginf) ~is "-inf.0"
+check saved.show(#nan) ~is "+nan.0"
+check Function.map(saved.show, [1, 2.0, 1/3]) ~is ["1", "2.0", "1/3"]
+check saved.show(& [3/4]) ~is "3/4"
+fun identity(s :: ReadableString) :: ReadableString: s
+check (identity compose saved.show)(-1/3) ~is "-1/3"
+check saved.tail(10000) ~is "1/3"
+def mutable count = 10000
+fun post(s :: ReadableString) :: ReadableString:
+  if count == 0
+  | s
+  | count := count - 1
+    (post compose saved.show)(-0.0)
+check post("") ~is "-0.0"
+println("native string number formatting checks passed")

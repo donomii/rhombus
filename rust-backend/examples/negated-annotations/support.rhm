@@ -1,0 +1,11 @@
+#lang rhombus
+export keep
+export choose
+export tail
+fun keep(xs :: !String) :: !String: xs
+fun choose(xs):
+  match xs
+  | (part :: ![String]): part
+  | _: #false
+fun tail(n, xs) :: ![String]:
+  if n == 0 | xs | tail(n - 1, xs)

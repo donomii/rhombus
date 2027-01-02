@@ -1,0 +1,17 @@
+#lang rhombus
+export unary
+export optional
+export rest
+export keep
+export tail
+export choose
+fun unary(x): x
+fun optional(x, y = 1, z = 2): x
+fun rest(x, & xs): x
+fun keep(f :: Function.of_arity(1)) :: Function.of_arity(1): f
+fun tail(n) :: Function.of_arity(1, ~radix):
+  if n == 0 | String.from_int | tail(n - 1)
+fun choose(f):
+  match f
+  | (g :: Function.of_arity(1)): g(7)
+  | _: #false

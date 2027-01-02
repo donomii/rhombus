@@ -1,0 +1,5 @@
+#lang rhombus
+def fold = Char.foldcase
+fun tail(n :: Nat, c :: Char) :: Char:
+  if n == 0 | fold(c) | tail(n - 1, c)
+export fold tail

@@ -1,0 +1,6 @@
+#lang rhombus
+import "support.rhm" as String
+fun combine(parts): String.join(parts, ~before_last: "/")
+fun rewrite(s): String.replace(s, "a", "b", ~all: #true)
+export combine
+export rewrite
