@@ -99,6 +99,7 @@ fn native_output_matches_the_public_reference() {
         "result-tailcalls",
         "list-sequences",
         "sequence-annotations",
+        "integer-strings",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

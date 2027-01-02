@@ -255,6 +255,7 @@ impl Value {
                 | "Char.is_blank"
                 | "Char.is_iso_control"
                 | "Range.from"
+                | "String.from_int"
                 | "String.from_list"
                 | "String.length"
                 | "String.to_list"
@@ -513,6 +514,7 @@ impl<'a> Runtime<'a> {
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
+                ("from_int", "String.from_int"),
                 ("join", "String.join"),
                 ("replace", "String.replace"),
                 ("split", "String.split"),
@@ -998,6 +1000,7 @@ impl<'a> Runtime<'a> {
                 range::Range::from_start(&args[0]).map(|range| Value::Range(Rc::new(range)))
             }
             "String.make"
+            | "String.from_int"
             | "String.from_list"
             | "String.join"
             | "String.replace"
