@@ -10822,3 +10822,92 @@ fn box_current_descriptors_validate_before_shape_checks_and_bound_mixed_nesting(
     assert!(annotation_matches(&value, &annotation).unwrap());
     assert!(annotation_matches(&Value::Void, &format!("Box.now_of({annotation})")).is_err());
 }
+
+#[test]
+fn real_bound_predicates_compare_exactly_across_numeric_representations() {
+    for (value, annotation, expected) in [
+        ("1", "Real.at_least(1)", true),
+        ("1.0", "Real.above(1)", false),
+        ("1/2", "Real.at_most(0.5)", true),
+        ("1/10", "Real.below(0.1)", true),
+        ("0.1", "Real.above(1/10)", true),
+        ("9007199254740993", "Real.above(9007199254740992.0)", true),
+        (
+            "9007199254740992.0",
+            "Real.at_least(9007199254740993)",
+            false,
+        ),
+        ("-0.0", "Real.at_least(0)", true),
+        ("-0.0", "Real.above(0.0)", false),
+        ("0", "Real.below(-0.0)", false),
+        ("#inf", "Real.at_most(#inf)", true),
+        ("#neginf", "Real.above(#neginf)", false),
+        ("1", "Real.above(#neginf)", true),
+        ("#nan", "Real.at_least(0)", false),
+        ("#nan", "Real.at_most(#nan)", false),
+        ("0", "Real.below(#nan)", false),
+        ("255", "Real.at_least(0xff)", true),
+        ("1000", "Real.at_most(1_000)", true),
+    ] {
+        assert_eq!(
+            annotation_matches(&n(value), annotation).unwrap(),
+            expected,
+            "{value}: {annotation}"
+        );
+    }
+    let huge = format!("1{}", "0".repeat(400));
+    assert!(annotation_matches(&n(&huge), "Real.below(#inf)").unwrap());
+    assert!(annotation_matches(&n("#inf"), &format!("Real.above({huge})")).unwrap());
+    let tiny = format!("1/{huge}");
+    assert!(annotation_matches(&n(&tiny), "Real.above(0.0)").unwrap());
+    for value in [
+        Value::Void,
+        Value::Bool(false),
+        Value::string("1"),
+        Value::list(vec![]),
+    ] {
+        assert!(!annotation_matches(&value, "Real.at_least(0)").unwrap());
+    }
+    let Value::Number(number::Number::Inexact(zero)) =
+        check_annotation(n("-0.0"), "Real.at_most(0)", SITE).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(zero.to_bits(), (-0.0f64).to_bits());
+    assert!(annotation_matches(
+        &Value::list(vec![n("1"), n("2")]),
+        "List.of((Real.above(0)&&Real.at_most(2)))"
+    )
+    .unwrap());
+}
+
+#[test]
+fn real_bound_descriptors_validate_before_short_circuiting_and_shape_checks() {
+    for value in [Value::Void, Value::list(vec![])] {
+        for annotation in [
+            "Real.above()",
+            "Real.above(1,2)",
+            "Real.above(--1)",
+            "Real.above(1 + 2)",
+            "Real.above(1/0)",
+            "Real.above(#false)",
+            "Real.above(0))",
+            "Real.unknown(0)",
+            "List.of(Real.above(Unknown))",
+            "(Any||Real.at_most(Unknown))",
+            "(Never&&Real.at_least(Unknown))",
+            "!(Real.below(Unknown))",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut annotation = "Real.above(0)".to_owned();
+    for _ in 0..128 {
+        annotation = format!("List.of({annotation})");
+    }
+    assert!(annotation_matches(&Value::list(vec![]), &annotation).unwrap());
+    assert!(annotation_matches(&Value::list(vec![]), &format!("List.of({annotation})")).is_err());
+}

@@ -4677,3 +4677,41 @@ fn box_current_annotations_accept_closed_contents_and_validate_every_name() {
     let nested = format!("1 is_a {}Int{}", "Box.now_of(".repeat(150), ")".repeat(150));
     assert!(check(&nested).is_err());
 }
+
+#[test]
+fn real_bound_annotations_accept_numeric_literals_in_all_closed_positions() {
+    check("check 1 ~is_a Real.at_least(-1/2)\ndef x :: Real.above(-0.0) = 1\nfun f(x :: List.of(Real.below(#inf))) :: Real.at_most(0xff): 1\ndef [part :: Box.now_of(Real.above(#neginf))] = [Box(1)]").unwrap();
+    for (source, expected) in [
+        ("1 is_a Real.at_least(1_000,)", "Real.at_least(1_000)"),
+        ("1 :: Real.above(-1/2)", "Real.above(-1/2)"),
+        ("1 is_a Real.below(+1e-10)", "Real.below(+1e-10)"),
+        ("1 is_a Real.at_most(#nan)", "Real.at_most(#nan)"),
+    ] {
+        let annotation = match expression(source).kind {
+            ExprKind::TypeTest { annotation, .. } | ExprKind::Checked { annotation, .. } => {
+                annotation
+            }
+            _ => panic!(),
+        };
+        assert_eq!(annotation, expected);
+    }
+}
+
+#[test]
+fn real_bound_annotations_reject_computed_bounds_bad_arity_and_shadowed_roots() {
+    for source in [
+        "1 is_a Real.above()",
+        "1 is_a Real.above(0, 1)",
+        "1 is_a Real.above(1 + 2)",
+        "1 is_a Real.above((1))",
+        "1 is_a Real.above(\"a\")",
+        "1 is_a Real.above(x)",
+        "1 is_a Real.in(0, 1)",
+        "1 is_a Real.above(0 ~inclusive)",
+        "def Real = 1\n1 is_a Real.above(0)",
+        "import \"user.rhm\" as Real\n[] is_a List.of(Real.above(0))",
+        "def Real = 1\n1 :: Any || Real.at_least(0)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

@@ -8010,3 +8010,71 @@ fn native_box_current_annotations_reject_mismatches_and_preserve_operand_failure
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_real_bound_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/real-bound-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native real bound annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_real_bound_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def x :: Real.above(0) = 0\nprint(\"after\")",
+            "Real.above(0)",
+            "",
+        ),
+        (
+            "fun use(x :: Real.above(0)): print(\"body\")\nuse(-1)",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: Real.above(0): -1\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [x :: Real.above(0)] = [-1]", "Real.above(0)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Real.above(0)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

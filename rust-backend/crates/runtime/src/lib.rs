@@ -2044,6 +2044,7 @@ fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
 
 // Parse and validate the whole closed descriptor before inspecting any values.
 enum ClosedPredicate<'a> {
+    RealBound(Number, std::cmp::Ordering, bool),
     BoxContents(Box<Self>),
     And(Box<Self>, Box<Self>),
     Or(Box<Self>, Box<Self>),
@@ -2067,6 +2068,28 @@ impl<'a> ClosedPredicate<'a> {
             } else {
                 Self::Or(left, right)
             });
+        }
+        for (method, direction, inclusive) in [
+            ("at_least", std::cmp::Ordering::Greater, true),
+            ("above", std::cmp::Ordering::Greater, false),
+            ("below", std::cmp::Ordering::Less, false),
+            ("at_most", std::cmp::Ordering::Less, true),
+        ] {
+            if let Some(bound) = annotation
+                .strip_prefix(&format!("Real.{method}("))
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                let unsigned = bound.strip_prefix(['+', '-']).unwrap_or(bound);
+                if !matches!(bound, "#inf" | "#neginf" | "#nan")
+                    && (!unsigned.starts_with(|c: char| c.is_ascii_digit())
+                        || bound.chars().any(char::is_whitespace))
+                {
+                    return Err(Error::new(
+                        "Real bound annotation requires a numeric literal",
+                    ));
+                }
+                return Ok(Self::RealBound(Number::parse(bound)?, direction, inclusive));
+            }
         }
         if let Some(inner) = annotation
             .strip_prefix("!(")
@@ -2147,6 +2170,10 @@ impl<'a> ClosedPredicate<'a> {
             Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
             Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
             Self::Not(inner) => Ok(!inner.matches(value)?),
+            Self::RealBound(bound, direction, inclusive) => {
+                Ok(matches!(value, Value::Number(number)
+                if number.compare(bound).is_some_and(|order| order == *direction || *inclusive && order == std::cmp::Ordering::Equal)))
+            }
             Self::Leaf(name) => primitive_annotation_matches(value, name),
             Self::Elements(nonempty, element) => {
                 let Value::List(items) = value else {
@@ -2196,6 +2223,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         || annotation.starts_with("!(")
         || annotation.starts_with('(')
         || annotation.starts_with("Box.now_of(")
+        || annotation.starts_with("Real.")
     {
         ClosedPredicate::parse(annotation, 0)?.matches(value)
     } else {

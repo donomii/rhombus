@@ -730,6 +730,11 @@ impl Resolver<'_> {
         }
         let name = if name.starts_with("Function.of_arity(") {
             "Function"
+        } else if ["at_least", "above", "below", "at_most"]
+            .iter()
+            .any(|method| name.starts_with(&format!("Real.{method}(")))
+        {
+            "Real"
         } else {
             name
         };

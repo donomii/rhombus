@@ -945,6 +945,32 @@ impl Parser {
                 ))
             }
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
+                if name == "Real" && self.at(&Kind::Dot) {
+                    self.bump();
+                    let member = self.bump();
+                    let Kind::Ident(method) = member.kind else {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "expected a supported Real bound annotation",
+                        ));
+                    };
+                    if !matches!(method.as_str(), "at_least" | "above" | "below" | "at_most") {
+                        return Err(Diagnostic::new(member.span, "only Real.at_least, Real.above, Real.below and Real.at_most are supported with literal bounds"));
+                    }
+                    self.expect(Kind::Left('('), "expected ( after Real bound annotation")?;
+                    let bound = self.bump();
+                    let Kind::Number(number) = bound.kind else {
+                        return Err(Diagnostic::new(bound.span, "Real bound annotations currently require one numeric literal; computed bounds are not implemented"));
+                    };
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    self.expect(Kind::Right(')'), "Real bound annotations require exactly one numeric literal; computed bounds are not implemented")?;
+                    return Ok((
+                        format!("Real.{method}({number})"),
+                        token.span.through(self.previous_span()),
+                    ));
+                }
                 if name == "Box" && self.at(&Kind::Dot) {
                     self.bump();
                     let member = self.bump();

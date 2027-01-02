@@ -4785,3 +4785,31 @@ registered in the optional reference comparison suite. Public technical referenc
 [Rhombus Box annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Literal real bound annotation predicates
+
+`Real.at_least(1)`, `Real.above(0)`, `Real.below(#inf)` and
+`Real.at_most(1/2)` accept real numbers satisfying the corresponding inclusive
+or strict comparison. This subset accepts one numeric literal bound, with an
+optional trailing comma: signed integers, rationals, radix integers, decimal
+flonums, exponents, `#inf`, `#neginf` and `#nan`. Comparisons preserve arbitrary
+precision and compare finite flonums by their exact binary values when mixed
+with exact numbers. Both zero signs compare equally; comparisons involving NaN
+fail, including when NaN is the bound. Non-number values do not match.
+
+These predicates work in all existing checked expression, binding, nested
+pattern, parameter and deferred result positions, including native tail calls.
+They compose with closed Boolean, list, tuple and current box predicates.
+Successful checks preserve the original value and its exactness/float bits.
+Bounds are parsed once per descriptor check, before traversing values; all
+branches are validated even when a value check would short-circuit. The existing
+`Real` lexical/import shadowing rules and 128-layer runtime nesting bound apply.
+Computed bounds, `Real.in`, `Int.in`, converters, static information propagation
+and complex numbers remain unsupported.
+
+Shared native/reference fixture: `examples/real-bound-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
