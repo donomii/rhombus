@@ -10572,3 +10572,51 @@ fn tuple_descriptors_validate_all_branches_before_shape_checks_and_bound_mixed_n
     )
     .is_err());
 }
+
+#[test]
+fn bracket_descriptors_share_tuple_predicates_validation_limits_and_storage() {
+    let rows = [
+        Value::list(vec![]),
+        Value::list(vec![n("1")]),
+        Value::list(vec![n("1"), Value::string("a")]),
+        Value::Bool(false),
+    ];
+    for fields in [
+        "",
+        "Int",
+        "Int,String",
+        "Int,String,...",
+        "Never,...",
+        "[Int],List.of(String)",
+        "Function.of_arity(1,~radix)",
+    ] {
+        for value in &rows {
+            assert_eq!(
+                annotation_matches(value, &format!("[{fields}]")).unwrap(),
+                annotation_matches(value, &format!("List.tuple_of[{fields}]")).unwrap()
+            );
+        }
+    }
+    for invalid in [
+        "[Unknown]",
+        "[Int,Unknown]",
+        "[...]",
+        "[Int,...,String]",
+        "[Int,]",
+        "[[Int]",
+        "[Function.of_arity()]",
+        "List.of([Unknown])",
+    ] {
+        for value in &rows {
+            assert!(annotation_matches(value, invalid).is_err(), "{invalid}");
+        }
+    }
+    let original = Value::list(vec![n("1")]);
+    let checked = check_annotation(original.clone(), "[Int]", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (original, checked) else {
+        panic!("lists");
+    };
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+    let too_deep = format!("{}Int{}", "[".repeat(129), "]".repeat(129));
+    assert!(annotation_matches(&Value::list(vec![]), &too_deep).is_err());
+}

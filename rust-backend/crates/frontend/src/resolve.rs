@@ -692,9 +692,12 @@ impl Resolver<'_> {
         }
         if let Some(fields) = name
             .strip_prefix("List.tuple_of[")
+            .or_else(|| name.strip_prefix('['))
             .and_then(|s| s.strip_suffix(']'))
         {
-            self.annotation("List", span)?;
+            if name.starts_with("List.") {
+                self.annotation("List", span)?;
+            }
             let mut depth = 0;
             let mut start = 0;
             for (i, ch) in fields

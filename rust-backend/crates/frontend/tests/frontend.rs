@@ -4536,7 +4536,7 @@ fn tuple_annotations_accept_closed_nested_positions_and_reject_malformed_or_shad
         "[] is_a List.tuple_of[Int, ...",
         "[] is_a List.tuple_of[Missing]",
         "[] is_a NonemptyList.tuple_of[Int]",
-        "[] is_a [Int]",
+        "[] is_a [Missing]",
         "def List = 1\n[] is_a List.tuple_of[]",
         "def Int = 1\n[] is_a List.tuple_of[List.of(Int)]",
         "def Function = 1\n[] is_a List.tuple_of[Function.of_arity(1, ~radix)]",
@@ -4549,4 +4549,42 @@ fn tuple_annotations_accept_closed_nested_positions_and_reject_malformed_or_shad
         "]".repeat(150)
     );
     assert!(check(&nested).is_err());
+}
+
+#[test]
+fn bracket_annotations_preserve_implicit_and_qualified_resolution_and_expression_lists() {
+    check("check [] ~is_a []\ndef xs :: [Int, String, ...] = [1]\nfun f(x :: List.of([Int, Function.of_arity(1, ~radix)])) :: [[Int], []]: [[1], []]\ndef [part :: [Int]] = [[1]]").unwrap();
+    check("import \"user.rhm\" as List\ncheck [1] ~is_a [Int]").unwrap();
+    let ExprKind::Checked { annotation, .. } = expression("[[1]] :: [[Int]]").kind else {
+        panic!();
+    };
+    assert_eq!(annotation, "[[Int]]");
+    let ExprKind::List(items) = expression("[[1], []]").kind else {
+        panic!();
+    };
+    assert_eq!(items.len(), 2);
+    assert!(check("def List = 1\n[] is_a List.tuple_of[]").is_err());
+    assert!(check("def List = 1\n[] is_a []").is_ok());
+}
+
+#[test]
+fn bracket_annotations_reject_invalid_fields_repetition_and_shadowed_leaves_with_bounded_nesting() {
+    for source in [
+        "[] is_a [...]",
+        "[] is_a [Int, ..., String]",
+        "[] is_a [Int,,String]",
+        "[] is_a [Int,",
+        "[] is_a [Missing]",
+        "[] is_a [1]",
+        "[] is_a [Int || String]",
+        "def Int = 1\n[] is_a [Int]",
+        "import \"user.rhm\" as Function\n[] is_a [[Function.of_arity(1)]]",
+        "[] is_a [List.tuple_of[Missing]]",
+        "[] is_a List.of([Missing])",
+        "def List = 1\n[] is_a [List.tuple_of[]]",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("[] is_a {}Int{}", "[".repeat(150), "]".repeat(150));
+    assert!(check(&source).is_err());
 }

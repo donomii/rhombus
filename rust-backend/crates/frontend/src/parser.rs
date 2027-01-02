@@ -848,6 +848,44 @@ impl Parser {
         self.depth -= 1;
         result
     }
+    // Both explicit List.tuple_of and implicit brackets have the same shape.
+    // Preserve the spelling so implicit brackets do not resolve a List binding.
+    fn tuple_annotation(
+        &mut self,
+        start: Span,
+        qualified: bool,
+    ) -> Result<(String, Span), Diagnostic> {
+        let mut fields = Vec::new();
+        if !self.at(&Kind::Right(']')) {
+            loop {
+                fields.push(self.primitive_annotation()?.0);
+                if !self.at(&Kind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.op("...") {
+                    self.bump();
+                    fields.push("...".into());
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    break;
+                }
+                if self.at(&Kind::Right(']')) {
+                    break;
+                }
+            }
+        }
+        self.expect(
+            Kind::Right(']'),
+            "expected ] after tuple annotations; repetition must be final",
+        )?;
+        let prefix = if qualified { "List.tuple_of" } else { "" };
+        Ok((
+            format!("{prefix}[{}]", fields.join(",")),
+            start.through(self.previous_span()),
+        ))
+    }
     fn primitive_annotation_inner(&mut self) -> Result<(String, Span), Diagnostic> {
         let token = self.bump();
         match token.kind {
@@ -857,35 +895,7 @@ impl Parser {
                     let member = self.bump();
                     if name == "List" && member.kind == Kind::Ident("tuple_of".into()) {
                         self.expect(Kind::Left('['), "expected [ after List.tuple_of")?;
-                        let mut fields = Vec::new();
-                        if !self.at(&Kind::Right(']')) {
-                            loop {
-                                fields.push(self.primitive_annotation()?.0);
-                                if !self.at(&Kind::Comma) {
-                                    break;
-                                }
-                                self.bump();
-                                if self.op("...") {
-                                    self.bump();
-                                    fields.push("...".into());
-                                    if self.at(&Kind::Comma) {
-                                        self.bump();
-                                    }
-                                    break;
-                                }
-                                if self.at(&Kind::Right(']')) {
-                                    break;
-                                }
-                            }
-                        }
-                        self.expect(
-                            Kind::Right(']'),
-                            "expected ] after List.tuple_of annotations; repetition must be final",
-                        )?;
-                        return Ok((
-                            format!("List.tuple_of[{}]", fields.join(",")),
-                            token.span.through(self.previous_span()),
-                        ));
+                        return self.tuple_annotation(token.span, true);
                     }
                     if member.kind != Kind::Ident("of".into()) {
                         return Err(Diagnostic::new(
@@ -965,6 +975,7 @@ impl Parser {
                 }
                 Ok((name, token.span))
             }
+            Kind::Left('[') => self.tuple_annotation(token.span, false),
             Kind::Left('(') => {
                 let (name, _) = self.primitive_annotation()?;
                 self.expect(Kind::Right(')'), "expected ) after a primitive annotation; annotation combinations are not implemented")?;

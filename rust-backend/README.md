@@ -4650,9 +4650,8 @@ do not silently pass on empty lists.
 
 The existing frontend syntax limit applies; runtime descriptor handling also
 bounds list nesting to 128 layers. Checks take time proportional to visited list
-nodes and do not use static element-type information. Bare bracket tuple
-shorthand, converters, lazy/static annotations, mutable lists and general
-annotation combinators remain gaps. Shared fixture:
+nodes and do not use static element-type information. Converters, lazy/static
+annotations, mutable lists and general annotation combinators remain gaps. Shared fixture:
 `examples/list-element-annotations.rhm`, verified against the public reference.
 Public technical reference: [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
@@ -4671,10 +4670,33 @@ All descriptors are validated before value traversal; successful checks retain
 the original storage. The existing 128-layer runtime bound covers mixed lists
 and tuples; frontend syntax nesting retains its existing limit.
 
-Bare `[Int, String]` annotation shorthand, general repetition expressions,
-converters, static element information and general annotation combinations
-remain unsupported. Shared reference/native fixture:
+General repetition expressions, converters, static element information and
+general annotation combinations remain unsupported. Shared reference/native fixture:
 `examples/list-tuple-annotations.rhm`. Public technical reference:
 [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added and no Scheme/Racket compiler, build or runtime dependency.
+
+
+### Bracket annotation shorthand
+
+`[Int, String]` is a positional list annotation equivalent to
+`List.tuple_of[Int, String]`; `[Int, String, ...]` accepts one integer followed
+by zero or more strings, and `[]` accepts only an empty list. Shorthand and
+qualified forms nest freely with each other, `List.of`, `NonemptyList.of` and
+literal `Function.of_arity` predicates. They work in the same checked expressions,
+bindings, patterns, parameters and deferred function results. Ordinary bracket
+expressions and list binding patterns retain their existing meaning.
+
+Implicit brackets do not resolve an expression or imported prefix named `List`.
+Explicit `List` prefixes and leaf annotation names retain existing shadowing
+checks. Descriptors preserve their bracket spelling in diagnostics, use the same
+validated runtime tuple predicates and nesting bounds, and retain original list
+storage on success. General repetition expressions, converters, static element
+information and user-defined annotations remain gaps.
+
+Shared native/reference fixture: `examples/bracket-annotations.rhm`, also
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added, and no Scheme/Racket build or runtime path introduced.

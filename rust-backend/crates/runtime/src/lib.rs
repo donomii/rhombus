@@ -2047,6 +2047,7 @@ impl<'a> ListPredicate<'a> {
         }
         if let Some(fields) = annotation
             .strip_prefix("List.tuple_of[")
+            .or_else(|| annotation.strip_prefix('['))
             .and_then(|s| s.strip_suffix(']'))
         {
             let mut parsed = Vec::new();
@@ -2136,6 +2137,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
     if annotation.starts_with("List.of(")
         || annotation.starts_with("NonemptyList.of(")
         || annotation.starts_with("List.tuple_of[")
+        || annotation.starts_with('[')
     {
         ListPredicate::parse(annotation, 0)?.matches(value)
     } else {

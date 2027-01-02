@@ -1,0 +1,35 @@
+#lang rhombus
+import "bracket-annotations/support.rhm" as user
+import "bracket-annotations/shadow.rhm" as shadow
+check [] ~is_a []
+check [] ~is_a [Never, ...]
+check [1, "a"] ~is_a [Int, String]
+check [1] ~is_a [Int, String, ...]
+check [1, "a", "b"] ~is_a [Int, String, ...]
+check ([] is_a [Int, String, ...]) ~is #false
+check ([1, 2] is_a [Int, String, ...]) ~is #false
+check ([1.0] is_a [Int]) ~is #false
+check [[1, "a"]] ~is_a [[Int, String], ...]
+check [[1, "a"]] ~is_a List.of([Int, String])
+check [[1], []] ~is_a List.tuple_of[[Int], []]
+check [[1], []] ~is_a [NonemptyList.of(Int), List.tuple_of[]]
+check [String.from_int] ~is_a [Function.of_arity(1, ~radix)]
+check [[1, "a"]] matches [xs :: [Int, String]] ~is #true
+check user.keep([1]) ~is [1]
+check user.choose([7, "a"]) ~is 7
+check user.choose([7.0, "a"]) ~is #false
+check user.tail(10000, [[1, "a"]]) ~is [[1, "a"]]
+check shadow.run() ~is 17
+def cell = Box(1)
+def xs :: [Box] = [cell]
+cell.value := 7
+check xs[0].value ~is 7
+def [part :: [Int]] = [[1]]
+check part ~is [1]
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  [1, "a"]
+check make() ~is_a [Int, String]
+check calls ~is 1
+println("native bracket annotation checks passed")
