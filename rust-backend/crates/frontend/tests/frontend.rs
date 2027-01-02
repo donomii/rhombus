@@ -4926,7 +4926,6 @@ check (for List ((b :: Byte) in #"a"): b) ~is [97]
 #[test]
 fn byte_strings_keep_unimplemented_constructors_mutations_and_protocols_explicit() {
     for source in [
-        r##"Bytes.make(2)"##,
         r##"Bytes.append(#"a", #"b")"##,
         r##"#"a"[0] := 1"##,
         r##"def mutable x :: Bytes = #"a""##,
@@ -5001,6 +5000,31 @@ check Function.map(Bytes.utf8_index, [#"a"], [0]) ~is [0]
         "Bytes.utf8_ref(missing, 0)",
         "Bytes.utf8_index(missing, 0)",
         "Bytes.locale_string(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn mutable_bytes_resolve_constructors_writes_saved_functions_and_shadowing() {
+    check(
+        r##"def make = Bytes.make
+def from_list = Bytes.from_list
+def copy = Bytes.copy
+def set = Bytes.set
+def b :: MutableBytes = make(3, 255)
+set(b, 0, 1)
+copy(b).set(0, 0)
+check from_list([1]).to_list() ~is [1]
+"##,
+    )
+    .unwrap();
+    check("import \"user.rhm\" as Bytes\nBytes.make()\nBytes.from_list(1)\nBytes.copy(1)\nBytes.set(1)").unwrap();
+    for source in [
+        "Bytes.make(missing)",
+        "Bytes.from_list(missing)",
+        "Bytes.copy(missing)",
+        "Bytes.set(missing, 0, 0)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

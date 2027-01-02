@@ -11820,3 +11820,164 @@ fn utf8_inspection_does_not_allocate_decoded_text_or_apply_its_result_budget() {
             .equals(&Value::Bool(false)));
     }
 }
+
+#[test]
+fn mutable_bytes_validate_before_writing_preserve_aliases_and_snapshot_storage() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = rt
+        .call(
+            Value::Builtin("Bytes.from_list"),
+            vec![Value::list(vec![n("97"), n("255")])],
+            SITE,
+        )
+        .unwrap();
+    let alias = bytes.clone();
+    let frozen = rt.method(bytes.clone(), "snapshot", vec![], SITE).unwrap();
+    let copy = rt.method(bytes.clone(), "copy", vec![], SITE).unwrap();
+    assert!(bytes.equals(&alias));
+    assert!(!bytes.equals(&copy));
+    assert!(!bytes.equals(&frozen));
+    for args in [
+        vec![n("2"), n("0")],
+        vec![n("0"), n("256")],
+        vec![n("-1"), n("0")],
+        vec![n("0"), n("1.0")],
+        vec![n("0")],
+    ] {
+        let error = rt
+            .method(bytes.clone(), "set", args, SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+        assert_eq!(
+            rt.method(bytes.clone(), "to_list", vec![], SITE)
+                .unwrap()
+                .to_string(),
+            "[97, 255]"
+        );
+    }
+    assert!(matches!(
+        rt.method(alias, "set", vec![n("0"), n("0")], SITE).unwrap(),
+        Value::Void
+    ));
+    assert_eq!(
+        rt.method(bytes.clone(), "to_list", vec![], SITE)
+            .unwrap()
+            .to_string(),
+        "[0, 255]"
+    );
+    assert_eq!(
+        rt.method(frozen.clone(), "to_list", vec![], SITE)
+            .unwrap()
+            .to_string(),
+        "[97, 255]"
+    );
+    assert_eq!(
+        rt.method(copy, "to_list", vec![], SITE)
+            .unwrap()
+            .to_string(),
+        "[97, 255]"
+    );
+    assert!(annotation_matches(&bytes, "MutableBytes").unwrap());
+    assert!(!annotation_matches(&bytes, "BytesNoNull").unwrap());
+    assert!(rt
+        .method(frozen, "set", vec![n("0"), n("1")], SITE)
+        .is_err());
+}
+
+#[test]
+fn mutable_bytes_cursors_observe_writes_without_retaining_borrows() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::mutable_bytes(vec![1, 2, 3]);
+    let seq = rt
+        .method(bytes.clone(), "to_sequence", vec![], SITE)
+        .unwrap();
+    let mut a = iteration_sequence(seq.clone(), SITE).unwrap();
+    let mut b = iteration_sequence(bytes.clone(), SITE).unwrap();
+    assert_eq!(a.next().unwrap().to_string(), "1");
+    rt.method(bytes.clone(), "set", vec![n("1"), n("255")], SITE)
+        .unwrap();
+    assert_eq!(a.next().unwrap().to_string(), "255");
+    assert_eq!(b.next().unwrap().to_string(), "1");
+    assert_eq!(b.next().unwrap().to_string(), "255");
+    drop(bytes);
+    assert_eq!(
+        iteration_sequence(seq, SITE)
+            .unwrap()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>(),
+        ["1", "255", "3"]
+    );
+}
+
+#[test]
+fn mutable_bytes_constructors_enforce_exact_contracts_budgets_and_arities() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for args in [
+        vec![],
+        vec![n("-1")],
+        vec![n("1.0")],
+        vec![n("1/2")],
+        vec![n("16777217")],
+        vec![n("999999999999999999999999999999999")],
+        vec![n("0"), n("256")],
+        vec![n("0"), n("-1")],
+        vec![n("0"), n("1.0")],
+        vec![n("1"), n("1"), n("1")],
+    ] {
+        assert!(rt.call(Value::Builtin("Bytes.make"), args, SITE).is_err());
+    }
+    for args in [
+        vec![],
+        vec![Value::string("a")],
+        vec![Value::list(vec![n("0"), n("256")])],
+        vec![Value::list(vec![n("1.0")])],
+        vec![Value::list(vec![]), Value::list(vec![])],
+    ] {
+        assert!(rt
+            .call(Value::Builtin("Bytes.from_list"), args, SITE)
+            .is_err());
+    }
+    for (name, min, max) in [
+        ("Bytes.make", 1, 2),
+        ("Bytes.from_list", 1, 1),
+        ("Bytes.copy", 1, 1),
+        ("Bytes.set", 3, 3),
+    ] {
+        for arity in 0..=4 {
+            assert_eq!(
+                annotation_matches(
+                    &Value::Builtin(name),
+                    &format!("Function.of_arity({arity})")
+                )
+                .unwrap(),
+                (min..=max).contains(&arity),
+                "{name}/{arity}"
+            );
+        }
+    }
+    let limit = Value::mutable_bytes(vec![0; 16 * 1024 * 1024 + 1]);
+    for method in ["copy", "snapshot"] {
+        assert!(rt
+            .method(limit.clone(), method, vec![], SITE)
+            .err()
+            .unwrap()
+            .message
+            .contains("16777216 bytes"));
+    }
+}
+
+#[test]
+fn empty_mutable_bytes_share_public_equality_but_not_immutable_equality() {
+    let a = Value::mutable_bytes(vec![]);
+    let b = Value::mutable_bytes(vec![]);
+    let immutable = Value::bytes(vec![]);
+    assert!(a.equals(&b));
+    assert!(!a.equals(&immutable));
+    assert!(!immutable.equals(&a));
+    assert!(!Value::mutable_bytes(vec![0]).equals(&Value::mutable_bytes(vec![0])));
+}

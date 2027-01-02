@@ -1,0 +1,103 @@
+#lang rhombus
+import "mutable-bytes/support.rhm" as source
+import "mutable-bytes/shadow.rhm" as shadow
+
+def make = Bytes.make
+def from_list = Bytes.from_list
+def copy = Bytes.copy
+def set = Bytes.set
+check make ~is_a Function.of_arity(1)
+check make ~is_a Function.of_arity(2)
+check make !is_a Function.of_arity(3) ~is #true
+check from_list ~is_a Function.of_arity(1)
+check copy ~is_a Function.of_arity(1)
+check set ~is_a Function.of_arity(3)
+check make(3).to_list() ~is [0, 0, 0]
+check make(3, 255).to_list() ~is [255, 255, 255]
+check make(0, 255).to_list() ~is []
+check make(4/2, 510/2).to_list() ~is [255, 255]
+check (make(0) == make(0)) ~is #true
+check (make(0) == from_list([])) ~is #true
+check (make(0) == #"") ~is #false
+check (make(1) == make(1)) ~is #false
+check from_list([194/2]).to_list() ~is [97]
+check from_list([]) ~is_a MutableBytes
+check #"".copy() ~is_a MutableBytes
+
+def bytes :: MutableBytes = source.make()
+def alias = bytes
+def frozen :: ImmutableBytes = bytes.snapshot()
+def other :: MutableBytes = copy(bytes)
+check alias ~is bytes
+check (bytes == other) ~is #false
+check (bytes == #"abc") ~is #false
+check bytes <= #"abc" ~is #true
+check bytes >= other ~is #true
+check bytes < #"abd" ~is #true
+check bytes > #"ab" ~is #true
+check bytes is_a BytesNoNull ~is #true
+check bytes is_a Bytes ~is #true
+check bytes is_a Sequence ~is #true
+check bytes !is_a ImmutableBytes ~is #true
+check [bytes] ~is_a List.of(MutableBytes)
+check (match bytes | #"abc": "literal" | ~else: "other") ~is "other"
+check set(alias, 0, 0) ~is #void
+check bytes.to_list() ~is [0, 98, 99]
+check Bytes.get(bytes, 0) ~is 0
+check bytes[1] ~is 98
+check Bytes.length(bytes) ~is 3
+check bytes !is_a BytesNoNull ~is #true
+check frozen ~is #"abc"
+check other.to_list() ~is [97, 98, 99]
+check bytes.set(0, 120) ~is #void
+check bytes.utf8_string() ~is "xbc"
+check Bytes.utf8_length(bytes) ~is 3
+check bytes.utf8_ref(0) ~is Char"x"
+check Bytes.utf8_index(bytes, 2) ~is 2
+check bytes.latin1_string() ~is "xbc"
+check to_string(bytes) ~is "xbc"
+check to_string([bytes]) ~is "[#\"xbc\".copy()]"
+check Bytes.snapshot(bytes) ~is #"xbc"
+check bytes.snapshot().snapshot() ~is #"xbc"
+check Bytes.copy(#"abc").to_list() ~is [97, 98, 99]
+check shadow.run().to_list() ~is [97, 98, 99]
+check source.tail(10000, bytes) ~is bytes
+check Function.map(Bytes.to_list, Function.map(copy, [bytes, #"a"])) ~is [[120, 98, 99], [97]]
+check Function.map(make, [0, 1], [255, 97]).map(Bytes.to_list) ~is [[], [97]]
+
+def seq :: Sequence = bytes.to_sequence()
+check seq !is_a Bytes ~is #true
+check seq == bytes.to_sequence() ~is #false
+bytes.set(1, 121)
+check (for List (b in seq): b) ~is [120, 121, 99]
+check (for List (b in seq, c in seq): [b, c]) ~is [[120, 120], [121, 121], [99, 99]]
+fun visit(b, i, next):
+  if i == 0 | bytes.set(1, next) | #void
+  b
+check (for List (b in bytes, i in 0 .. 3): visit(b, i, 122)) ~is [120, 122, 99]
+check (for List (b in seq, i in 0 .. 3): visit(b, i, 98)) ~is [120, 98, 99]
+check (for List (b in Bytes.to_sequence(bytes)): b) ~is [120, 98, 99]
+check (for math.sum ((b :: Byte) in seq): b) ~is 317
+check (for List (b in Bytes.make(0)): error("empty")) ~is []
+
+def all = for List (b in 0 .. 256): b
+def binary = from_list(all)
+check binary.to_list() ~is all
+check binary.snapshot().copy().to_list() ~is all
+check (for List (b in binary): b) ~is all
+check binary.latin1_string().length() ~is 256
+check binary.utf8_length() ~is #false
+check binary.utf8_length(Char"?") ~is 256
+check binary.utf8_ref(255, Char"?") ~is Char"?"
+check binary.utf8_index(255, Char"?") ~is 255
+
+def unicode = from_list([206, 187])
+check unicode.utf8_string() ~is "λ"
+check unicode.utf8_length() ~is 1
+unicode.set(1, 0)
+check unicode.utf8_length() ~is #false
+check unicode.utf8_string(Char"?") ~is "?\0"
+check unicode.utf8_ref(1, Char"?") ~is Char"\0"
+check unicode.utf8_index(1, Char"?") ~is 1
+check unicode.latin1_string(#false, 1, 2) ~is "\0"
+println("native mutable byte checks passed")

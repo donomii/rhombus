@@ -3,7 +3,7 @@ use crate::{arity, number::Number, Error, Result, Site, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::ToPrimitive;
-use std::{fmt, rc::Rc};
+use std::{cell::RefCell, fmt, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Range {
@@ -311,13 +311,21 @@ pub(crate) fn list_sequence(values: Rc<Vec<Value>>) -> Value {
     Value::ListSequence(Rc::new(ListSequence { values }))
 }
 
-/// Identity-bearing reusable wrapper retaining immutable binary storage.
+/// Identity-bearing reusable wrapper retaining shared binary storage.
 pub struct BytesSequence {
-    bytes: Rc<Vec<u8>>,
+    bytes: Value,
 }
 
 pub(crate) fn bytes_sequence(bytes: Rc<Vec<u8>>) -> Value {
-    Value::BytesSequence(Rc::new(BytesSequence { bytes }))
+    Value::BytesSequence(Rc::new(BytesSequence {
+        bytes: Value::Bytes(bytes),
+    }))
+}
+
+pub(crate) fn mutable_bytes_sequence(bytes: Rc<RefCell<Vec<u8>>>) -> Value {
+    Value::BytesSequence(Rc::new(BytesSequence {
+        bytes: Value::MutableBytes(bytes),
+    }))
 }
 
 pub struct Sequence {
@@ -326,7 +334,7 @@ pub struct Sequence {
 
 enum State {
     Bytes {
-        bytes: Rc<Vec<u8>>,
+        bytes: Value,
         index: usize,
     },
     String {
@@ -343,12 +351,12 @@ enum State {
     },
 }
 
-/// Retain shared immutable source storage, with an independent cursor for each
+/// Retain shared source storage, with an independent cursor for each
 /// loop evaluation. Ranges never allocate an intermediate list or narrow bounds.
 pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
-            Value::Bytes(bytes) => State::Bytes { bytes, index: 0 },
+            bytes @ (Value::Bytes(_) | Value::MutableBytes(_)) => State::Bytes { bytes, index: 0 },
             Value::BytesSequence(sequence) => State::Bytes { bytes: sequence.bytes.clone(), index: 0 },
             Value::List(values) => State::List { values, index: 0 },
             Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
@@ -378,7 +386,7 @@ impl Iterator for Sequence {
     fn next(&mut self) -> Option<Value> {
         match &mut self.state {
             State::Bytes { bytes, index } => {
-                let value = *bytes.get(*index)?;
+                let value = *bytes.as_bytes().unwrap().get(*index)?;
                 *index += 1;
                 Some(Value::Number(Number::integer(usize::from(value))))
             }

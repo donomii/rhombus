@@ -1,20 +1,27 @@
-//! Explicit byte decoding uses byte bounds, independent of string scalar indices.
+//! Byte storage, mutation and decoding use byte bounds, independent of string indices.
 use crate::number::Number;
-use crate::{arity_range, string, Error, Result, Value};
+use crate::{arity, arity_range, range, string, Error, Result, Value};
 use num_traits::{Signed, ToPrimitive};
 
 pub(crate) fn method(receiver: &Value, name: &str, args: &[Value]) -> Option<Result<Value>> {
-    let Value::Bytes(bytes) = receiver else {
+    if !receiver.is_bytes() {
         return None;
-    };
+    }
+    if matches!(
+        name,
+        "copy" | "snapshot" | "to_list" | "to_sequence" | "set"
+    ) {
+        return Some(operation(receiver, name, args));
+    }
+    let bytes = receiver.as_bytes().unwrap();
     if matches!(name, "utf8_length" | "utf8_ref" | "utf8_index") {
-        return Some(inspect(bytes, name, args));
+        return Some(inspect(&bytes, name, args));
     }
     if !matches!(name, "utf8_string" | "latin1_string") {
         return None;
     }
     Some((|| {
-        let (replacement, _, selected) = selection(bytes, args)?;
+        let (replacement, _, selected) = selection(&bytes, args)?;
         let latin1 = name == "latin1_string";
         // Preflight the decoded UTF-8 size before allocating. A large input can
         // have a small selected slice; unselected bytes are never decoded.
@@ -55,14 +62,14 @@ fn selection<'a>(bytes: &'a [u8], args: &[Value]) -> Result<(Option<char>, usize
     Ok((replacement, start, selected))
 }
 
-fn natural_skip(value: &Value) -> Result<Option<usize>> {
+fn natural_skip(value: &Value, context: &str) -> Result<Option<usize>> {
     match value {
         Value::Number(Number::Exact(n)) if n.is_integer() && !n.is_negative() => {
             Ok(n.to_integer().to_usize())
         }
-        _ => Err(Error::new(
-            "UTF-8 skip expected a nonnegative exact integer",
-        )),
+        _ => Err(Error::new(format!(
+            "{context} expected a nonnegative exact integer"
+        ))),
     }
 }
 
@@ -71,7 +78,7 @@ fn inspect(bytes: &[u8], name: &str, args: &[Value]) -> Result<Value> {
         (Some(0), args)
     } else {
         arity_range(args, 1, 4)?;
-        (natural_skip(&args[0])?, &args[1..])
+        (natural_skip(&args[0], "UTF-8 skip")?, &args[1..])
     };
     let (replacement, mut offset, mut selected) = selection(bytes, options)?;
     let Some(skip) = skip else {
@@ -153,4 +160,91 @@ fn visit(
         }
     }
     Ok(())
+}
+
+// Native allocation budget, independent of the public language's value domain.
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+fn storage(length: usize) -> Result<Vec<u8>> {
+    if length > MAX_BYTES {
+        return Err(Error::new(
+            "byte construction exceeds the current limit (16777216 bytes)",
+        ));
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(length)
+        .map_err(|_| Error::new("could not allocate byte construction storage"))?;
+    Ok(bytes)
+}
+fn byte(value: &Value) -> Result<u8> {
+    match value {
+        Value::Number(Number::Exact(n)) if n.is_integer() => n.to_integer().to_u8(),
+        _ => None,
+    }
+    .ok_or_else(|| Error::new("expected a Byte (exact integer from 0 through 255)"))
+}
+pub(crate) fn construct(name: &str, args: &[Value]) -> Result<Value> {
+    let mut bytes;
+    if name == "Bytes.make" {
+        arity_range(args, 1, 2)?;
+        let count = natural_skip(&args[0], "Bytes.make length")?.ok_or_else(|| {
+            Error::new("byte construction exceeds the current limit (16777216 bytes)")
+        })?;
+        let fill = args.get(1).map(byte).transpose()?.unwrap_or(0);
+        bytes = storage(count)?;
+        bytes.resize(count, fill);
+    } else {
+        arity(args, 1)?;
+        let items = args[0].as_list()?;
+        for item in items {
+            byte(item)?;
+        }
+        bytes = storage(items.len())?;
+        for item in items {
+            bytes.push(byte(item)?);
+        }
+    }
+    Ok(Value::mutable_bytes(bytes))
+}
+fn operation(receiver: &Value, name: &str, args: &[Value]) -> Result<Value> {
+    arity(args, if name == "set" { 2 } else { 0 })?;
+    if name == "set" {
+        let Value::MutableBytes(bytes) = receiver else {
+            return Err(Error::new("cannot mutate an immutable byte string"));
+        };
+        let index = args[0].index()?;
+        let value = byte(&args[1])?;
+        let mut bytes = bytes.borrow_mut();
+        let slot = bytes
+            .get_mut(index)
+            .ok_or_else(|| Error::new("byte string index out of range"))?;
+        *slot = value;
+        return Ok(Value::Void);
+    }
+    if name == "snapshot" && matches!(receiver, Value::Bytes(_)) {
+        return Ok(receiver.clone());
+    }
+    if name == "to_sequence" {
+        return Ok(match receiver {
+            Value::Bytes(bytes) => range::bytes_sequence(bytes.clone()),
+            Value::MutableBytes(bytes) => range::mutable_bytes_sequence(bytes.clone()),
+            _ => unreachable!(),
+        });
+    }
+    let source = receiver.as_bytes().unwrap();
+    if name == "to_list" {
+        return Ok(Value::list(
+            source
+                .iter()
+                .map(|b| Value::Number(Number::integer(usize::from(*b))))
+                .collect(),
+        ));
+    }
+    let mut bytes = storage(source.len())?;
+    bytes.extend_from_slice(&source);
+    Ok(if name == "copy" {
+        Value::mutable_bytes(bytes)
+    } else {
+        Value::bytes(bytes)
+    })
 }

@@ -12,7 +12,13 @@ mod string;
 
 use num_traits::{Signed, ToPrimitive};
 use number::Number;
-use std::{cell::RefCell, collections::HashMap, fmt, io::Write, rc::Rc};
+use std::{
+    cell::{Ref, RefCell},
+    collections::HashMap,
+    fmt,
+    io::Write,
+    rc::Rc,
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type EnvId = usize;
@@ -93,6 +99,7 @@ pub enum Value {
     Bool(bool),
     String(Rc<str>),
     Bytes(Rc<Vec<u8>>),
+    MutableBytes(Rc<RefCell<Vec<u8>>>),
     Char(char),
     Symbol(Rc<str>),
     UninternedSymbol(Rc<str>),
@@ -167,6 +174,19 @@ impl Value {
     }
     pub fn bytes(bytes: Vec<u8>) -> Self {
         Self::Bytes(Rc::new(bytes))
+    }
+    pub fn mutable_bytes(bytes: Vec<u8>) -> Self {
+        Self::MutableBytes(Rc::new(RefCell::new(bytes)))
+    }
+    fn is_bytes(&self) -> bool {
+        matches!(self, Self::Bytes(_) | Self::MutableBytes(_))
+    }
+    fn as_bytes(&self) -> Option<BytesRef<'_>> {
+        match self {
+            Self::Bytes(bytes) => Some(BytesRef::Immutable(bytes)),
+            Self::MutableBytes(bytes) => Some(BytesRef::Mutable(bytes.borrow())),
+            _ => None,
+        }
     }
     pub fn string(s: &str) -> Self {
         Self::String(s.into())
@@ -255,6 +275,11 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
+            (Self::MutableBytes(a), Self::MutableBytes(b)) => {
+                // The public runtime shares the unique zero-length mutable
+                // byte value. Its contents can never be changed by a write.
+                Rc::ptr_eq(a, b) || (a.borrow().is_empty() && b.borrow().is_empty())
+            }
             (Self::Char(a), Self::Char(b)) => a == b,
             (Self::Symbol(a), Self::Symbol(b))
             | (Self::UnreadableSymbol(a), Self::UnreadableSymbol(b))
@@ -348,6 +373,8 @@ impl Value {
                 | "String.snapshot"
                 | "String.from_list"
                 | "Bytes.length"
+                | "Bytes.copy"
+                | "Bytes.from_list"
                 | "Bytes.snapshot"
                 | "Bytes.to_list"
                 | "Bytes.to_sequence"
@@ -420,6 +447,8 @@ impl Value {
                 "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
+                "Bytes.make" => Some((1, Some(2))),
+                "Bytes.set" => Some((3, Some(3))),
                 "Symbol.gen" => Some((0, Some(1))),
                 "Bytes.utf8_string" | "Bytes.latin1_string" | "Bytes.utf8_length" => {
                     Some((1, Some(4)))
@@ -486,12 +515,28 @@ impl Value {
         match self {
             Self::String(s) => format!("{s:?}"),
             Self::Bytes(bytes) => bytes_repr(bytes),
+            Self::MutableBytes(bytes) => format!("{}.copy()", bytes_repr(&bytes.borrow())),
             Self::Char(c) => format!("Char{:?}", c.to_string()),
             Self::Symbol(name) | Self::UninternedSymbol(name) | Self::UnreadableSymbol(name) => {
                 quoted_name(name, false)
             }
             Self::Keyword(name) => quoted_name(name, true),
             _ => self.to_string(),
+        }
+    }
+}
+
+// Read views hold a borrow only for an operation, never across language calls.
+enum BytesRef<'a> {
+    Immutable(&'a [u8]),
+    Mutable(Ref<'a, Vec<u8>>),
+}
+impl std::ops::Deref for BytesRef<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Immutable(bytes) => bytes,
+            Self::Mutable(bytes) => bytes,
         }
     }
 }
@@ -567,6 +612,7 @@ impl fmt::Display for Value {
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Bytes(bytes) => write!(f, "{}", bytes_text(bytes)),
+            Self::MutableBytes(bytes) => write!(f, "{}", bytes_text(&bytes.borrow())),
             Self::Char(c) => write!(f, "{c}"),
             Self::Symbol(name)
             | Self::UninternedSymbol(name)
@@ -756,6 +802,10 @@ impl<'a> Runtime<'a> {
             ]),
             native_readable_string: Value::native_namespace(&[("to_string", "String.to_string")]),
             native_bytes: Value::native_namespace(&[
+                ("make", "Bytes.make"),
+                ("from_list", "Bytes.from_list"),
+                ("copy", "Bytes.copy"),
+                ("set", "Bytes.set"),
                 ("length", "Bytes.length"),
                 ("get", "Bytes.get"),
                 ("snapshot", "Bytes.snapshot"),
@@ -1152,8 +1202,8 @@ impl<'a> Runtime<'a> {
                     if i != 0 {
                         write!(self.output, " ").map_err(io_error)?;
                     }
-                    if let Value::Bytes(bytes) = arg {
-                        self.output.write_all(bytes).map_err(io_error)?;
+                    if let Some(bytes) = arg.as_bytes() {
+                        self.output.write_all(&bytes).map_err(io_error)?;
                     } else {
                         write!(self.output, "{arg}").map_err(io_error)?;
                     }
@@ -1163,7 +1213,10 @@ impl<'a> Runtime<'a> {
                 }
                 Ok(Value::Void)
             }
+            "Bytes.make" | "Bytes.from_list" => bytes::construct(name, &args),
             "Bytes.length"
+            | "Bytes.copy"
+            | "Bytes.set"
             | "Bytes.get"
             | "Bytes.snapshot"
             | "Bytes.to_list"
@@ -1181,11 +1234,18 @@ impl<'a> Runtime<'a> {
                 } else if matches!(name, "Bytes.utf8_ref" | "Bytes.utf8_index") {
                     arity_range(&args, 2, 5)?;
                 } else {
-                    arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
+                    arity(
+                        &args,
+                        match name {
+                            "Bytes.get" => 2,
+                            "Bytes.set" => 3,
+                            _ => 1,
+                        },
+                    )?;
                 }
-                let Value::Bytes(_) = &args[0] else {
+                if !args[0].is_bytes() {
                     return Err(Error::new("Bytes operation expected a byte string"));
-                };
+                }
                 self.method(args[0].clone(), &name[6..], args[1..].to_vec(), site)
             }
             "to_string" => {
@@ -1716,21 +1776,6 @@ impl<'a> Runtime<'a> {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
         }
-        if let Value::Bytes(bytes) = &receiver {
-            if matches!(name, "snapshot" | "to_list" | "to_sequence") {
-                arity(&args, 0)?;
-                return Ok(match name {
-                    "snapshot" => receiver,
-                    "to_sequence" => range::bytes_sequence(bytes.clone()),
-                    _ => Value::list(
-                        bytes
-                            .iter()
-                            .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
-                            .collect(),
-                    ),
-                });
-            }
-        }
         if let Some(result) = bytes::method(&receiver, name, &args) {
             return result;
         }
@@ -1783,6 +1828,7 @@ impl<'a> Runtime<'a> {
                 let n = match receiver {
                     Value::List(xs) => xs.len(),
                     Value::Bytes(bytes) => bytes.len(),
+                    Value::MutableBytes(bytes) => bytes.borrow().len(),
                     _ => return Err(Error::new("length expects a string or list")),
                 };
                 Ok(Value::Number(Number::integer(n)))
@@ -1797,9 +1843,6 @@ impl<'a> Runtime<'a> {
             }
             "set" => {
                 arity(&args, 2)?;
-                if matches!(receiver, Value::Bytes(_)) {
-                    return Err(Error::new("cannot mutate an immutable byte string"));
-                }
                 let mut xs = receiver.as_list()?.clone();
                 let n = args[0].index()?;
                 let slot = xs
@@ -2574,10 +2617,10 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
             matches!(value, Value::Number(Number::Exact(n)) if n.is_integer() && n.to_integer().to_u8().is_some())
         }
         "Char" => matches!(value, Value::Char(_)),
-        "Bytes" | "ImmutableBytes" => matches!(value, Value::Bytes(_)),
-        // Native byte strings are currently all immutable literal values.
-        "MutableBytes" => false,
-        "BytesNoNull" => matches!(value, Value::Bytes(bytes) if !bytes.contains(&0)),
+        "Bytes" => value.is_bytes(),
+        "ImmutableBytes" => matches!(value, Value::Bytes(_)),
+        "MutableBytes" => matches!(value, Value::MutableBytes(_)),
+        "BytesNoNull" => value.as_bytes().is_some_and(|bytes| !bytes.contains(&0)),
         "String" | "ReadableString" => matches!(value, Value::String(_)),
         "StringNoNull" => matches!(value, Value::String(text) if !text.contains('\0')),
         "Symbol" => matches!(
@@ -2595,6 +2638,7 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
             value,
             Value::List(_)
                 | Value::Bytes(_)
+                | Value::MutableBytes(_)
                 | Value::String(_)
                 | Value::Range(_)
                 | Value::ListSequence(_)
@@ -2805,8 +2849,11 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
                         "comparison expected two symbols or two keywords of the same kind",
                     ));
                 }
-                (Value::Bytes(a), Value::Bytes(b)) => Some(a.cmp(b)),
-                (Value::Bytes(_), _) | (_, Value::Bytes(_)) => {
+                (a, b) if a.is_bytes() && b.is_bytes() => {
+                    Some((*a.as_bytes().unwrap()).cmp(&*b.as_bytes().unwrap()))
+                }
+                (Value::Bytes(_) | Value::MutableBytes(_), _)
+                | (_, Value::Bytes(_) | Value::MutableBytes(_)) => {
                     return Err(Error::new("comparison expected two byte strings"))
                 }
                 (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
@@ -2859,6 +2906,11 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
                 .cloned()
                 .ok_or_else(|| Error::new("list index out of range")),
             Value::Bytes(bytes) => bytes
+                .get(n)
+                .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
+                .ok_or_else(|| Error::new("byte string index out of range")),
+            Value::MutableBytes(bytes) => bytes
+                .borrow()
                 .get(n)
                 .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
                 .ok_or_else(|| Error::new("byte string index out of range")),

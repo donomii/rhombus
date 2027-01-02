@@ -520,7 +520,11 @@ impl Resolver<'_> {
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
             "Bytes" => matches!(
                 member,
-                "length"
+                "make"
+                    | "from_list"
+                    | "copy"
+                    | "set"
+                    | "length"
                     | "get"
                     | "snapshot"
                     | "to_list"

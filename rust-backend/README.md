@@ -3525,7 +3525,7 @@ check saved ~is_a Sequence
 `Sequence` is available in `is_a`/`!is_a`, checked expressions, outer `def`/`let`
 bindings, positional parameters (including defaults), function results, and
 inline `check ... ~is_a`. It accepts all iterable value kinds currently present
-in the native runtime: lists, strings, immutable byte strings, finite/unbounded ranges, and the reusable
+in the native runtime: lists, strings, mutable/immutable byte strings, finite/unbounded ranges, and the reusable
 list/string/byte-string/range sequence wrappers. Empty containers and empty range sequences
 also match. Other values, including numbers, functions, and namespaces, do not.
 
@@ -3539,7 +3539,7 @@ order, and source locations follow the existing primitive subset.
 sequence constructors/generation, multiple-valued elements, and the Sequenceable
 interface/class protocol remain unsupported. Sequenceable is an interface, not
 an annotation. Types not yet represented by the native runtime (such as maps,
-sets, mutable byte strings, and user-defined sequence classes) remain gaps. The annotation
+sets and user-defined sequence classes) remain gaps. The annotation
 name is not a first-class value. Existing list-only indexing/callback/splice
 restrictions still apply to wrappers. No dependency is added.
 
@@ -4908,8 +4908,8 @@ patterns, match probes and loop bindings, matching exact integer values only.
 Checks preserve the original value and numeric exactness, evaluate operands
 once, retain annotation shadowing rules and support native checked tail calls.
 Immutable byte-string values, literal patterns and basic operations are described
-below. Mutable bytes, multiline/continued byte strings and the full Bytes API
-remain unsupported.
+below. Mutable byte strings are described in the later mutable-bytes section;
+multiline/continued byte strings and the full Bytes API remain unsupported.
 
 Shared native/reference fixture: `examples/byte-literals.rhm`, registered in the
 optional reference comparison suite and covering all 256 literal values. Public
@@ -4930,8 +4930,8 @@ or shadowed by ordinary bindings/imports. Direct `for` iteration yields exact
 byte integers using independent cursors over shared storage.
 
 `Bytes` and `ImmutableBytes` match these values, `BytesNoNull` additionally
-rejects zero bytes, and `Sequence` includes them. `MutableBytes` matches no
-currently represented native values. These predicates work in existing checked
+rejects zero bytes, and `Sequence` includes them. `MutableBytes` distinguishes
+the mutable values described below. These predicates work in existing checked
 bindings, parameters, nested patterns and deferred tail-call results.
 
 `print` and `println` write byte-string arguments as raw bytes, including zero
@@ -4943,9 +4943,9 @@ Raw literal characters must have code points 0–255 and contribute that byte
 directly: `#"é"` contains 233, while `#"\xc3\xa9"` contains the UTF-8 bytes
 for é. This also corrects the earlier single-byte reader's non-ASCII behavior.
 
-Mutable constructors, mutation, append/concatenation, copying, locale decoding,
-general sequence protocols and static information
-remain unsupported. `.set` rejects immutable byte strings after evaluating its
+Append/concatenation, locale decoding, general sequence protocols and static
+information remain unsupported. Mutable constructors, copying and writes are
+described below. `.set` rejects immutable byte strings after evaluating its
 arguments. No dependencies or runtime source files are added.
 
 Shared native/reference fixture: `examples/immutable-bytes.rhm`, including all
@@ -4960,8 +4960,8 @@ execution path introduced.
 ### Explicit byte-string conversions and reusable sequences
 
 `bytes.snapshot()` and `Bytes.snapshot(bytes)` return an immutable byte string
-as-is, retaining its original shared storage. All currently represented native
-byte strings are immutable. `bytes.to_list()` and `Bytes.to_list(bytes)` allocate
+as-is, retaining its original shared storage. Mutable inputs are copied to
+independent immutable storage. `bytes.to_list()` and `Bytes.to_list(bytes)` allocate
 a list of exact byte integers in source order, including zero and bytes above
 127. Conversion is explicit: byte strings and their sequence wrappers do not
 become listable for splicing or list-only callback operations.
@@ -4978,8 +4978,8 @@ The three namespace functions are first-class unary callbacks, respect lexical
 and module-prefix shadowing, and preserve ordinary argument effects, arity
 validation and source-located contract errors. Existing checked parameters and
 deferred tail-call results accept byte or sequence values as appropriate.
-Mutable byte creation and copy/append operations, `Bytes.from_list`, locale decoding,
-general Sequenceable protocols and static information remain gaps. Existing
+Mutable byte creation and copies are described below. Append operations, locale
+decoding, general Sequenceable protocols and static information remain gaps. Existing
 string and box snapshot behavior is retained.
 
 Shared native/reference fixture: `examples/bytes-conversions.rhm`, covering
@@ -5024,8 +5024,7 @@ not a public language restriction. Argument effects, exact natural index checks,
 source locations, import shadowing, callback arity 1–4 and deferred checked tail
 returns follow the existing native call semantics.
 
-Locale decoding, string-to-byte encoders,
-mutable byte creation and the full Bytes API remain gaps. No dependency is added;
+Locale decoding, string-to-byte encoders and the full Bytes API remain gaps. No dependency is added;
 the new Rust decoder module is embedded in native compiler output.
 
 Shared native/reference fixture: `examples/bytes-text-decoding.rhm`, covering
@@ -5076,3 +5075,50 @@ slice offsets, saved callbacks, imports and 10,000 checked tail transfers.
 Public technical reference: [Rhombus UTF-8 inspection methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
 under the component MIT/Apache-2.0 dual license. No source copied, dependencies
 added or Scheme/Racket compiler/build/runtime execution path introduced.
+
+
+### Mutable byte-string construction, copies and writes
+
+`Bytes.make(length, byte = 0)` and `Bytes.from_list(list)` create fresh mutable
+byte strings. Lengths must be nonnegative exact integers; fills and list elements
+must satisfy `Byte`, even for an empty result. `bytes.copy()` and `Bytes.copy(bytes)`
+make independent mutable copies of either kind of byte string. `bytes.set(index, byte)`
+and `Bytes.set(bytes, index, byte)` validate mutability, exact bounds and the byte
+before writing, then return `#void`. Aliases observe successful writes. Immutable
+literals continue to reject mutation. Arguments are evaluated once, in order,
+before runtime contracts, and errors retain the source site.
+
+Snapshots of mutable bytes copy current contents to independent immutable
+storage; snapshots of immutable bytes retain storage. Constructors, copies and
+mutable snapshots preflight a native limit of 16,777,216 result bytes and use
+fallible reservation. This is a native resource limit, not a public Rhombus
+language restriction. Existing list conversion and printing allocation behavior
+is unchanged; UTF-8 decoding retains its separate decoded-result budget.
+
+All existing byte operations accept both storage kinds: indexing, get, length,
+UTF-8/Latin-1 decoding, UTF-8 inspection, list conversion, sequence conversion,
+raw printing and content ordering. `Bytes` accepts either kind, `MutableBytes`
+and `ImmutableBytes` distinguish them, and `BytesNoNull` tests current contents.
+As in the public runtime, `==` compares nonempty mutable values by identity;
+zero-length mutable byte values compare equal to each other. Immutable values
+and literal patterns compare immutable contents. A mutable value does
+not match an immutable literal pattern. Nested mutable-byte output adds
+`.copy()` to readable byte notation. Content comparison via `is_now` remains
+outside the native operator subset.
+
+Direct loops and reusable byte-sequence wrappers read live storage at each
+step, releasing the read borrow before executing the body. Each loop keeps its
+own cursor; mutations of later positions are observed on subsequent steps.
+Saved namespace functions, imports/shadowing, callback arities, nested annotation
+checks and checked tail calls work with mutable values. Indexed assignment
+syntax, append/concatenation, subbytes/slice, fill/copy_from, locale decoding,
+string encoders and the full sequence protocols remain gaps. The documented
+malformed-trailing-byte UTF-8 inspection discrepancy above is unchanged.
+
+Shared native/reference fixture: `examples/mutable-bytes.rhm`, covering all 256
+bytes, alias writes, copy/snapshot isolation, live independent cursors, imports,
+first-class callbacks, exact contracts and 10,000 checked tail transfers.
+Public technical reference: [Rhombus byte strings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
+publicly available under the [component MIT/Apache-2.0 dual license](https://github.com/donomii/rhombus/blob/master/rhombus/LICENSE).
+No implementation source copied, no dependency added and no Scheme/Racket
+compiler/build/runtime execution path introduced.

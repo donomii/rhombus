@@ -8613,3 +8613,103 @@ fn native_bytes_utf8_inspection_preserves_skip_contracts_arity_effects_and_resul
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_mutable_bytes_preserve_aliases_snapshots_live_cursors_imports_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mutable-bytes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native mutable byte checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_mutable_bytes_report_contracts_effects_and_resource_limits() {
+    for (source, expected, output) in [
+        ("Bytes.make(-1)", "nonnegative exact integer", ""),
+        ("Bytes.make(0, 256)", "expected a Byte", ""),
+        ("Bytes.make(16777217)", "16777216 bytes", ""),
+        ("Bytes.from_list([1, 2.0])", "expected a Byte", ""),
+        ("Bytes.from_list(1)", "expected a list", ""),
+        ("Bytes.copy(1)", "expected a byte string", ""),
+        ("Bytes.make(1).set(1, 0)", "index out of range", ""),
+        ("Bytes.set(Bytes.make(1), 0, -1)", "expected a Byte", ""),
+        (
+            "#\"a\".set(0, print(\"effect\"))",
+            "immutable byte string",
+            "effect",
+        ),
+        (
+            "Bytes.make(print(\"one\"), print(\"two\"), print(\"three\"))",
+            "expected 1 to 2 arguments",
+            "onetwothree",
+        ),
+        (
+            "Bytes.make(1).copy(print(\"effect\"))",
+            "expected 0 arguments",
+            "effect",
+        ),
+        (
+            "Function.map(Bytes.set, [], [])",
+            "accepting 2 arguments",
+            "",
+        ),
+        (
+            "def x :: ImmutableBytes = Bytes.make(1)\nprint(\"after\")",
+            "annotation check failed",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{source}");
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{source}: {error}");
+    }
+}
+
+#[test]
+fn native_mutable_bytes_print_raw_binary_and_readable_nested_values() {
+    let (_temp, binary) = native(
+        r##"def bytes = Bytes.make(2)
+bytes.set(1, 255)
+print(bytes)
+println([bytes])
+"##,
+    );
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"\0\xff[#\"\\000\\377\".copy()]\n");
+    assert!(result.stderr.is_empty());
+}

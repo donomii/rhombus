@@ -138,6 +138,7 @@ fn native_output_matches_the_public_reference() {
         "bytes-conversions",
         "bytes-text-decoding",
         "bytes-utf8-inspection",
+        "mutable-bytes",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
