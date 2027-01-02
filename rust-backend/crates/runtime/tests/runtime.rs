@@ -7092,3 +7092,90 @@ fn inline_type_check_helper_reports_annotation_value_and_check_location() {
         assert_eq!(error.to_string(), format!("unit.rhm:3:7: {expected}"));
     }
 }
+
+#[test]
+fn signed_numeric_annotations_match_exact_float_and_nonnumeric_boundaries() {
+    let names = [
+        "PosInt",
+        "NegInt",
+        "NonnegInt",
+        "PosReal",
+        "NegReal",
+        "NonnegReal",
+    ];
+    for (value, expected) in [
+        (n("0"), [false, false, true, false, false, true]),
+        (n("1"), [true, false, true, true, false, true]),
+        (n("-1"), [false, true, false, false, true, false]),
+        (n("1/2"), [false, false, false, true, false, true]),
+        (n("-1/2"), [false, false, false, false, true, false]),
+        (n("1.0"), [false, false, false, true, false, true]),
+        (n("-1.0"), [false, false, false, false, true, false]),
+        (n("0.0"), [false, false, false, false, false, true]),
+        (n("-0.0"), [false, false, false, false, false, true]),
+        (n("#inf"), [false, false, false, true, false, true]),
+        (n("#neginf"), [false, false, false, false, true, false]),
+        (n("#nan"), [false; 6]),
+        (Value::Bool(true), [false; 6]),
+        (Value::string("1"), [false; 6]),
+        (Value::Char('1'), [false; 6]),
+        (Value::list(vec![]), [false; 6]),
+        (Value::Void, [false; 6]),
+    ] {
+        for (name, expected) in names.into_iter().zip(expected) {
+            assert_eq!(
+                annotation_matches(&value, name).unwrap(),
+                expected,
+                "{name}: {value}"
+            );
+        }
+        assert_eq!(
+            annotation_matches(&value, "NonnegInt").unwrap(),
+            annotation_matches(&value, "Nat").unwrap()
+        );
+    }
+}
+
+#[test]
+fn signed_numeric_annotations_do_not_round_exact_extremes_or_float_subnormals() {
+    for (text, positive, integer) in [
+        (format!("1{}", "0".repeat(400)), true, true),
+        (format!("-1{}", "0".repeat(400)), false, true),
+        (format!("1/1{}", "0".repeat(400)), true, false),
+        (format!("-1/1{}", "0".repeat(400)), false, false),
+    ] {
+        let value = n(&text);
+        assert_eq!(annotation_matches(&value, "PosReal").unwrap(), positive);
+        assert_eq!(annotation_matches(&value, "NegReal").unwrap(), !positive);
+        assert_eq!(
+            annotation_matches(&value, "PosInt").unwrap(),
+            positive && integer
+        );
+        assert_eq!(
+            annotation_matches(&value, "NegInt").unwrap(),
+            !positive && integer
+        );
+        assert_eq!(annotation_matches(&value, "NonnegReal").unwrap(), positive);
+    }
+    for bits in [
+        1_u64,
+        0x8000000000000001,
+        0x7fefffffffffffff,
+        0xffefffffffffffff,
+    ] {
+        let x = f64::from_bits(bits);
+        let value = Value::Number(number::Number::Inexact(x));
+        let name = if x.is_sign_positive() {
+            "PosReal"
+        } else {
+            "NegReal"
+        };
+        let checked = check_annotation(value, name, SITE).unwrap();
+        let Value::Number(number::Number::Inexact(x)) = checked else {
+            panic!()
+        };
+        assert_eq!(x.to_bits(), bits);
+    }
+    let checked = check_annotation(n("-0.0"), "NonnegReal", SITE).unwrap();
+    assert!(checked.equals(&n("-0.0")));
+}

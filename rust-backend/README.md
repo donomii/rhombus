@@ -1263,8 +1263,9 @@ annotation is syntax, rather than a first-class value or a runtime function.
 The native primitive annotation subset accepts these names, optionally
 inside parentheses:
 
-`Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `Rational`,
-`Exact`, `Inexact`, `Int`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
+`Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
+`NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
+`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
 `Symbol`, `Keyword`, `List`, `NonemptyList`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
@@ -3320,3 +3321,47 @@ void results, one-time effects, imported functions and 10,000 tail transfers.
 its successful output matches the public reference and is registered in the
 optional differential suite. No dependency is added. Public specification:
 [Rhombus unit testing](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/check.scrbl).
+
+
+### Signed numeric annotations
+
+```rhombus
+check 1 ~is_a PosInt
+check -1 ~is_a NegInt
+check 0 ~is_a NonnegInt
+check 1/3 ~is_a PosReal
+check -1/3 ~is_a NegReal
+check -0.0 ~is_a NonnegReal
+fun increase(x :: NonnegInt) :: PosInt: x + 1
+```
+
+`PosInt`, `NegInt` and `NonnegInt` match exact integers greater than zero,
+less than zero and greater than or equal to zero, respectively. `NonnegInt`
+is the same predicate as `Nat`. Inexact integers, including 1.0 and both
+floating zero signs, do not satisfy any of these three integer annotations.
+
+`PosReal`, `NegReal` and `NonnegReal` accept exact or inexact real values
+with the corresponding numeric sign. Exact signs are inspected directly, so
+arbitrarily large integers and tiny rationals do not overflow or underflow
+through binary64 conversion. Both floating zero signs satisfy `NonnegReal`
+and neither strict sign annotation. Positive/negative infinity satisfy the
+corresponding real sign annotation; NaN satisfies none of the three.
+Nonnumeric values do not match any signed numeric annotation.
+
+All six names participate in the existing closed primitive annotation paths:
+`is_a`/`!is_a`, expression `::`, supported immutable `def`/`let` checks,
+positional parameter/default checks, single-value result checks and inline
+`check ... ~is_a`. They retain the existing lexical shadowing rules and bounded
+annotation parser. Checks do not convert values; accepted -0.0 retains its sign.
+General annotation combinations, parameterized numeric ranges, rest/nested
+annotation patterns and complex values remain unsupported. Existing result
+contracts still require non-tail result checking; this increment does not change
+that limitation or add general tail-call optimization through result contracts.
+
+Regression coverage includes contract failures in each supported context,
+400-digit exact extremes, subnormal/maximal binary64 values, NaN/infinities,
+imports, callbacks, one-time effects and parameter-checked tail transfers.
+`examples/signed-annotations.rhm` runs natively without compiler/runtime tools
+in PATH and matches the public reference in the optional differential suite.
+No dependency is added. Public specification:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).

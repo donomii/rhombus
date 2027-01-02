@@ -5145,3 +5145,83 @@ fn native_type_checks_fail_with_expected_type_value_and_original_source_site() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_signed_annotations_preserve_exactness_contracts_imports_effects_and_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/signed-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native signed annotation checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_signed_annotations_report_failures_in_each_supported_check_context() {
+    for (source, expected, output) in [
+        (
+            "check 0 ~is_a PosInt",
+            "check failed: expected PosInt; given 0",
+            "",
+        ),
+        (
+            "def x :: NegInt = 0",
+            "annotation check failed: expected NegInt; given 0",
+            "",
+        ),
+        (
+            "let x :: NonnegReal = -1",
+            "annotation check failed: expected NonnegReal; given -1",
+            "",
+        ),
+        (
+            "fun f(x :: PosInt): print(\"body\")\nf(1.0)",
+            "function parameter annotation failed: expected PosInt; given 1.0",
+            "",
+        ),
+        (
+            "fun f() :: PosReal: -0.0\nf()",
+            "function result annotation failed: expected PosReal; given -0.0",
+            "",
+        ),
+        (
+            "1.0 :: NonnegInt",
+            "annotation check failed: expected NonnegInt; given 1.0",
+            "",
+        ),
+        (
+            "check #nan ~is_a NonnegReal",
+            "check failed: expected NonnegReal; given #nan",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains("case.rhm:"), "{error}");
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

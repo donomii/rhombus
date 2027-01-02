@@ -3583,3 +3583,32 @@ fn inline_type_checks_reject_unsupported_annotations_and_check_modes() {
     let source = format!("check 1 ~is_a {}Int{}", "(".repeat(200), ")".repeat(200));
     assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
+
+#[test]
+fn signed_numeric_annotations_resolve_in_all_supported_contract_positions() {
+    for name in [
+        "PosInt",
+        "NegInt",
+        "NonnegInt",
+        "PosReal",
+        "NegReal",
+        "NonnegReal",
+    ] {
+        for source in [
+            format!("1 is_a {name}"),
+            format!("1 !is_a ({name})"),
+            format!("1 :: {name}"),
+            format!("def n :: {name} = 1"),
+            format!("let n :: ({name}) = 1"),
+            format!("fun f(x :: {name} = 1) :: {name}: x"),
+            format!("check 1 ~is_a {name}"),
+        ] {
+            check(&source).unwrap();
+        }
+        assert!(check(&format!("def {name} = 1\n1 is_a {name}"))
+            .unwrap_err()
+            .message
+            .contains("shadowed"));
+        assert!(check(&format!("1 is_a {name}.of(Int)")).is_err());
+    }
+}
