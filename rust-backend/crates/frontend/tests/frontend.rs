@@ -3845,3 +3845,88 @@ fn list_builders_resolve_saved_functions_arguments_and_lexical_shadows() {
     }
     assert!(check("List.copy([])").is_err());
 }
+
+#[test]
+fn qualified_list_patterns_retain_the_prefix_and_bind_only_their_leaf_names() {
+    let program = check("def List.cons([mutable x], List.cons(y, List.empty)) = [[1], 2]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let PatternKind::QualifiedList(inner) = &pattern.kind else {
+        panic!()
+    };
+    let PatternKind::List { elements, rest } = &inner.kind else {
+        panic!()
+    };
+    assert_eq!(elements.len(), 1);
+    assert!(matches!(
+        rest.as_ref().unwrap().kind,
+        PatternKind::QualifiedList(_)
+    ));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "def List.empty = []",
+        "let List.cons(x, xs) = [1]\nx",
+        "fun f(List.cons(x, xs) = [1], & List.empty): x",
+        "for List (List.cons(x, xs) in [[1]]): x",
+        "for fold(List.cons(x, xs) = [1]) (n in []): [x]",
+        "match [] | List.empty: 1 | List.cons(x, xs): x",
+        "[] matches List.empty\n[1] !matches List.cons(x, xs)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn qualified_list_patterns_reject_malformed_forms_duplicates_and_excessive_nesting() {
+    for source in [
+        "def List.cons() = []",
+        "def List.cons(x) = []",
+        "def List.cons(x, xs, z) = []",
+        "def List.empty() = []",
+        "def List.unknown = []",
+        "def List.cons(x, x) = [1]",
+        "fun f(List.cons(x, xs), x): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}List.empty{} = []",
+        "List.cons(_, ".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn qualified_list_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def List = []\ndef List.empty = []",
+        "fun f(mutable List):\n  def List.cons(x, xs) = [1]\n  x",
+        "fun f(mutable List, List.cons(x, xs)): x",
+        "fun f(mutable List, & List.empty): 1",
+        "import \"user.rhm\" as List\nlet List.empty = []\n1",
+        "def List = []\n[] matches List.empty",
+        "def List = []\nmatch [] | List.empty: 1 | ~else: 2",
+        "def List = []\nfor List (List.cons(x, xs) in [[1]]): x",
+        "def List = []\nfor fold(List.cons(x, xs) = [1]) (n in []): [x]",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in List prefix"),
+            "{source}"
+        );
+    }
+}

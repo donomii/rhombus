@@ -8283,3 +8283,39 @@ fn list_iota_checks_exact_naturals_and_the_eager_budget_before_enumerating() {
         )
         .is_err());
 }
+
+#[test]
+fn list_empty_namespace_constant_is_an_immutable_list_value_and_respects_shadows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let empty = rt.member(prefix.clone(), "empty", SITE).unwrap();
+    assert!(empty.equals(&Value::list(vec![])));
+    assert!(annotation_matches(&empty, "List").unwrap());
+    assert!(!annotation_matches(&empty, "NonemptyList").unwrap());
+    let again = rt.member(prefix, "empty", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (&empty, again) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    assert!(rt.call(empty.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![empty, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    rt.initialize(shadow, "List", Value::list(vec![n("9")]));
+    assert!(rt
+        .member(
+            rt.get_member_prefix(shadow, "List", SITE).unwrap(),
+            "empty",
+            SITE
+        )
+        .is_err());
+}

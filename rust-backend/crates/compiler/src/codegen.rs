@@ -156,6 +156,9 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::QualifiedList(pattern) => {
+                self.pattern_checks(pattern, value, out, bindings, probe)
+            }
             PatternKind::Name { name, mutable } => bindings.push((name.clone(), *mutable, value)),
             PatternKind::Discard => {}
             PatternKind::Literal(literal) => {

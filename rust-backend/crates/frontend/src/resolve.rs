@@ -211,6 +211,7 @@ impl Resolver<'_> {
                     annotation,
                     value,
                 } => {
+                    self.pattern(pattern)?;
                     self.binding_annotation(pattern, annotation)?;
                     let mut scope = HashMap::new();
                     for (name, mutable, span) in pattern.bindings() {
@@ -248,6 +249,7 @@ impl Resolver<'_> {
                     annotation,
                     value,
                 } => {
+                    self.pattern(pattern)?;
                     self.binding_annotation(pattern, annotation)?;
                     self.expr(value)?;
                 }
@@ -330,6 +332,7 @@ impl Resolver<'_> {
         // parameters' names and mutability, never its own/later/body bindings.
         self.scopes.push(HashMap::new());
         for param in params {
+            self.pattern(&param.pattern)?;
             if let Some(default) = &param.default {
                 self.expr(default)?;
             }
@@ -342,6 +345,9 @@ impl Resolver<'_> {
                     },
                 );
             }
+        }
+        if let Some(rest) = rest {
+            self.pattern(rest)?;
         }
         self.scopes.pop();
         self.block(body, &bindings, false)
@@ -400,7 +406,8 @@ impl Resolver<'_> {
                 LIST_PROPERTIES.contains(&member)
                     || matches!(
                         member,
-                        "cons"
+                        "empty"
+                            | "cons"
                             | "iota"
                             | "to_list"
                             | "map"
@@ -558,6 +565,32 @@ impl Resolver<'_> {
         }
         Ok(())
     }
+    fn pattern(&self, pattern: &Pattern) -> Result<(), Diagnostic> {
+        let mut pending = vec![pattern];
+        while let Some(pattern) = pending.pop() {
+            match &pattern.kind {
+                PatternKind::QualifiedList(inner) => {
+                    if self
+                        .scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key("List"))
+                    {
+                        return Err(Diagnostic::new(pattern.span, "List.cons/List.empty patterns require the unshadowed built-in List prefix"));
+                    }
+                    pending.push(inner);
+                }
+                PatternKind::List { elements, rest } => {
+                    pending.extend(elements);
+                    if let Some(rest) = rest {
+                        pending.push(rest);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
     fn binding_annotation(
         &self,
         pattern: &Pattern,
@@ -624,7 +657,10 @@ impl Resolver<'_> {
             }
             ExprKind::RangeFrom { start } => self.expr(start)?,
             // Pattern names in a test neither refer to nor create lexical bindings.
-            ExprKind::Matches { value, .. } => self.expr(value)?,
+            ExprKind::Matches { value, pattern, .. } => {
+                self.expr(value)?;
+                self.pattern(pattern)?;
+            }
             ExprKind::Checked {
                 value,
                 annotation,
@@ -700,12 +736,14 @@ impl Resolver<'_> {
                         "numeric reducers require the unshadowed built-in math prefix",
                     ));
                 }
-                if let ForReducer::Fold { initial, .. } = reducer {
+                if let ForReducer::Fold { initial, pattern } = reducer {
+                    self.pattern(pattern)?;
                     self.expr(initial)?;
                 }
                 // Both the initializer and every sequence are outside the
                 // iteration/accumulator scope.
                 for binding in bindings {
+                    self.pattern(&binding.pattern)?;
                     self.expr(&binding.sequence)?;
                 }
                 let mut scope = HashMap::new();
@@ -748,6 +786,7 @@ impl Resolver<'_> {
             } => {
                 self.expr(target)?;
                 for (pattern, body) in clauses {
+                    self.pattern(pattern)?;
                     let mut scope = HashMap::new();
                     for (name, mutable, span) in pattern.bindings() {
                         if scope

@@ -319,6 +319,52 @@ impl Parser {
             pattern.span = start.through(end.span);
             return Ok(pattern);
         }
+        if self.word("List")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Kind::Dot)
+        {
+            self.bump();
+            self.bump();
+            let (member, span) = self.ident()?;
+            let kind =
+                match member.as_str() {
+                    "empty" => PatternKind::List {
+                        elements: vec![],
+                        rest: None,
+                    },
+                    "cons" => {
+                        self.expect(Kind::Left('('), "expected ( after List.cons binding prefix")?;
+                        let head = self.pattern()?;
+                        self.expect(
+                            Kind::Comma,
+                            "List.cons binding pattern requires head and tail patterns",
+                        )?;
+                        let tail = self.pattern()?;
+                        if self.at(&Kind::Comma) {
+                            self.bump();
+                        }
+                        self.expect(
+                            Kind::Right(')'),
+                            "expected ) after List.cons head and tail patterns",
+                        )?;
+                        PatternKind::List {
+                            elements: vec![head],
+                            rest: Some(Box::new(tail)),
+                        }
+                    }
+                    _ => return Err(Diagnostic::new(
+                        span,
+                        "only List.cons and List.empty qualified binding patterns are implemented",
+                    )),
+                };
+            let span = start.through(self.previous_span());
+            return Ok(Pattern {
+                kind: PatternKind::QualifiedList(Box::new(Pattern { kind, span })),
+                span,
+            });
+        }
         if self.at(&Kind::Quote) {
             self.bump();
             let (literal, span) = self.quoted_literal(start)?;
