@@ -824,6 +824,9 @@ impl Parser {
                     span: start.through(self.previous_span()),
                 }
             }
+            Kind::Op(op) if op == "..." => {
+                return Err(Diagnostic::new(start, "unsupported character repetition: repetitions are not implemented outside List.tuple_of annotations"));
+            }
             _ => {
                 return Err(Diagnostic::new(
                     start,
@@ -852,10 +855,42 @@ impl Parser {
                 if matches!(name.as_str(), "List" | "NonemptyList") && self.at(&Kind::Dot) {
                     self.bump();
                     let member = self.bump();
+                    if name == "List" && member.kind == Kind::Ident("tuple_of".into()) {
+                        self.expect(Kind::Left('['), "expected [ after List.tuple_of")?;
+                        let mut fields = Vec::new();
+                        if !self.at(&Kind::Right(']')) {
+                            loop {
+                                fields.push(self.primitive_annotation()?.0);
+                                if !self.at(&Kind::Comma) {
+                                    break;
+                                }
+                                self.bump();
+                                if self.op("...") {
+                                    self.bump();
+                                    fields.push("...".into());
+                                    if self.at(&Kind::Comma) {
+                                        self.bump();
+                                    }
+                                    break;
+                                }
+                                if self.at(&Kind::Right(']')) {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect(
+                            Kind::Right(']'),
+                            "expected ] after List.tuple_of annotations; repetition must be final",
+                        )?;
+                        return Ok((
+                            format!("List.tuple_of[{}]", fields.join(",")),
+                            token.span.through(self.previous_span()),
+                        ));
+                    }
                     if member.kind != Kind::Ident("of".into()) {
                         return Err(Diagnostic::new(
                             member.span,
-                            "only .of is supported as a qualified list annotation",
+                            "only List.tuple_of[...] and list .of(...) are supported as qualified list annotations",
                         ));
                     }
                     self.expect(Kind::Left('('), "expected ( after list .of annotation")?;

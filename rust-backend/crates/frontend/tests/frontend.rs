@@ -4511,7 +4511,7 @@ fn list_element_annotations_parse_nested_checked_positions_and_validate_each_pre
         "[] is_a List.of(Int, String)",
         "[] is_a List.of(Unknown)",
         "[] is_a List.of(1)",
-        "[] is_a List.tuple_of[Int]",
+        "[] is_a List.tuple_of[Missing]",
         "[] is_a NonemptyList.of[Int]",
         "[] is_a List.of(Int || String)",
         "[] is_a List.of(Function.of_arity())",
@@ -4524,4 +4524,29 @@ fn list_element_annotations_parse_nested_checked_positions_and_validate_each_pre
     }
     let nested = format!("[] is_a {}Int{}", "List.of(".repeat(150), ")".repeat(150));
     assert!(check(&nested).unwrap_err().message.contains("limit"));
+}
+
+#[test]
+fn tuple_annotations_accept_closed_nested_positions_and_reject_malformed_or_shadowed_names() {
+    check("check [] ~is_a List.tuple_of[]\ndef xs :: List.tuple_of[Int, String, ...] = [1]\nfun f(x :: List.of(List.tuple_of[Int, Function.of_arity(1, ~radix)])) :: List.tuple_of[NonemptyList.of(Int),]: [[1]]\ndef [x :: List.tuple_of[Int]] = [[1]]").unwrap();
+    for source in [
+        "[] is_a List.tuple_of[...]",
+        "[] is_a List.tuple_of[Int, ..., String]",
+        "[] is_a List.tuple_of[Int,,String]",
+        "[] is_a List.tuple_of[Int, ...",
+        "[] is_a List.tuple_of[Missing]",
+        "[] is_a NonemptyList.tuple_of[Int]",
+        "[] is_a [Int]",
+        "def List = 1\n[] is_a List.tuple_of[]",
+        "def Int = 1\n[] is_a List.tuple_of[List.of(Int)]",
+        "def Function = 1\n[] is_a List.tuple_of[Function.of_arity(1, ~radix)]",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!(
+        "[] is_a {}Int{}",
+        "List.tuple_of[".repeat(150),
+        "]".repeat(150)
+    );
+    assert!(check(&nested).is_err());
 }

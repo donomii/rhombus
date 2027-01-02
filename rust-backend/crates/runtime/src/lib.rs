@@ -2021,55 +2021,129 @@ fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
         .all(|keyword| value.keyword_parameters().contains(keyword)))
 }
 
-fn list_annotation_matches(value: &Value, layers: &[bool], element: &str) -> Result<bool> {
-    let Some((nonempty, remaining)) = layers.split_first() else {
-        return annotation_matches(value, element);
-    };
-    let Value::List(items) = value else {
-        return Ok(false);
-    };
-    if *nonempty && items.is_empty() {
-        return Ok(false);
-    }
-    for item in items.iter() {
-        if !list_annotation_matches(item, remaining, element)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+// Parse and validate the whole closed descriptor before inspecting any values.
+enum ListPredicate<'a> {
+    Leaf(&'a str),
+    Elements(bool, Box<Self>),
+    Tuple(Vec<Self>, Option<Box<Self>>),
 }
-
-/// Predicate-only primitive annotations. No conversion or static information
-/// is attached to a value; unknown names are errors instead of false matches.
-pub fn annotation_matches(value: &Value, mut annotation: &str) -> Result<bool> {
-    // Flatten the unary descriptor before traversing values. Validation must not
-    // disappear just because the input is empty or an outer shape mismatches.
-    let mut list_layers = Vec::new();
-    loop {
-        let layer = annotation
-            .strip_prefix("List.of(")
-            .map(|inner| (false, inner))
-            .or_else(|| {
-                annotation
-                    .strip_prefix("NonemptyList.of(")
-                    .map(|inner| (true, inner))
-            })
-            .and_then(|(nonempty, inner)| inner.strip_suffix(')').map(|inner| (nonempty, inner)));
-        let Some((nonempty, inner)) = layer else {
-            break;
-        };
-        if list_layers.len() >= 128 {
+impl<'a> ListPredicate<'a> {
+    fn parse(annotation: &'a str, depth: usize) -> Result<Self> {
+        if depth > 128 {
             return Err(Error::new(
                 "list annotation nesting exceeds the current runtime limit (128)",
             ));
         }
-        list_layers.push(nonempty);
-        annotation = inner;
+        for (prefix, nonempty) in [("List.of(", false), ("NonemptyList.of(", true)] {
+            if let Some(inner) = annotation
+                .strip_prefix(prefix)
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                return Ok(Self::Elements(
+                    nonempty,
+                    Box::new(Self::parse(inner, depth + 1)?),
+                ));
+            }
+        }
+        if let Some(fields) = annotation
+            .strip_prefix("List.tuple_of[")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            let mut parsed = Vec::new();
+            let mut rest = None;
+            if !fields.is_empty() {
+                let mut delimiters = Vec::new();
+                let mut start = 0;
+                for (i, ch) in fields
+                    .char_indices()
+                    .chain(std::iter::once((fields.len(), ',')))
+                {
+                    match ch {
+                        '(' | '[' => delimiters.push(ch),
+                        ')' | ']' => {
+                            if delimiters.pop() != Some(if ch == ')' { '(' } else { '[' }) {
+                                return Err(Error::new("malformed List.tuple_of descriptor"));
+                            }
+                        }
+                        ',' if delimiters.is_empty() => {
+                            let field = &fields[start..i];
+                            if field == "..." {
+                                if i != fields.len() || parsed.is_empty() {
+                                    return Err(Error::new("List.tuple_of repetition must follow an annotation and be final"));
+                                }
+                                rest = Some(Box::new(parsed.pop().unwrap()));
+                            } else {
+                                parsed.push(Self::parse(field, depth + 1)?);
+                            }
+                            start = i + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                if !delimiters.is_empty() {
+                    return Err(Error::new("malformed List.tuple_of descriptor"));
+                }
+            }
+            return Ok(Self::Tuple(parsed, rest));
+        }
+        primitive_annotation_matches(&Value::Void, annotation)?;
+        Ok(Self::Leaf(annotation))
     }
-    if !list_layers.is_empty() {
-        annotation_matches(&Value::Void, annotation)?;
-        return list_annotation_matches(value, &list_layers, annotation);
+    fn matches(&self, value: &Value) -> Result<bool> {
+        match self {
+            Self::Leaf(name) => primitive_annotation_matches(value, name),
+            Self::Elements(nonempty, element) => {
+                let Value::List(items) = value else {
+                    return Ok(false);
+                };
+                if *nonempty && items.is_empty() {
+                    return Ok(false);
+                }
+                for item in items.iter() {
+                    if !element.matches(item)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Self::Tuple(fixed, rest) => {
+                let Value::List(items) = value else {
+                    return Ok(false);
+                };
+                if items.len() < fixed.len() || (rest.is_none() && items.len() != fixed.len()) {
+                    return Ok(false);
+                }
+                for (item, predicate) in items.iter().zip(fixed) {
+                    if !predicate.matches(item)? {
+                        return Ok(false);
+                    }
+                }
+                if let Some(predicate) = rest {
+                    for item in &items[fixed.len()..] {
+                        if !predicate.matches(item)? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(true)
+            }
+        }
     }
+}
+
+/// Predicate-only annotations, validated before traversal and without conversion.
+pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+    if annotation.starts_with("List.of(")
+        || annotation.starts_with("NonemptyList.of(")
+        || annotation.starts_with("List.tuple_of[")
+    {
+        ListPredicate::parse(annotation, 0)?.matches(value)
+    } else {
+        primitive_annotation_matches(value, annotation)
+    }
+}
+
+fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
     if let Some(arguments) = annotation
         .strip_prefix("Function.of_arity(")
         .and_then(|s| s.strip_suffix(')'))

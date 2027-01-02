@@ -10481,3 +10481,94 @@ fn list_element_descriptors_validate_empty_and_mismatched_inputs_and_bound_nesti
         .to_string()
         .contains("limit"));
 }
+
+#[test]
+fn tuple_predicates_match_fixed_and_repeated_positions_without_reconstruction() {
+    for (value, annotation, expected) in [
+        (Value::list(vec![]), "List.tuple_of[]", true),
+        (Value::list(vec![n("1")]), "List.tuple_of[]", false),
+        (Value::list(vec![]), "List.tuple_of[Never,...]", true),
+        (Value::list(vec![]), "List.tuple_of[Int,String,...]", false),
+        (
+            Value::list(vec![n("1")]),
+            "List.tuple_of[Int,String,...]",
+            true,
+        ),
+        (
+            Value::list(vec![n("1"), Value::string("a"), Value::string("b")]),
+            "List.tuple_of[Int,String,...]",
+            true,
+        ),
+        (
+            Value::list(vec![n("1"), n("2")]),
+            "List.tuple_of[Int,String,...]",
+            false,
+        ),
+        (Value::list(vec![n("1.0")]), "List.tuple_of[Int]", false),
+        (Value::Bool(false), "List.tuple_of[]", false),
+        (
+            Value::list(vec![Value::list(vec![
+                n("1"),
+                Value::Builtin("String.from_int"),
+            ])]),
+            "List.of(List.tuple_of[Int,Function.of_arity(1,~radix)])",
+            true,
+        ),
+        (
+            Value::list(vec![Value::list(vec![])]),
+            "List.tuple_of[NonemptyList.of(Int)]",
+            false,
+        ),
+    ] {
+        assert_eq!(
+            annotation_matches(&value, annotation).unwrap(),
+            expected,
+            "{annotation}"
+        );
+    }
+    let original = Value::list(vec![Value::list(vec![n("1")])]);
+    let checked = check_annotation(original.clone(), "List.tuple_of[List.of(Int)]", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (original, checked) else {
+        panic!("lists");
+    };
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+}
+
+#[test]
+fn tuple_descriptors_validate_all_branches_before_shape_checks_and_bound_mixed_nesting() {
+    for value in [Value::list(vec![]), Value::Bool(false)] {
+        for annotation in [
+            "List.tuple_of[Unknown]",
+            "List.tuple_of[Int,Unknown]",
+            "List.tuple_of[...]",
+            "List.tuple_of[Int,...,String]",
+            "List.tuple_of[Int,,String]",
+            "List.tuple_of[Int,]",
+            "List.tuple_of[Function.of_arity()]",
+            "List.tuple_of[List.of(Unknown)]",
+            "List.tuple_of[List.of(Int]",
+            "List.tuple_of[Int]]",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut value = n("1");
+    let mut annotation = "Int".to_owned();
+    for i in 0..128 {
+        value = Value::list(vec![value]);
+        annotation = if i % 2 == 0 {
+            format!("List.tuple_of[{annotation}]")
+        } else {
+            format!("List.of({annotation})")
+        };
+    }
+    assert!(annotation_matches(&value, &annotation).unwrap());
+    assert!(annotation_matches(
+        &Value::list(vec![]),
+        &format!("List.tuple_of[{annotation}]")
+    )
+    .is_err());
+}

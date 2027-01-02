@@ -7708,3 +7708,70 @@ fn native_list_element_annotations_reject_mismatches_and_preserve_operand_failur
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+#[test]
+fn native_list_tuple_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-tuple-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native list tuple annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_tuple_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def xs :: List.tuple_of[Int] = [1, 2.0]\nprint(\"after\")",
+            "List.tuple_of[Int]",
+            "",
+        ),
+        (
+            "fun use(xs :: List.tuple_of[Int, String]): print(\"body\")\nuse([])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: List.tuple_of[Int]: [1.0]\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: List.tuple_of[Int]] = [[1.0]]", "List.tuple_of[Int]", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: List.tuple_of[Int]",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

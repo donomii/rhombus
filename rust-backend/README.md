@@ -2498,8 +2498,9 @@ check (singleton(7) :: NonemptyList).first ~is 7
 The existing annotation scope, evaluation order, source errors, and recursion
 limits also apply. Result checks run after the body returns; structural tail
 calls defer checked `NonemptyList` results through the runtime trampoline, while
-non-tail calls retain the native call-depth limit. No static method information is attached. `NonemptyList.of(...)`, nested
-or checked mutable binding patterns, unchecked `:~` annotations, and user-defined
+non-tail calls retain the native call-depth limit. No static method information
+is attached. `NonemptyList.of(...)` and nested immutable patterns are supported;
+checked mutable binding patterns, unchecked `:~` annotations and user-defined
 annotations remain unsupported. See the public
 [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
@@ -4649,10 +4650,31 @@ do not silently pass on empty lists.
 
 The existing frontend syntax limit applies; runtime descriptor handling also
 bounds list nesting to 128 layers. Checks take time proportional to visited list
-nodes and do not use static element-type information. Tuple/positional list
-annotations, converters, lazy/static annotations, mutable lists and general
+nodes and do not use static element-type information. Bare bracket tuple
+shorthand, converters, lazy/static annotations, mutable lists and general
 annotation combinators remain gaps. Shared fixture:
 `examples/list-element-annotations.rhm`, verified against the public reference.
 Public technical reference: [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added, and no Scheme/Racket build/runtime path introduced.
+
+
+### Positional list annotation predicates
+
+`List.tuple_of[Int, String]` requires exactly two elements satisfying the
+corresponding predicates. `List.tuple_of[Int, String, ...]` requires the first
+integer and zero or more strings. `List.tuple_of[]` accepts only an empty list.
+Qualified tuple annotations nest with `List.of`, `NonemptyList.of`, other tuples
+and literal `Function.of_arity` predicates, in all existing checked positions,
+including imported parameters, patterns and deferred tail result checks.
+All descriptors are validated before value traversal; successful checks retain
+the original storage. The existing 128-layer runtime bound covers mixed lists
+and tuples; frontend syntax nesting retains its existing limit.
+
+Bare `[Int, String]` annotation shorthand, general repetition expressions,
+converters, static element information and general annotation combinations
+remain unsupported. Shared reference/native fixture:
+`examples/list-tuple-annotations.rhm`. Public technical reference:
+[Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler, build or runtime dependency.

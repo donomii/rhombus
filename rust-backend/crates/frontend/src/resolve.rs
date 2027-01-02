@@ -690,6 +690,32 @@ impl Resolver<'_> {
             self.annotation(root, span)?;
             name = inner;
         }
+        if let Some(fields) = name
+            .strip_prefix("List.tuple_of[")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            self.annotation("List", span)?;
+            let mut depth = 0;
+            let mut start = 0;
+            for (i, ch) in fields
+                .char_indices()
+                .chain(std::iter::once((fields.len(), ',')))
+            {
+                match ch {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    ',' if depth == 0 => {
+                        let field = &fields[start..i];
+                        if !field.is_empty() && field != "..." {
+                            self.annotation(field, span)?;
+                        }
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
         let name = if name.starts_with("Function.of_arity(") {
             "Function"
         } else {
