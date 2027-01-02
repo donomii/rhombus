@@ -1,0 +1,60 @@
+#lang rhombus
+import "string-split-options/support.rhm" as saved
+import "string-split-options/shadow.rhm" as user
+check "aaXaa".split("a", ~trim: #false, ~repeat: #false) ~is ["", "", "X", "", ""]
+check "aaXaa".split("a", ~trim: #true, ~repeat: #false) ~is ["", "X", ""]
+check "aaXaa".split("a", ~trim: #false, ~repeat: #true) ~is ["", "X", ""]
+check "aaXaa".split("a", ~trim: #true, ~repeat: #true) ~is ["X"]
+check "aXa".split("a", ~trim: #false) ~is ["", "X", ""]
+check "aaa".split("a", ~repeat: #true, ~trim: #false) ~is ["", ""]
+check "aaa".split("a", ~repeat: #true) ~is []
+check "ababa".split("aba", ~trim: #false) ~is ["", "ba"]
+check "ababa".split("aba", ~repeat: #true) ~is []
+check "aaaaa".split("aa", ~repeat: #true, ~trim: #false) ~is ["", "a"]
+check "a::b::::c::".split("::", ~repeat: #true, ~trim: #false) ~is ["a", "b", "c", ""]
+check "λ😀λ😀a\u0301λ😀\u0000λ😀".split("λ😀", ~repeat: #true) ~is ["a\u0301", "\u0000"]
+check ".*.*a.*.*b.*".split(".*", ~repeat: #true) ~is ["a", "b"]
+check "λ😀".split("", ~trim: #false) ~is ["", "λ", "😀", ""]
+check "a\u0301😀".split("", ~trim: #true) ~is ["", "a", "\u0301", "😀", ""]
+check "".split("", ~trim: #false) ~is ["", ""]
+check "".split("x", ~trim: #false) ~is []
+check "abc".split("longer", ~repeat: #true) ~is ["abc"]
+check "".split(~trim: #false) ~is []
+check " ".split(~trim: #false) ~is ["", ""]
+check "  a  b  ".split(~trim: #false) ~is ["", "a", "b", ""]
+check "  a  b  ".split(~trim: #true, ~repeat: #false) ~is ["a", "b"]
+check "  a  b  ".split(~trim: #true, ~repeat: #true) ~is ["a", "b"]
+check " \va\v ".split(~trim: #false) ~is ["", "\va\v", ""]
+check "\u00A0a\u00A0".split(~trim: #false) ~is ["\u00A0a\u00A0"]
+check "aaXaa".split("a", ~trim: 0, ~repeat: []) ~is ["X"]
+check String.split("aaXaa", "a", ~repeat: #true) ~is ["X"]
+check saved.split("aaXaa", "a", ~repeat: #true) ~is ["X"]
+check saved.fields("aaXaa") ~is ["", "X", ""]
+check user.fields("aaXaa") ~is ["X"]
+check saved.split(& ["aaXaa", "a"], ~repeat: #true) ~is ["X"]
+check "aaXaa".split(~repeat: #true, & ["a"]) ~is ["X"]
+fun identity(xs) :: List: xs
+check (identity compose saved.split)("aaXaa", "a", ~repeat: #true) ~is ["X"]
+check Function.map(saved.split, [" a ", " b "]) ~is [["a"], ["b"]]
+
+def mutable trace = ""
+fun record(label, value):
+  trace := trace ++ label
+  value
+fun receiver(): record("r", "aaXaa")
+check receiver().split(record("p", "a"), ~repeat: record("k", #true), ~trim: record("t", #false)) ~is ["", "X", ""]
+check trace ~is "rpkt"
+trace := ""
+check receiver().split(& record("p", ["a"]), ~repeat: record("k", #true), ~trim: record("t", #false)) ~is ["", "X", ""]
+check trace ~is "pktr"
+
+def mutable count = 10000
+fun post(xs :: List) :: List:
+  if count == 0
+  | xs
+  | count := count - 1
+    (post compose saved.split)("aaXaa", "a", ~repeat: #true, ~trim: #false)
+check post([]) ~is ["", "X", ""]
+fun fields(s) :: List: s.split("a", ~repeat: #true)
+check fields("aaXaa") ~is ["X"]
+println("native string split option checks passed")

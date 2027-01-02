@@ -12,6 +12,41 @@ pub struct Range {
     inclusive: bool,
 }
 
+/// Constructor shapes supported by the closed native range binding forms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
+}
+
+/// Match represented bounds, without canonicalizing endpoints or iterating.
+pub fn try_destructure_range(value: &Value, kind: RangePatternKind) -> Option<Vec<Value>> {
+    let Value::Range(range) = value else {
+        return None;
+    };
+    let matches = match kind {
+        RangePatternKind::FromTo => range.end.is_some() && !range.inclusive,
+        RangePatternKind::FromToInclusive => range.end.is_some() && range.inclusive,
+        RangePatternKind::From => range.end.is_none(),
+    };
+    if !matches {
+        return None;
+    }
+    let exact = |n: &BigInt| Value::Number(Number::Exact(BigRational::from_integer(n.clone())));
+    let mut fields = vec![exact(&range.start)];
+    if let Some(end) = &range.end {
+        fields.push(exact(end));
+    }
+    Some(fields)
+}
+
+pub fn destructure_range(value: Value, kind: RangePatternKind, site: Site) -> Result<Vec<Value>> {
+    try_destructure_range(&value, kind).ok_or_else(|| {
+        Error::new("binding pattern expected the matching range constructor shape").at(site)
+    })
+}
+
 fn integer(value: &Value) -> Result<BigInt> {
     match value {
         Value::Number(Number::Exact(n)) if n.is_integer() => Ok(n.to_integer()),
@@ -281,6 +316,10 @@ pub struct Sequence {
 }
 
 enum State {
+    Bytes {
+        bytes: Rc<Vec<u8>>,
+        index: usize,
+    },
     String {
         text: Rc<str>,
         byte: usize,
@@ -300,6 +339,7 @@ enum State {
 pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
+            Value::Bytes(bytes) => State::Bytes { bytes, index: 0 },
             Value::List(values) => State::List { values, index: 0 },
             Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },
@@ -316,7 +356,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
                 sequence,
             },
             _ => return Err(Error::new(
-                "for expected a list, string or range sequence; other sequence types are not implemented",
+                "for expected a list, string, byte string or range sequence; other sequence types are not implemented",
             )
             .at(site)),
         };
@@ -327,6 +367,11 @@ impl Iterator for Sequence {
     type Item = Value;
     fn next(&mut self) -> Option<Value> {
         match &mut self.state {
+            State::Bytes { bytes, index } => {
+                let value = *bytes.get(*index)?;
+                *index += 1;
+                Some(Value::Number(Number::integer(usize::from(value))))
+            }
             State::String { text, byte } => {
                 // The offset starts at zero and advances by complete UTF-8
                 // scalars only, keeping every cursor position on a boundary.

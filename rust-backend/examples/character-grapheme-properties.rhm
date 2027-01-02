@@ -1,0 +1,44 @@
+#lang rhombus
+import "character-grapheme-properties/support.rhm" as user
+import "character-grapheme-properties/shadow.rhm" as shadow
+check shadow.result ~is 5
+for ([c, expected] in [
+  [Char"a", #'Other],
+  [Char"\r", #'CR],
+  [Char"\n", #'LF],
+  [Char"\0", #'Control],
+  [Char"\u0301", #'Extend],
+  [Char"\u200d", #'ZWJ],
+  [Char"\U1f1ef", #'Regional_Indicator],
+  [Char"\u0600", #'Prepend],
+  [Char"\u0903", #'SpacingMark],
+  [Char"\u1100", #'L],
+  [Char"\u1161", #'V],
+  [Char"\u11a8", #'T],
+  [Char"\uac00", #'LV],
+  [Char"\uac01", #'LVT],
+  [Char"\ud7a3", #'LVT],
+  [Char"\ud7a4", #'Other]]):
+  check Char.grapheme_break_property(c) ~is expected
+  check c.grapheme_break_property() ~is expected
+  check user.property(c) ~is expected
+for (c in [Char"©", Char"🙂", Char"👩"]):
+  check Char.is_extended_pictographic(c) ~is #true
+  check c.is_extended_pictographic() ~is #true
+  check user.pictographic(c) ~is #true
+for (c in [Char"a", Char"1", Char"\0", Char"\U1f1ef", Char"\U1f3fb", Char"\u200d"]):
+  check Char.is_extended_pictographic(c) ~is #false
+  check c.is_extended_pictographic() ~is #false
+check [Char"a", Char"\u0301"].map(user.property) ~is [#'Other, #'Extend]
+check [Char"🙂", Char"1"].map(user.pictographic) ~is [#true, #false]
+check Function.map(user.pictographic, []) ~is []
+check [].map(user.property) ~is []
+check Char.grapheme_break_property(& [Char"\u200d"]) ~is #'ZWJ
+check Char.is_extended_pictographic(& [Char"🙂"]) ~is #true
+check (to_string compose user.property)(Char"\r") ~is "CR"
+fun use(c, classify = user.property) :: Symbol: classify(c)
+check use(Char"\r") ~is #'CR
+check user.tail(10000, Char"\u200d") ~is #'ZWJ
+check String.grapheme_count("👩‍👩‍👧‍👦") ~is 1
+check String.grapheme_count("🇯🇵") ~is 1
+println("native character grapheme property checks passed")

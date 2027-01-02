@@ -23,7 +23,9 @@ cargo run -p rhombus-rust-compiler -- build examples/factorial.rhm -o factorial 
 ```
 
 The first workspace build downloads the public `rust-num` and
-`unicode-normalization` dependencies, including `tinyvec`. Once cached, both the
+`unicode-normalization`, `unicode-segmentation`, `unicode-general-category` and
+`unicode-case-mapping`
+dependencies, including `tinyvec`. Once cached, both the
 compiler and native-program build work offline. Generated native
 executables require the platform's normal system libraries; they require neither
 Rust/Cargo nor Racket at execution time. Native end-to-end tests execute with an
@@ -385,8 +387,8 @@ closures, imported functions and supported builtins can be callbacks. Receiver
 and argument expressions evaluate before method validation; callback failures
 stop iteration and retain their inner source location. The list is immutable,
 and selected elements retain their identity. Qualified List callback functions
-are described below. Keyword predicates, `filter`, and general sequence callback
-protocols remain gaps.
+and `filter` with keyword predicates are described below. General sequence
+callback protocols remain gaps.
 Existing non-tail depth and environment arena limits still apply.
 
 The behavior follows the public
@@ -554,7 +556,8 @@ a declared precedence against those operators. An unparenthesized left unary
 operand, or a unary expression followed by another `compose`, also requires
 explicit grouping. Supported right-hand prefix expressions parse normally.
 Parenthesized grouping, calls, indexing and member access are
-supported; Unicode `∘`, `compose_values`, keyword arguments, multiple results
+supported, including named keyword arguments forwarded to `pre` only; Unicode
+`∘`, `compose_values`, multiple results
 and static-mode information propagation remain unsupported.
 
 The runtime owns composition operands in an arena; value handles carry identity
@@ -602,7 +605,8 @@ List receivers keep their distinct `list.map(callback)` and
 `list.for_each(callback)` behavior. The qualified `List.map(list, callback)` and
 `List.for_each(list, callback)` forms are described below. Use `Function.map(List, ...lists)`
 to use the list constructor as a function callback, or save the constructor
-in an ordinary function binding first. Generic sequences, keyword arguments and
+in an ordinary function binding first. Generic sequences, keyword parameters for
+these `Function` operations and
 other `Function` namespace members remain unsupported.
 
 The public [function reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
@@ -733,7 +737,7 @@ ranges mixed with order comparisons (`<`, `<=`, `>`, `>=`) still require explici
 parentheses because those operator orders are unrelated. Use parentheses around
 a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
-descending ranges and range binding patterns,
+descending ranges,
 constructors other than `Range.from`, `Range.from_to` and
 `Range.from_to_inclusive`, and range set operations other than the
 covered span/intersection forms are not implemented. The
@@ -817,7 +821,7 @@ module exports, exact bounds beyond machine integer limits, and empty ranges are
 supported. `examples/range-inspection.rhm` exercises those cases, fresh cursors,
 list/call splices, Unicode slices, evaluation order, and native tail transfers.
 Namespace forms such as `Range.start(r)`, method values, exclusive lower bounds,
-range binding patterns, and range set operations remain unsupported.
+other range set operations remain unsupported.
 
 ## Ranges without an upper bound
 
@@ -847,7 +851,7 @@ statement boundary, before `~is`, or before a weaker operator. For example,
 `2 in 1 ..`, `1 .. == 1 ..`, and `1 .. +& "suffix"` are supported. Range method
 receivers and mixtures with unrelated operator orders still need parentheses.
 Omitted lower bounds, fully unbounded ranges,
-exclusive lower bounds, descending ranges and range binding patterns remain
+exclusive lower bounds and descending ranges remain
 unsupported. `examples/unbounded-ranges.rhm` covers guards, reducers, independent
 cursors, huge steps, slices, captures, exports, effects and native tail calls.
 Semantics follow the public [range reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
@@ -882,8 +886,10 @@ nonnegative scalar value, including NUL and the maximum scalar `0x10FFFF`.
 
 This implements the fixed character literal form, patterns, ordering and
 receiver-style `to_int` operation, plus `Char.from_int` as described below.
-Other `Char.method(...)` namespace forms, annotations, repetitions, case conversion, Unicode classifications and
-grapheme operations remain unsupported. See `examples/characters.rhm` for native
+Additional Char namespace operations, primitive annotations, classifications and
+simple case folding are described below. Repetitions remain unsupported; scalar
+case conversions and character grapheme properties are described in their later
+sections. See `examples/characters.rhm` for native
 and optional public-reference checks, including 10,000 tail transfers.
 
 ## Qualified native functions
@@ -951,7 +957,7 @@ arbitrary-precision inputs.
 
 These qualified names can be saved, exported, passed as callbacks/defaults,
 and used in native tail calls. Only the function members are expression values;
-bare `math`/`Char`/`Function`/`Range`/`String` namespaces and namespace-value aliases are unsupported. Lexical
+bare `math`/`Char`/`Function`/`Range`/`String`/`ReadableString` namespaces and namespace-value aliases are unsupported. Lexical
 bindings and imports shadow the built-in prefixes. Imported aliases named `math`
 or `Char` (and `Function` for iteration functions) use their own exports, with the ordinary static checks and runtime
 export guards; they never silently fall back to native members. General fields
@@ -1088,6 +1094,8 @@ check String.join(["Hello", "World"]) ~is "Hello World"
 check String.join(["a", "b", "c"], "-") ~is "a-b-c"
 check "aaaa".replace("aa", "x") ~is "xaa"
 check String.replace("λ😀λ", "λ", "x") ~is "x😀λ"
+check String.join(["a", "b", "c"], ", ", ~before_last: " and ") ~is "a, b and c"
+check "aaaaa".replace("aa", "x", ~all: #true) ~is "xxa"
 ```
 
 `String.join(parts, separator = " ")` accepts an immutable list of strings and
@@ -1096,8 +1104,8 @@ between adjacent elements. Empty input produces an empty string; singleton
 input produces the sole string's content. All elements must be strings, and an
 explicit separator must be a string even for empty or singleton input.
 
-`text.replace(from, to)` and `String.replace(text, from, to)` replace only the
-first literal, non-overlapping match. Both pattern and replacement must be
+By default, `text.replace(from, to)` and `String.replace(text, from, to)` replace
+the first literal, non-overlapping match. Both pattern and replacement must be
 strings, even if the pattern is absent. Replacement text is inserted verbatim;
 backslashes and `$` have no special meaning. An empty pattern inserts the
 replacement at the start, including in an empty string. No match preserves the
@@ -1111,12 +1119,26 @@ defaults, composition, positional splices and tail transfers use the normal
 native function paths. Receiver `.replace` follows the existing method evaluation
 order, including delayed receiver evaluation for non-final call splices.
 
-Keyword arguments (`~before_last` and `~all`) and regexp patterns are not yet
-implemented. Replacement therefore always uses the default first-match behavior;
-a fourth positional argument is an arity error. `examples/string-composition.rhm`
-covers the supported forms, module-prefix shadowing, callback arities, evaluation
-order and 10,000 tail transfers, and is registered in the optional comparison
-against the public string implementation.
+`String.join(parts, separator, ~before_last: last_separator)` uses the named
+separator only between the next-to-last and last elements. Its default is the
+ordinary separator. The contract is checked even for empty/singleton lists, but
+unused separators do not contribute to the result-byte budget.
+
+`replace` accepts `~all: value` in both namespace and receiver calls. Only `#false`
+selects the default first match; every other value replaces all non-overlapping
+literal matches. Matching uses the original input, so inserted text is not
+searched again. An empty pattern matches every Unicode scalar boundary, including
+both ends. Replacement text is always literal; regexp patterns remain unsupported.
+Both modes count the final UTF-8 byte length before allocating/copying output;
+inputs larger than the budget may shrink to an allowed result. A fourth positional
+argument remains an arity error.
+
+`examples/string-composition.rhm` and `examples/string-keyword-options.rhm` cover
+these forms, saved/native and receiver calls, module-prefix shadowing, callback
+arities, argument evaluation order and 10,000 checked keyword tail transfers.
+Both are registered in the optional public-reference comparison. The public
+[String reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+defines these contracts; no upstream implementation code is copied.
 
 ## Quoted string and character escapes
 
@@ -1197,16 +1219,20 @@ the public [number documentation](https://github.com/donomii/rhombus/blob/master
 ```rhombus
 check "  Hello  World  ".split() ~is ["Hello", "World"]
 check "  Hello  World  ".split(" ") ~is ["", "Hello", "", "World", ""]
+check "aaXaa".split("a", ~trim: #false) ~is ["", "", "X", "", ""]
+check "aaXaa".split("a", ~repeat: #true) ~is ["X"]
 check "aaXaa".trim("a") ~is "aXa"
+check "aaXaa".trim("a", ~repeat: #true) ~is "X"
+check "aaXaa".trim("a", ~repeat: #true, ~end: #false) ~is "Xaa"
 check "ababa".trim("aba") ~is ""
 check String.split("λ😀", "") ~is ["", "λ", "😀", ""]
 check [" a ", " b "].map(String.trim) ~is ["a", "b"]
 ```
 
 `String.split(text, separator)` and `text.split(separator)` accept an optional
-literal string separator and return an immutable list of strings. With a literal
-separator, one matching instance is removed from each end **on the original
-input**, then non-overlapping matches delimit the fields. Repeated edge and
+literal string separator and return an immutable list of strings. By default,
+one matching instance of a literal separator is removed from each end **on the
+original input**, then non-overlapping matches delimit the fields. Repeated edge and
 interior separators can therefore produce empty fields; those fields are
 preserved. Only a singleton empty result is normalized to an empty list. An empty
 separator splits at Unicode scalar boundaries, including empty boundary fields:
@@ -1214,17 +1240,39 @@ separator splits at Unicode scalar boundaries, including empty boundary fields:
 backslashes and NUL; no regular-expression interpretation or Unicode
 normalization takes place.
 
+Both split forms accept `~trim` (default true) and `~repeat` (default false).
+Only `#false` disables a flag. `~trim: #false` preserves boundary fields instead
+of first removing edge separators. `~repeat: #true` groups consecutive literal
+separators into one delimiter and, when trimming is enabled, removes entire edge
+runs. With non-repeating literals, leftover repeated edges may still produce
+empty fields, matching the public implementation. A repeated empty literal is a
+source-located error, even with empty input or `~trim: #false`. Non-repeating
+empty literals continue to split at scalar boundaries, with both boundary fields
+retained regardless of `~trim`. Empty input with a nonempty/default delimiter
+produces an empty list.
+
 `String.trim(text, separator)` and `text.trim(separator)` return a string with at
-most one literal match removed per end. Both end matches are found on the
-original input; overlapping matches produce an empty string. Empty or absent
-literal matches leave the text content unchanged.
+most one literal match removed per end by default. Both end matches are found on
+the original input; overlapping matches produce an empty string. Empty or absent
+literal matches leave the text content unchanged in the default mode.
+
+Both trim forms accept `~start`, `~end` (defaulting to true) and `~repeat`
+(defaulting to false). Only `#false` disables an option. Disabling an end preserves
+that edge; enabling repetition removes consecutive literal separators at each
+enabled end. End matches still use the original input, so overlapping removals
+collapse to an empty result. Repeating an empty literal separator is a
+source-located error, including when both ends are disabled, matching the public
+implementation. A non-repeating empty separator leaves text unchanged. Separator
+contracts are checked even for empty text or disabled ends. The default whitespace
+pattern already matches runs, so `~repeat` does not change its behavior.
 
 Without an explicit separator, both methods remove runs of their respective
 public default whitespace sets. Splitting recognizes space, tab, newline,
 carriage return and form feed; trimming also recognizes vertical tab. Unicode
 whitespace such as nonbreaking space is retained. These sets deliberately follow
 the public implementation rather than Rust's broader Unicode whitespace helpers.
-Default splitting omits empty fields.
+The default splitting pattern groups whitespace runs regardless of `~repeat`;
+`~trim: #false` retains empty boundary fields while interior runs remain grouped.
 
 The namespace functions are first-class values with arity one or two. They work
 through exports, callbacks, defaults, composition and tail calls; an imported or
@@ -1235,14 +1283,22 @@ errors. The existing native call/splice evaluation order is preserved.
 Split results are bounded to 1,000,000 fields, including empty fields. Both methods
 share the 16,777,216 UTF-8 result-byte construction budget; split counts the sum
 of its field byte lengths. Counts are checked before copying result strings and
-vector/string reservations are fallible. These checks bound construction; they
-do not make every process allocation recoverable.
+vector/string reservations are fallible. Literal/default split fields are scanned
+with a cloneable borrowed iterator, so field counts and aggregate bytes are checked
+before allocating the output vector or result strings. Inputs larger than the
+result budget may still split to an allowed result. These checks bound
+construction; they do not make every process allocation recoverable.
 
 `examples/string-segmentation.rhm` covers empty/overlapping/literal separators,
 Unicode boundaries, default whitespace, imports, callbacks, defaults, composition,
-splices, effects and 10,000 tail transfers. It is registered for optional public
-reference comparison. Regular-expression separators, `~trim`, `~repeat`, `~start`
-and `~end` options, mutable strings and the full string protocol remain gaps.
+splices, effects and 10,000 tail transfers. `examples/string-trim-options.rhm`
+adds directional/repeated trimming, all flag combinations, Unicode/overlap cases,
+keyword evaluation order, namespace shadows and 10,000 checked keyword tail
+transfers. `examples/string-split-options.rhm` adds boundary/repetition flags,
+Unicode fields, exports, evaluation order and checked keyword tail calls.
+All three fixtures are registered for optional public-reference comparison.
+Regular-expression separators, mutable strings and the full string protocol remain
+gaps.
 Reference: the public
 [string documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and its public implementation.
@@ -1266,7 +1322,7 @@ inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
-`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Char`, `String`,
+`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Byte`, `Bytes`, `ImmutableBytes`, `MutableBytes`, `BytesNoNull`, `Char`, `String`, `ReadableString`, `StringNoNull`,
 `Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `ImmutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
@@ -1291,8 +1347,9 @@ transfer in tail position through its other branches.
 `examples/type-predicates.rhm` covers all supported annotations, numeric boundaries,
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
-qualified, parameterized and combined annotations are rejected. Checked mutable
-or nested binding patterns, unchecked static annotations (`:~`), converters,
+qualified, parameterized and combined annotations are rejected except for the
+literal `Function.of_arity` and list element subsets described below. Checked mutable
+binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
 
@@ -1322,15 +1379,15 @@ been consumed, another expression operator or another `::` may follow. To use
 those operators immediately following an annotation belong to the annotation
 grammar, whose combinations are not implemented. Bare annotation names and
 parenthesized primitive names are supported; lexical expression bindings that
-shadow those names are diagnosed. Qualified/parameterized annotations and calls
+shadow those names are diagnosed. Other qualified/parameterized annotations and calls
 immediately following the annotation are rejected by this bounded parser; group
 a checked function before calling it, as in `(f :: Function)(arg)`.
 
 Expression checks, immutable `def`/`let` checks, ordinary positional parameter
 checks, and single-value result checks implement runtime predicates only. Nested
 or checked mutable patterns, converters, static-information propagation, unchecked
-`:~`, annotation combinations, user-defined annotations and repetition checks remain
-gaps. Code requiring those facilities is outside this subset. The public
+`:~`, user-defined annotations and repetition
+checks remain gaps. Code requiring those facilities is outside this subset. The public
 [annotation reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
 and public implementation define the reference semantics; no Racket compiler or
 runtime is involved in the native execution path.
@@ -1357,14 +1414,15 @@ keyword value. The quoted name is literal, so it does not resolve a binding;
 reserved words such as `#'if` are supported. These forms also work in literal
 patterns in definitions, `let`, parameters, loops and `match`, including nested
 list patterns. Keywords remain distinct from both symbols and strings. A bare
-`~keyword` is not an expression and keyword arguments remain unsupported.
+`~keyword` is not an expression; `~keyword: value` is supported in calls as
+described under integer formatting below.
 
 `Symbol.from_string` and `Keyword.from_string` accept one string with arbitrary
 Unicode content, including spaces, an empty name and NUL. `Keyword.from_symbol`
 accepts one symbol, preserving its character content without a leading `~`.
-Within each supported value kind, equality compares names without normalization;
+For ordinary symbols and keywords, equality compares names without normalization;
 equal names represent the same interned symbol/keyword for the supported
-operations. Values of different kinds are unequal even with the same name.
+operations. Symbols and keywords are unequal even with the same name.
 `<`, `<=`, `>` and `>=` compare names lexically within one kind; mixed-kind
 comparisons are language errors. Membership, list operations and sorting use
 these same equality/comparison rules.
@@ -1382,8 +1440,9 @@ including callback arity checking on empty inputs, defaults, composition,
 splices and tail calls. `examples/symbols-keywords.rhm` covers these forms,
 module-prefix shadowing, Unicode names, patterns and 10,000 tail transfers,
 and runs in the optional public-reference comparison. Uninterned/unreadable
-symbols, generated symbols, identity operators, escaped Shrubbery identifiers,
-annotations, syntax objects, and keyword call/binding protocols remain gaps.
+symbols and generated symbols are supported as described below. Identity operators,
+escaped Shrubbery identifiers, general annotation protocols, syntax objects and
+user-defined keyword parameter/binding protocols remain gaps.
 
 ## Immutable list operations
 
@@ -1858,7 +1917,7 @@ LF/CRLF, `//` comments, nested `/* */` comments, and Unicode identifiers/string 
 This frontend deliberately rejects unsupported forms. It does not implement the
 full Shrubbery grammar, identifier escapes, syntax objects, hygienic macros,
 custom operators, the full annotation protocol, general binding patterns, repetitions, the full module system,
-classes/interfaces, keyword arguments, repetition rest patterns, keyword and repetition call
+classes/interfaces, keyword parameter declarations, repetition rest patterns, keyword and repetition call
 splicing, repetition list splicing, block-form defaults, exceptions, or the standard
 library. Multiline blocks inside delimiters are also not implemented. A successful
 parse establishes membership in the current subset, not full Rhombus compatibility.
@@ -2014,7 +2073,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, nested/mutable binding annotations, `:~`, annotation combinations,
+converters, checked mutable binding annotations, `:~`,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -2047,10 +2106,10 @@ composition and positional splices.
 
 | Operation | Result |
 | --- | --- |
-| `is_alphabetic` | Unicode alphabetic property |
-| `is_lowercase` | Unicode lowercase property, including non-letter lowercase characters |
-| `is_uppercase` | Unicode uppercase property, including non-letter uppercase characters |
-| `is_numeric` | Numeric character categories supported by Rust `char::is_numeric` |
+| `is_alphabetic` | Unicode 16 Alphabetic property |
+| `is_lowercase` | Unicode 16 Lowercase property, including non-letter lowercase characters |
+| `is_uppercase` | Unicode 16 Uppercase property, including non-letter uppercase characters |
+| `is_numeric` | Unicode 16 Numeric_Type=Decimal, Digit or Numeric |
 | `is_whitespace` | Unicode whitespace property |
 | `is_blank` | Tab or a space separator (general category Zs) |
 | `to_int` | Exact Unicode scalar value |
@@ -2060,21 +2119,24 @@ Whitespace and blank are distinct: line separators, newline, vertical tab, form
 feed and NEL are whitespace but are not blanks. Nonbreaking space is both.
 Zero-width space and the Mongolian vowel separator are neither. Numeric
 classification includes superscript digits and Roman numerals; a CJK character
-such as `四` is alphabetic but is not numeric under the supported classification.
+such as `四` is both alphabetic and numeric under the documented Numeric_Type
+classification (see the compatibility note in the later numeric section).
 Character and string `utf8_length` methods coexist; the latter still counts the
 whole string's UTF-8 bytes.
 
-Alphabetic, lower/uppercase, numeric and whitespace classifications use the Rust
-standard library's Unicode tables. Their Unicode version follows the Rust
-compiler used to build the runtime; it is not pinned independently. Results for
-recently assigned or reclassified scalars can therefore differ between Rust
-toolchains and the public Rhombus implementation. Tests use established scalars
-supported by both stable Rust and Rust 1.85.0. Blank uses the current Zs separator
-set plus Tab. No new dependencies or locale settings are involved.
+Alphabetic and lower/uppercase classifications use pinned Unicode 16 derived
+properties, as detailed in the later letter property section. Whitespace still
+uses the Rust standard library's Unicode tables, whose version follows the
+compiling Rust toolchain. Results can differ from public Rhombus implementations
+using other Unicode versions. Blank uses the current Zs separator set plus Tab.
+No new dependencies or locale settings are involved.
 
-Case conversion, titlecase/symbolic/punctuation/graphic/pictographic predicates,
-general categories and grapheme properties remain unsupported. ISO controls are
-supported as described in the later character ISO-control section.
+Char upcase/downcase/titlecase and simple folding are supported as described in
+the later character case sections. The extended-pictographic predicate and
+character grapheme properties are supported as described in the later grapheme
+property section. General categories and titlecase/symbolic/punctuation/graphic
+predicates are supported as described in the later Unicode character category
+section. ISO controls are supported as described in the character ISO-control section.
 `examples/character-properties.rhm` covers Unicode classifications, encoding
 boundaries, saved exports, namespace shadowing by imports, callbacks, splices,
 effect order and 10,000 tail calls. It is included in the optional public-reference
@@ -2096,7 +2158,8 @@ check [1, 2] matches [x, x] ~is #true
 `value matches pattern` evaluates its operand once and returns whether the
 pattern fits. `!matches` (also spelled `! matches`) negates the result. The
 closed pattern subset includes names, `mutable` names, `_`, scalar literals,
-nested lists, and a single final `&` rest pattern. Parentheses group patterns,
+nested lists, a single final `&` rest pattern, and the qualified built-in
+List forms described below. Parentheses group patterns,
 including within lists and existing binding contexts. Pattern names do not
 refer to existing variables, introduce variables, or enforce equality between
 repeated names. A list shape or literal mismatch returns a boolean; operand
@@ -2106,8 +2169,8 @@ The operators have equivalence precedence. Following expression operators
 consume the boolean result: `1 matches x && #false` is false, and
 `1 matches x :: Boolean` checks the result. A preceding ordinary comparison
 requires grouping, as in `(1 == 2) matches #false`. Use explicit grouping before
-postfix expression operators; binding applications and qualified patterns are
-rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
+postfix expression operators. Beyond the closed `List.cons`/`List.empty` forms
+described below, binding applications and qualified patterns are rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
 repetitions, custom binding macros, and general binding protocols remain
 unsupported.
 
@@ -2227,8 +2290,9 @@ actual result length is checked again. Rust's standard-library conversion and
 the final reference-counted string allocation retain their normal allocation
 failure behavior; these are not fallible-allocation guarantees.
 
-This subset does not implement case folding, title casing, locale-sensitive
-conversion, mutable strings, or the general ReadableString protocol. Unicode
+Full string case folding is described in its later section. Title casing,
+locale-sensitive conversion, mutable strings and the general ReadableString
+protocol remain unsupported. Unicode
 normalization is a separate operation described below. See `examples/string-case.rhm` and the public
 [Rhombus String documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
 and [Rust Unicode string conversion documentation](https://doc.rust-lang.org/std/primitive.str.html#method.to_lowercase).
@@ -2434,8 +2498,9 @@ check (singleton(7) :: NonemptyList).first ~is 7
 The existing annotation scope, evaluation order, source errors, and recursion
 limits also apply. Result checks run after the body returns; structural tail
 calls defer checked `NonemptyList` results through the runtime trampoline, while
-non-tail calls retain the native call-depth limit. No static method information is attached. `NonemptyList.of(...)`, nested
-or checked mutable binding patterns, unchecked `:~` annotations, and user-defined
+non-tail calls retain the native call-depth limit. No static method information
+is attached. `NonemptyList.of(...)` and nested immutable patterns are supported;
+checked mutable binding patterns, unchecked `:~` annotations and user-defined
 annotations remain unsupported. See the public
 [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/nonempty-list.rhm` exercises imports, callbacks, list properties,
@@ -2472,8 +2537,8 @@ check Function.map(Function.count, [1, 2], [3, 4]) ~is [2, 2]
 
 Calls currently construct ordinary argument vectors, including `pass` and
 `count`; repetition-specific call elimination is not implemented. Keyword
-arguments, keyword splices, repetition arguments, and static-information
-propagation remain outside the native subset. In particular, `pass` currently
+arguments for these operations, keyword splices, repetition arguments, and
+static-information propagation remain outside the native subset. In particular, `pass` currently
 supports positional arguments only. These are namespace functions, not bound
 methods on arbitrary values. See the public
 [Rhombus Function documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl)
@@ -3146,7 +3211,8 @@ near-one rounding, signed zero, infinities/NaN, 400-digit inputs, powers beyond
 float range, imports, callbacks, effects and 10,000 tail transfers. Runtime tests
 also cover float special-value pairs, scaling identities, invalid domains and
 source contracts; native error binaries run without compilers or runtimes on
-PATH. No dependency is added. Complex logarithms, keyword arguments,
+PATH. No dependency is added. Complex logarithms, keyword parameters for these
+numeric operations,
 receiver-style numeric methods and numeric static specialization remain gaps.
 Public references: [Rhombus logarithms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
 and [Rust natural logarithm](https://doc.rust-lang.org/std/primitive.f64.html#method.ln).
@@ -3182,8 +3248,7 @@ the native namespace. Arguments evaluate once in existing call order; errors
 retain source locations. No new dependency is required.
 
 These are namespace constructor functions, not receiver methods. Other range
-constructors, exclusive/omitted lower endpoints, descending ranges, constructor
-binding patterns and the public static range subclass protocol remain gaps.
+constructors, exclusive/omitted lower endpoints, descending ranges and the public static range subclass protocol remain gaps.
 The existing `Range.from(start)` still creates a start-only range.
 
 `examples/range-constructors.rhm` matches public Rhombus with empty stderr and is
@@ -3216,10 +3281,11 @@ callbacks, composition, positional call splices and optional function defaults.
 The receiver method takes no arguments. Wrong types and arities report
 source-located errors, with normal argument evaluation and inner error sites.
 
-No dependency or generated Unicode table is added. This increment does not
-implement general categories, titlecase, symbolic, punctuation, graphic or
-extended-pictographic classification, character case conversion or grapheme
-break properties. Existing character and string dispatch remains unchanged.
+ISO control classification uses explicit scalar intervals and needs no Unicode
+table or dependency. General categories, character case conversion,
+extended-pictographic classification and grapheme break properties are described
+in their later sections. Multi-value grapheme stepping remains unsupported.
+Existing character and string dispatch remains unchanged.
 
 Regression coverage checks every valid Unicode scalar in both call forms,
 checks source diagnostics, and runs a native fixture covering boundary values,
@@ -3310,8 +3376,8 @@ framework's failure reporting and continuation behavior or exception capture.
 
 Only the existing primitive annotations are supported, with their existing
 shadowing rules: binding a primitive name in the expression space prevents its
-use as an annotation. User-defined, qualified, parameterized and combined
-annotations remain unsupported. Check blocks, `~eval`, repeated expected-result
+use as an annotation. User-defined and combined annotations remain unsupported; the literal
+`Function.of_arity` and list element subsets below are supported qualified/parameterized exceptions. Check blocks, `~eval`, repeated expected-result
 clauses, `~is_a:` blocks, other check modes and expression-position checks are
 also unsupported. Existing `~is` equality checks keep their behavior.
 
@@ -3354,7 +3420,7 @@ All six names participate in the existing closed primitive annotation paths:
 positional parameter/default checks, single-value result checks and inline
 `check ... ~is_a`. They retain the existing lexical shadowing rules and bounded
 annotation parser. Checks do not convert values; accepted -0.0 retains its sign.
-General annotation combinations, parameterized numeric ranges, rest/nested
+Converting annotations, parameterized numeric ranges, rest/nested
 annotation patterns and complex values remain unsupported. Primitive result
 contracts now preserve structural tail transfers as described below; ordinary
 non-tail calls and expression annotation checks retain their existing limits.
@@ -3459,7 +3525,7 @@ check saved ~is_a Sequence
 `Sequence` is available in `is_a`/`!is_a`, checked expressions, outer `def`/`let`
 bindings, positional parameters (including defaults), function results, and
 inline `check ... ~is_a`. It accepts all iterable value kinds currently present
-in the native runtime: lists, strings, finite/unbounded ranges, and the reusable
+in the native runtime: lists, strings, immutable byte strings, finite/unbounded ranges, and the reusable
 list/string/range sequence wrappers. Empty containers and empty range sequences
 also match. Other values, including numbers, functions, and namespaces, do not.
 
@@ -3473,7 +3539,7 @@ order, and source locations follow the existing primitive subset.
 sequence constructors/generation, multiple-valued elements, and the Sequenceable
 interface/class protocol remain unsupported. Sequenceable is an interface, not
 an annotation. Types not yet represented by the native runtime (such as maps,
-sets, byte strings, and user-defined sequence classes) remain gaps. The annotation
+sets, mutable byte strings, and user-defined sequence classes) remain gaps. The annotation
 name is not a first-class value. Existing list-only indexing/callback/splice
 restrictions still apply to wrappers. No dependency is added.
 
@@ -3506,15 +3572,38 @@ inputs; argument effects and source locations retain their normal behavior.
 Result strings use the existing 16 MiB string-construction result-byte limit;
 formatting temporary storage follows the underlying arbitrary-precision library.
 
-Only the default radix is supported. The public `~radix` keyword, receiver-style
-integer conversion, `String.from_number`, string-to-number parsing, and converter
-annotations remain outside this subset. The existing immutable String annotation
-and namespace-shadowing rules are unchanged. No dependencies are added.
+`String.from_int(n, ~radix: radix)` accepts an optional exact integer base from
+2 through 16, defaulting to 10. Digits above nine are lowercase. This follows the
+public reference's `Int.in(2 ..= 16)` contract. The current public Racket-backed
+implementation rejects bases other than 2, 8, 10 and 16 in its underlying
+`number->string`; native tests cover the entire documented range, while the
+shared reference fixture covers the four mutually accepted bases.
+
+Calls now support explicit named arguments, before or after positional values
+and positional list splices. Values are evaluated once in source order, retaining
+the existing ordinary/final-splice callee-first and general-splice arguments-first
+ordering. Labels do not become positional arguments. Duplicate labels are frontend
+errors; quoted keywords remain ordinary values. Saved/exported/imported native
+functions and composed functions carry keywords normally, with composition
+forwarding them only to `pre`. Native tail transfers retain keywords and deferred
+result predicates without growing the Rust call stack.
+
+Native keyword support currently covers `String.from_int` (`~radix`),
+`String.join` (`~before_last`), both forms of `String.replace` (`~all`) and
+`String.trim` (`~start`, `~end`, `~repeat`) and `String.split` (`~trim`, `~repeat`). Other
+native and user functions report unsupported keywords at the call site after
+evaluating arguments. User-defined keyword parameter declarations, keyword-map splices
+(`~&`), repetition splices, receiver-style integer conversion,
+string-to-number parsing, and converter annotations remain outside this subset.
+The existing immutable String annotation and namespace-shadowing rules are unchanged. No dependencies are added.
 
 `examples/integer-strings.rhm` exercises precision beyond floating/machine integer
 ranges, signs, callbacks, imports, evaluation effects and checked tail results.
 It runs natively without compiler/runtime tools in PATH and is registered in the
-optional public-reference comparison. Public specification:
+optional public-reference comparison. `examples/keyword-radix.rhm` adds explicit
+keywords, splice/callee evaluation order, namespace shadows, module exports,
+composition and 10,000 checked keyword tail transfers. Public specifications:
+[Rhombus function calls](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl),
 [Rhombus String.from_int](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl).
 
 
@@ -3546,8 +3635,8 @@ annotation contexts. Checks preserve identity and do not inspect contents.
 Boxes are neither lists, sequences nor functions.
 
 Immutable snapshots and mutable copies are described below. Compare-and-set/
-atomic memory operations, Box binding patterns, compound assignment operators,
-and delayed/element annotations remain gaps. Basic Box namespace functions are
+atomic memory operations, compound assignment operators,
+and delayed/converting box annotations remain gaps. Basic Box namespace functions are
 described below. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
 initial printer deliberately renders every box as `Box(...)`, without traversing
@@ -3638,7 +3727,7 @@ only to a direct, unshadowed Box prefix in member position. Saving the construct
 under another name, or grouping it as `(Box).value`, does not transfer namespace
 members. Lexical expression bindings and imports named Box retain their normal
 meaning, including property reads and calls on box values. Other Box namespace
-functions, static method information, Box patterns, annotation protocols, atomic
+functions, static method information, annotation protocols, atomic
 operations, the public graph printer and cycle collection remain gaps. No
 dependency is added.
 
@@ -3702,8 +3791,8 @@ existing allocation behavior: length/get are constant time, sequence wrapping is
 constant time, and structural copies/concatenation are linear in copied elements.
 No persistent-tree performance or additional allocation budget is promised.
 
-`List.cons`, `List.iota`, `List.to_list`, filter/partition operations, mutable
-lists, general binding patterns and static method information remain gaps.
+Partition operations, mutable lists, general binding patterns and static
+method information remain gaps. List builders/conversion are described below.
 Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
 [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 available under the component MIT/Apache-2.0 dual license. No source copied;
@@ -3738,10 +3827,1132 @@ remain unchanged. Ordinary aliased/grouped constructor values retain function
 iteration: `make.map(xs, ys)` with `def make = List` builds paired lists, while
 `List.map(xs, callback)` applies a unary callback to each list element.
 
-`filter` needs keyword predicates and `partition` needs multiple return values;
-both remain unsupported. Mutable lists, saved receiver methods, custom-comparator
+`filter` is described below. `partition` needs multiple return values and remains
+unsupported. Mutable lists, saved receiver methods, custom-comparator
 removal, static method information, and general sequence callback protocols are
 also gaps. Shared fixture: `examples/list-namespace-callbacks.rhm`.
 Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
 or Racket build/runtime path.
+
+
+### List builders and identity conversion
+
+`List.cons(element, list)` prepends an element to an immutable list. It is a
+binary first-class function; the result is a new vector retaining the original
+element handles, and the source list is unchanged. Construction takes linear
+time/storage in the source list length. The binding pattern is described below;
+the persistent tree representation remains unsupported.
+
+`List.iota(count)` is a unary first-class function producing exact integers from
+zero up to count (exclusive). Count must be an exact nonnegative integer;
+inexact integral numbers are rejected. It reuses the eager range builder, which
+checks the exact length against the existing 1,000,000-element limit before
+allocation or enumeration, including counts too large for a machine index.
+This is an explicit native resource limit, not a public language restriction.
+Construction takes linear time/storage, with fallible vector reservation.
+
+`List.to_list(list)` and `list.to_list()` return the same immutable list storage
+without copying, in constant time. The namespace function requires a List even
+though the existing string/range receiver methods also support `to_list`.
+This does not implement the general Listable protocol or add mutable collections.
+
+Saved/exported functions, callbacks, positional splices, checked tail transfers,
+and lexical/import shadows follow the other List namespace rules. Shared fixture:
+`examples/list-builders.rhm`. Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
+or Racket build/runtime execution path.
+
+
+### Qualified list binding patterns and the empty value
+
+`List.cons(head_pattern, tail_pattern)` matches a nonempty immutable list: its
+head matches the first element and its tail matches the remaining list. Nested
+forms, literals, discards, mutable leaves and existing list/rest patterns work.
+`List.empty` matches exactly an empty list and introduces no bindings. Both forms
+work in definitions, let, positional/default/rest parameters, match clauses,
+`matches` probes, loop bindings and fold accumulators. Existing duplicate-name,
+checked-binding, initialization and 128-level pattern-depth rules still apply.
+
+The frontend preserves the qualified prefix, validates that List is unshadowed,
+and lowers these closed forms to the existing list matcher. Pattern probes do
+not initialize bindings; committed bindings become visible only after the whole
+pattern succeeds. This does not implement user-defined binding macros, imported
+binding namespaces, aliases of pattern prefixes or static element information.
+Value and import bindings named List prevent using these built-in patterns.
+
+In expressions, `List.empty` is an immutable empty List value, suitable for saving,
+exporting and passing as an argument. It is not a function. Expression-prefix
+shadowing follows the existing List namespace rules. Cons-pattern matching uses
+the native vector-backed list matcher: rest extraction copies element handles
+in linear time/storage. Repeated traversal by cons patterns can therefore be
+quadratic; no persistent-tail-sharing or garbage-collection improvement is implied.
+
+Native `List.empty` probes return no match for non-list values. The current
+public reference instead raises a `treelist-empty?` contract error in that case.
+The shared fixture excludes that reference quirk, which has separate native-only
+regression coverage.
+
+Shared fixture: `examples/list-cons-patterns.rhm`. Public reference:
+[Rhombus List binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied, new dependencies,
+or Racket compiler/runtime dependency.
+
+
+### Box binding patterns
+
+`Box(pattern)` matches either a mutable or immutable box, then matches the nested
+pattern against its current field value. It works in definitions, let,
+positional/default/rest parameters, match clauses, `matches` probes, loop
+bindings and fold accumulators. Nested boxes and existing list/cons/literal
+patterns are supported. Non-box probes return no match; committed shape failures
+report the Box prefix location, and nested failures retain their own locations.
+
+Field extraction clones the current value and releases the RefCell borrow before
+matching inner patterns or running later defaults or bodies. Bindings retain a
+snapshot of the field at matching time. Replacing the original field does not
+replace a bound value; a mutable leaf changes its lexical variable, not the box.
+Nested mutable objects remain shared. Finite patterns can follow cyclic boxes;
+this adds neither recursive graph matching nor cycle collection.
+
+These are closed built-in patterns: Box must be unshadowed, and aliases,
+imported binding namespaces, now/later converter
+annotations and user-defined binding protocols remain unsupported. Existing
+128-level pattern limits, duplicate-name checks and checked-mutable-pattern
+restrictions apply. Value-level Box constructor calls and namespace functions
+keep their existing behavior. Public technical reference:
+[Rhombus Box binding form](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. Shared fixture:
+`examples/box-patterns.rhm`. No copied source, new dependencies or Racket
+compiler/runtime execution path.
+
+
+### Checked primitive annotations inside binding patterns
+
+Delimited subpatterns now accept `::` followed by a supported primitive
+annotation, including `Box(x :: Int)`, `[name :: String, & tail :: List]`,
+`List.cons(first :: Int, rest :: List)`, and `(pattern :: Annotation)`.
+These forms work in definitions, sequential `let`, positional/default/rest
+parameters, match clauses, `matches`/`!matches` probes, loop bindings and fold
+accumulators. Existing whole-value definition and parameter annotations retain
+their behavior. Parentheses are required for an annotation on a whole pattern in
+contexts such as probes, where an unparenthesized `::` checks the Boolean result.
+
+Each annotation checks its incoming value before its enclosed pattern. List
+subpatterns check from left to right. Failed annotations produce a non-match in
+probes and match clauses, and a source-located error at the annotation name in
+committed bindings. Operand/RHS effects happen once before checking; failed
+parameters skip later defaults. All checks complete before bindings are exposed.
+Box extraction retains the field snapshot semantics described above, even if a
+later default changes the original box. Checks add no Scheme/Racket dependency.
+
+The closed primitive annotation set and existing shadowing restrictions apply.
+A checked subpattern containing any mutable binding is rejected; an unrelated
+mutable sibling remains allowed. Converting annotations, other parameterized
+annotations, `:~` and static information remain
+unsupported. Existing 128-level syntax limits and duplicate-name rules apply.
+This increment adds no runtime representation or dependency. Public references:
+[Rhombus binding annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
+and [Box binding examples](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. The shared executable fixture is
+`examples/nested-pattern-annotations.rhm`.
+
+
+### Qualified range binding patterns
+
+`Range.from_to(start_pattern, end_pattern)`,
+`Range.from_to_inclusive(start_pattern, end_pattern)` and
+`Range.from(start_pattern)` now match the corresponding represented range
+shapes. They work in definitions, local `let`, positional/default/rest parameters,
+match clauses, `matches`/`!matches`, loop bindings and fold accumulators. Bound
+patterns support the existing primitive annotations, literals, discards and
+mutable variables. A single trailing comma is accepted.
+
+Matching extracts exact integer bounds without iteration, machine-integer
+narrowing, endpoint canonicalization or eager-list limits. Exclusive, inclusive
+and unbounded upper bounds remain distinct, even when two ranges contain the
+same integer members. Empty ranges retain their position. Each incoming value
+is evaluated once; bound checks run in source order before bindings are exposed.
+Probes and match clauses treat the wrong shape as a non-match; committed bindings
+report a source-located shape mismatch. The range itself stays immutable.
+
+These are closed built-in forms and require an unshadowed Range prefix. Aliases,
+imported binding namespaces, other range constructors, omitted/exclusive lower
+bounds and general binding protocols remain unsupported. Existing duplicate-name, checked mutable pattern
+and 128-level syntax limits apply. No runtime file, dependency or Racket execution
+path is added. Shared fixture: `examples/range-patterns.rhm`. Public reference:
+[Rhombus range constructor bindings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
+under the component MIT/Apache-2.0 dual license.
+
+
+### Range operator binding patterns
+
+`start_pattern .. end_pattern`, `start_pattern ..= end_pattern` and
+`start_pattern ..` now lower to the same matcher as the three qualified range
+constructor patterns above. They work in definitions, local bindings, function
+parameters/defaults/rest, match clauses, loop bindings and fold accumulators.
+Nested list and Box patterns can contain these forms. Checks preserve the exact
+represented bounds, distinguish all three shapes, retain empty-range positions,
+and do not enumerate ranges or narrow large integers.
+
+Range operators bind less tightly than `matches`/`!matches`, so use grouped
+patterns in probes: `r matches (a .. b)` and `r !matches (_ ..)`.
+The resulting Boolean can participate in following equality, logical and type
+checks. Group an annotated bound, as in `(a :: Int) .. (b :: Int)`.
+In definitions and parameters, `a .. b :: Range` annotates the whole incoming
+range; use `(a .. b :: Range)` for a checked subpattern in other contexts. Chained unparenthesized
+range binding operators are rejected.
+
+Operator forms are independent of expression bindings named Range. Qualified
+`Range.from_to`/`Range.from_to_inclusive`/`Range.from` patterns still require their
+unshadowed prefix. Annotation names retain their existing scope checks. Omitted
+lower bounds, exclusive lower bounds, other constructors and user-defined
+binding operators remain unsupported. Existing duplicate-name, mutable-contract
+and 128-level nesting limits apply. Container parsing is split into small
+functions to retain bounded diagnostics for deeply nested patterns.
+
+The shared fixture is `examples/range-operator-patterns.rhm`, including imported
+helpers, lexical Range shadowing, bounds of 400 digits, loops, defaults, probe
+precedence and 10,000 checked tail calls. No runtime representation, dependency
+or Scheme/Racket execution path is added. Public technical reference:
+[Rhombus range binding operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
+under the component MIT/Apache-2.0 dual license.
+
+
+### Immutable string snapshots and constrained conversion
+
+`String.snapshot(text)` and `String.to_string(text)` are first-class unary
+functions. Immutable string receivers also support `text.snapshot()` and
+`text.to_string()`, with no arguments. These operations return the original
+string and retain its shared storage. They perform no Unicode normalization,
+case conversion, encoding change or new string construction. Existing strings
+above the construction-byte budget remain valid inputs because no output is
+allocated or copied.
+
+Both namespace functions require an actual native String. In contrast, the
+global `to_string` keeps its existing generic conversion behavior. Saved
+functions work with composition, positional splices, callbacks, defaults,
+imports and native checked tail calls; callback arity is validated even for
+empty input lists. Imported or lexical String prefixes retain their existing
+meaning and export checks. User module methods named snapshot/to_string retain
+normal module dispatch, and Box snapshots keep their separate cell semantics.
+
+All currently represented native strings are immutable. MutableString,
+`String.copy`, the general ReadableString protocol and the
+`ReadableString.to_string` converting annotation remain unsupported. The closed
+predicate and namespace function are described below. The shared
+fixture is `examples/string-snapshots.rhm`. Public reference:
+[Rhombus string snapshots and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+under the component MIT/Apache-2.0 dual license. This increment adds no dependency,
+runtime file, or Scheme/Racket build/compiler/runtime path.
+
+
+### Readable and NUL-free text contracts
+
+`ReadableString` and `StringNoNull` join the closed primitive annotation set.
+ReadableString accepts native strings, including embedded NUL characters. All
+currently represented native strings are immutable, so its current accepted
+value set is the same as String. StringNoNull additionally rejects any embedded
+U+0000 character; empty strings, Unicode, combining sequences and the visible
+U+2400 symbol remain accepted. It checks the existing content without copying,
+normalizing or changing a string. Non-string values are rejected by both.
+
+Both predicates work in `is_a`/`!is_a`, inline checks, checked expressions,
+definitions/let, parameter and result contracts, and nested annotated patterns.
+Successful checks preserve the original storage. Failed parameter checks skip
+later defaults; result predicates retain the existing checked-tail-call
+trampoline behavior. Header annotation resolution and lexical/import shadowing
+follow the same rules as the other closed primitives.
+
+`ReadableString.to_string(text)` is a first-class unary namespace function that
+shares the existing strict immutable String conversion implementation. It
+accepts native strings even when they contain NUL, preserving their original
+storage. Saved values, callbacks, splices and composition retain unary arity
+checks, including empty iteration. Imported/lexical ReadableString prefixes keep
+their meaning and export validation.
+
+This does not add mutable strings, the general ReadableString protocol, the
+qualified `ReadableString.to_string` converting annotation, user-defined
+annotations or static method information. StringNoNull is an annotation rather
+than a namespace. Predicate cost is constant for ReadableString and linear in
+the scanned string content for StringNoNull. No dependency, runtime file or
+Scheme/Racket execution path is added. Shared fixture: `examples/text-contracts.rhm`.
+Public reference: [Rhombus string annotations and conversion](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+under the component MIT/Apache-2.0 dual license.
+
+
+### Unicode character categories
+
+```rhombus
+check Char.general_category(Char"ǅ") ~is #'lt
+check Char"ǅ".is_titlecase() ~is #true
+check Char"🙂".is_symbolic() ~is #true
+check Char"—".is_punctuation() ~is #true
+check Char"\u0301".is_graphic() ~is #true
+check Char"\u200d".is_graphic() ~is #false
+```
+
+`Char.general_category(character)` returns the lowercase Unicode two-letter
+category as a Symbol. `Char.is_titlecase`, `is_symbolic`, `is_punctuation` and
+`is_graphic` return Booleans. All five support receiver calls with zero arguments
+and first-class unary namespace functions, including callbacks, composition and
+positional splices. They require an actual Char and preserve lexical/import
+shadowing and normal evaluation order. Empty callback inputs still validate
+function arity.
+
+Titlecase matches Lt; symbolic matches Sc/Sm/Sk/So; punctuation matches the seven
+P categories. Graphic matches letters, marks, numbers, punctuation and symbols
+(categories L/M/N/P/S), including isolated combining marks. Whitespace separators,
+controls, format characters such as ZWJ, private-use characters and unassigned
+scalars are not graphic. Native characters exclude surrogate code points, so
+`general_category` never returns #'cs. All other 29 category results are covered.
+
+These operations use `unicode-general-category` 1.1.0, a public Apache-2.0 crate
+by YesLogic, with Unicode 16.0.0 data and no external dependencies. Its license
+ships with exported projects; both lockfiles pin its version and checksum.
+Results for characters newly assigned or reclassified in later Unicode releases
+can differ from newer reference implementations. Alphabetic and lower/uppercase
+predicates are separately pinned to Unicode 16 as described below. Whitespace
+still uses the Rust toolchain's Unicode tables; normalization uses Unicode 17
+and grapheme segmentation uses Unicode 16. Numeric classification is separately
+pinned to Unicode 16. The category source does not change those operations. Character case
+conversions are described below. Extended-pictographic and grapheme-property functions are supported below.
+Multi-value grapheme stepping remains unsupported.
+
+`examples/character-categories.rhm` covers all representable categories, receiver
+and namespace forms, imports/shadowing, callbacks and 10,000 checked tail calls;
+it is also in the optional public differential suite. Native regressions cover
+strict type/arity errors, empty callback validation, source sites and one-time
+receiver/argument effects. Public references:
+[Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [the Unicode category crate](https://github.com/yeslogic/unicode-general-category).
+
+
+### Uninterned and unreadable symbols
+
+```rhombus
+def unique = Symbol.uninterned_from_string("ready")
+check unique == unique ~is #true
+check unique == Symbol.uninterned_from_string("ready") ~is #false
+check Symbol.unreadable_from_string("ready") == #'ready ~is #false
+def hidden = Symbol.unreadable_from_string("ready")
+check hidden == Symbol.unreadable_from_string("ready") ~is #true
+```
+
+`Symbol.uninterned_from_string` allocates a fresh symbol identity on each call,
+even for an empty name. Assignments, list elements, box contents, callbacks and
+checked argument/result paths retain that identity when cloning the value.
+`Symbol.unreadable_from_string` produces symbols equal only to unreadable symbols
+with exactly the same name. Neither kind equals an ordinary interned symbol,
+each other, a keyword or a string. Names may contain Unicode, combining marks,
+spaces and NUL; no normalization is applied.
+
+Both constructors are strict, first-class unary namespace functions accepting a
+native immutable String. All three symbol kinds satisfy the Symbol annotation
+in every supported contract/probe context. List equality, membership, removal
+and immutable-box equality use the same symbol equality rules. Ordinary symbol
+literal patterns still match only ordinary symbols with the same name.
+
+Strict `<` and `>` compare names across all three symbol kinds. In accordance
+with the public Symbol comparators, `<=` and `>=` accept either actual symbol
+equality or a strict name comparison. Distinct same-name symbols therefore
+satisfy neither `<=` nor `>=`; aliases satisfy both. These relations do not
+provide a total order over distinct same-name identities. Symbols still cannot
+be compared with keywords or strings. Numeric comparisons retain their existing
+rules, including mixed exact/inexact equality for ordering.
+
+`Keyword.from_symbol` accepts any symbol kind and returns the interned keyword
+with that name. `to_string`, printing and `+&` likewise use just the name. Quoted
+list/diagnostic output does not encode symbol identity or unreadability, so it
+cannot reconstruct either property. There is no global symbol interning arena:
+ordinary and unreadable symbols compare immutable names, while uninterned
+symbols compare their shared Rc allocation. The language still lacks `===`, syntax objects and escaped datum readers.
+Generated symbols are supported as described below.
+
+`examples/symbol-kinds.rhm` covers imports/shadows, Unicode and NUL names,
+identity aliases, all equality domains, name ties, annotations, literal probes,
+list/box behavior, saved callbacks, splices/composition and 10,000 checked tail
+transfers; it is also in the optional public differential suite. Native
+regressions preserve source sites, strict type/arity failures and argument
+effects. No dependency or Scheme/Racket build/runtime path is added. Public
+references: [Rhombus symbols](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl)
+and [the public Symbol comparators](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/symbol.rkt).
+
+
+### Generated symbols
+
+```rhombus
+def token = Symbol.gen()
+check token ~is_a Symbol
+check token == token ~is #true
+check token == Symbol.gen() ~is #false
+check Symbol.gen("node") ~is_a Symbol
+check Symbol.gen(#'node) ~is_a Symbol
+```
+
+`Symbol.gen()` and `Symbol.gen(name)` create fresh uninterned symbol identities.
+The optional name accepts a native immutable String or any of the three symbol
+kinds. Keywords, characters, lists and numbers are rejected. Generated symbols
+retain identity through clones, checked Symbol parameters/results, list/box
+storage and callbacks. Converting the generated name back through any symbol
+constructor never recreates its identity. Keyword conversion intentionally
+retains only the name.
+
+The native implementation appends a decimal debug counter to the supplied name,
+or to `g` when omitted. Names are not normalized, including Unicode and embedded
+NUL. The counter is local to one Runtime and uses the existing arbitrary-precision
+integer dependency, avoiding a fixed-width overflow limit. Distinct runtimes
+can reuse debug labels while producing unequal identities. Exact generated
+spellings are debugging details: they need not match the public implementation,
+remain stable across runs, or be globally unique. Equality uses the Rc identity,
+not the counter or label. Ordinary allocation limits still apply.
+
+The namespace function supports zero or one positional argument, saved/exported
+function values, optional function defaults, empty/list call splices, composition
+and callbacks over one list. Empty callback inputs still reject a callback use
+requiring two arguments. Keyword arguments, receiver-style `.gen()` calls,
+identity operators, syntax objects and full macro hygiene remain outside the
+native subset. No new dependency or compiler/runtime execution path is added.
+
+`examples/generated-symbols.rhm` covers defaults, named/unnamed calls, symbol
+name kinds, identity/name separation, annotations, nested storage, imports and
+shadowing, callbacks/splices/composition and 10,000 checked tail transfers. The
+shared fixture compares behavioral properties with the optional public reference
+instead of comparing generated labels. Native regressions cover source sites,
+invalid names/arity, empty callback arity and preceding effects. Reference:
+[Rhombus Symbol.gen](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/symbol.scrbl).
+
+
+### Simple Unicode character case folding
+
+```rhombus
+check Char.foldcase(Char"Σ") ~is Char"σ"
+check Char"ς".foldcase() ~is Char"σ"
+check Char.foldcase(Char"ẞ") ~is Char"ß"
+check Char.foldcase(Char"ß") ~is Char"ß"
+```
+
+`Char.foldcase(character)` and `character.foldcase()` perform Unicode default
+simple (non-Turkic) case folding and return exactly one Char. Sharp S and the
+ffi ligature stay single scalars; capital sharp S folds to sharp S. Greek final
+sigma folds to sigma, Kelvin sign to k, long S to s and micro sign to Greek mu.
+Cherokee folds toward uppercase. ASCII I folds to i, while dotted capital I and
+dotless i remain themselves. Unmapped scalars, including NUL, combining marks,
+emoji and noncharacters, are preserved. Folding is idempotent.
+
+The namespace function is a strict first-class unary function, usable in saved
+exports, callbacks, composition, positional splices and checked tail transfers.
+Receivers must be actual Char values. Empty callback inputs still check unary
+arity. Import/lexical shadowing and normal argument effects/source sites retain
+existing behavior. String.foldcase is supported in the later full string folding
+section. Scalar folding remains distinct from lowercase conversion. Char upcase/downcase/titlecase are described below;
+locale-sensitive case operations remain unsupported.
+
+The public Apache-2.0 `unicode-case-mapping` crate by YesLogic is pinned to 1.0.0
+and Unicode 16.0.0 independently of the host Rust toolchain. Its public simple
+folding API is used without copying tables or implementation. Both lockfiles and
+the embedded runtime manifest pin the dependency, and exported projects include
+its license. It has no external dependencies or non-Rust build/runtime path.
+Assignments/mappings added by later Unicode versions may differ from newer
+reference implementations. Other existing string case operations still use
+their previously documented data sources and behavior.
+
+Runtime regressions check scalar preservation and idempotence over every Unicode
+scalar, plus known script mappings, strict contracts and a Unicode-16 assignment.
+`examples/character-foldcase.rhm` covers shared public-reference cases, imports,
+shadowing, callbacks/splices/composition, defaults and 10,000 checked tail calls.
+Native regressions cover errors, source sites and preceding effects. References:
+[Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [Unicode simple folding API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).
+
+
+### Simple uppercase, lowercase and titlecase for characters
+
+```rhombus
+check Char.upcase(Char"ǆ") ~is Char"Ǆ"
+check Char"ǆ".titlecase() ~is Char"ǅ"
+check Char.downcase(Char"İ") ~is Char"i"
+check Char.upcase(Char"ß") ~is Char"ß"
+check Char.upcase(Char"\u1f80") ~is Char"\u1f88"
+```
+
+`Char.upcase`, `Char.downcase` and `Char.titlecase` are strict first-class unary
+namespace functions with zero-argument receiver forms. They return one Char
+using Unicode 16.0.0 simple, locale-independent mappings. They accept neither
+strings nor numeric scalar codes. Calls support exports, callbacks, optional
+function defaults, composition, positional splices and checked tail transfers.
+
+These are scalar conversions. Sharp S and ligatures cannot expand, dotted
+capital I downcases to i, and the Greek prosgegrammeni cases retain their simple
+precomposed mappings. A full string uppercase mapping for those Greek characters
+can contain two scalars; taking its first scalar would be incorrect. Titlecase
+handles the titlecase digraphs. NUL, combining marks, emoji, private-use and
+unassigned characters without a simple mapping are unchanged. Existing string
+`.upcase()`/`.downcase()` calls retain their full string behavior and diagnostics;
+String.titlecase and locale-sensitive conversions remain gaps. Full
+String.foldcase is supported below.
+
+No dependency or table copy is added. The existing pinned Apache-2.0
+`unicode-case-mapping` 1.0.0 crate supplies Unicode 16 full mappings. For that
+pinned data, simple titlecase uses a one-scalar title mapping or identity; simple
+lowercase uses the first lowercase scalar (the only unconditional expansion is
+dotted I); simple uppercase uses a one-scalar uppercase mapping or a one-scalar
+title mapping for the Greek expansion cases, otherwise identity. These precise
+relationships are version-specific and must be revalidated before upgrading the
+crate. Invalid table output reports an error rather than constructing a non-scalar.
+
+The optional exhaustive oracle builds a standalone native Rust harness and
+compares all Unicode scalars exactly against the public Unicode 16 UnicodeData
+simple mapping fields (12/13/14). Set `RHOMBUS_UNICODE_DATA` to a downloaded
+[Unicode 16 UnicodeData.txt](https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt)
+and run from this directory:
+
+```sh
+cargo test -p rhombus-rust-compiler --test reference \
+  exported_simple_character_case_matches_public_unicode_data --locked --offline -- --ignored
+```
+
+This test is optional, reads only the supplied public data file and performs no
+network access. Neither the UCD file nor Racket is needed by the compiler,
+builds or runtime. Normal regressions additionally check idempotence and scalar
+preservation across every Unicode scalar, known exceptional mappings, namespace
+contracts and unchanged string dispatch. `examples/character-case.rhm` covers
+public-reference agreement, imports/shadows, callbacks, errors/effects and 10,000
+checked tail calls. Other Unicode releases can differ for new assignments.
+References: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode special casing](https://www.unicode.org/Public/16.0.0/ucd/SpecialCasing.txt)
+and [the pinned mapping API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/).
+
+
+## Unicode numeric character classification
+
+```rhombus
+check Char.is_numeric(Char"一") ~is #true
+check Char"億".is_numeric() ~is #true
+check [Char"½", Char"一", Char"a"].map(Char.is_numeric) ~is [#true, #true, #false]
+```
+
+`Char.is_numeric` now follows Unicode 16.0.0 Numeric_Type=Decimal, Digit or
+Numeric for all 2,002 numeric scalars, including Han numeric ideographs. The
+previous use of Rust's general-category-based `char::is_numeric` omitted those
+ideographs. This property is pinned independently of the Rust toolchain, matching
+the version of the existing native general-category and scalar case tables.
+Alphabetic and lower/uppercase classifiers are also pinned to Unicode 16 below.
+Whitespace retains its documented Rust-toolchain-dependent Unicode version. This does not add numeric parsing or
+convert characters to their numeric values; `Char.to_int` still returns the code
+point. Strict Char arguments, Boolean results, receiver arity, saved namespace
+functions, imports, callbacks and tail calls keep their existing behavior.
+
+The generated, sorted, merged property ranges are checked in and embedded in
+exported projects alongside their Unicode License V3 notice. Builds and native
+executables need neither a Unicode data file nor a network connection. See
+[THIRD_PARTY.md](THIRD_PARTY.md) for attribution. Public references:
+[Rhombus Char](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl)
+and [Unicode 16 Numeric_Type](https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedNumericType.txt).
+
+For maintenance, obtain that exact public Unicode data file and regenerate with
+Rust alone from the `rust-backend` directory:
+
+```sh
+rustc --edition=2021 tools/generate_numeric.rs -o /tmp/generate-numeric
+/tmp/generate-numeric /path/to/DerivedNumericType.txt > crates/runtime/src/numeric_data.rs
+cargo fmt --all
+RHOMBUS_NUMERIC_DATA=/path/to/DerivedNumericType.txt cargo test -p rhombus-rust-compiler --test reference exported_numeric_characters_match_public_unicode_property_data --locked --offline -- --ignored
+```
+
+The optional oracle checks the actual embedded runtime over every valid Unicode
+scalar, including negative results. It never invokes Racket. The native
+`examples/character-numeric.rhm` fixture separately exercises language lowering.
+The `character-numeric/reference.rhm` subset agrees with the public Rhombus
+implementation for established non-Han characters. Unicode 16 digits
+newer than that optional reference implementation are covered by native unit
+checks and the complete Unicode data oracle.
+
+
+Compatibility difference: the current public implementation delegates
+`Char.is_numeric` to Racket's `char-numeric?`, returning false for `一`, `四`,
+`億` and other numeric Han ideographs. This backend deliberately follows the
+public Rhombus documentation's Numeric_Type rule instead. The native-only Han
+regressions and Unicode oracle verify that choice; the optional differential
+suite uses the explicitly named agreement subset and does not claim that Han
+results match Racket. The earlier `character-properties` agreement fixture uses
+nonnumeric `中` rather than asserting the old result for `四`. Public
+[implementation reference](https://github.com/donomii/rhombus/blob/master/rhombus-lib/rhombus/private/amalgam/char.rkt).
+
+
+## Character grapheme properties
+
+```rhombus
+check Char.grapheme_break_property(Char"\u0301") ~is #'Extend
+check Char"\u200d".grapheme_break_property() ~is #'ZWJ
+check Char.is_extended_pictographic(Char"🙂") ~is #true
+check Char"1".is_extended_pictographic() ~is #false
+```
+
+`Char.grapheme_break_property` is a strict unary first-class function returning
+one of the public case-sensitive Symbols: `Other`, `CR`, `LF`, `Control`,
+`Extend`, `ZWJ`, `Regional_Indicator`, `Prepend`, `SpacingMark`, `L`, `V`, `T`,
+`LV` or `LVT`. `Char.is_extended_pictographic` returns a Boolean. Both have
+zero-argument receiver forms and support saved exports, namespace shadowing,
+callbacks, defaults, composition, positional splices and checked tail calls.
+Strings and other non-Char values are rejected.
+
+These properties use pinned Unicode 16.0.0 data, independently of the Rust
+compiler and consistently with existing grapheme segmentation. Extended
+pictographic is a Unicode property, not a test for an entire emoji sequence or
+for every Emoji character: regional indicators, ASCII keycap digits and skin-tone
+modifiers are false, while some reserved scalars have the property. A property
+of one scalar alone does not specify every grapheme boundary. `Char.grapheme_step`
+and its multiple return values remain unsupported; use the existing
+`String.grapheme_count` and `String.grapheme_span` for complete cluster handling.
+Other Unicode versions can differ for new assignments or reclassifications.
+
+The checked-in tables derive from public Unicode 16 `GraphemeBreakProperty.txt`
+and `emoji-data.txt` under Unicode License V3. Sorted ranges use logarithmic
+lookup; Hangul LV/LVT values are computed from their 28-scalar cycle, which the
+maintenance generator validates against every input Hangul record. No crate,
+network access, Unicode file or generator is added to builds or native runtime
+execution. Exported projects include the tables and full Unicode license notice;
+see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Optional regeneration and exhaustive verification, from `rust-backend`:
+
+```sh
+rustc --edition=2021 tools/generate_grapheme_properties.rs -o /tmp/generate-grapheme-properties
+/tmp/generate-grapheme-properties /path/to/GraphemeBreakProperty.txt /path/to/emoji-data.txt > crates/runtime/src/grapheme_data.rs
+cargo fmt --all
+RHOMBUS_GRAPHEME_DATA=/path/to/GraphemeBreakProperty.txt RHOMBUS_EMOJI_DATA=/path/to/emoji-data.txt cargo test -p rhombus-rust-compiler --test reference exported_character_grapheme_properties_match_public_unicode_data --locked --offline -- --ignored
+```
+
+The optional oracle checks both properties in the actual embedded runtime for
+every valid Unicode scalar, including defaults and the entire Hangul block.
+`examples/character-grapheme-properties.rhm` separately checks language lowering
+and all 14 property values, and is registered in the optional public Rhombus
+reference suite. Unicode 16-specific assignments and reserved pictographic
+values are covered by native tests and the exhaustive Unicode oracle.
+
+Public references: [Rhombus characters](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode grapheme properties](https://www.unicode.org/Public/16.0.0/ucd/auxiliary/GraphemeBreakProperty.txt)
+and [Unicode emoji properties](https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt).
+
+
+## Full Unicode string case folding
+
+```rhombus
+check String.foldcase("Straße ẞ ﬃ") ~is "strasse ss ffi"
+check "ΟΣ".foldcase() ~is "οσ"
+check "İIıi".foldcase() ~is "i\u0307iıi"
+check Char"ß".foldcase() ~is Char"ß"
+```
+
+`String.foldcase(text)` is a strict first-class unary function with a
+zero-argument receiver form. It performs locale-independent default full Unicode
+16.0.0 case folding (CaseFolding statuses C+F, excluding Turkic T mappings).
+Expansions are preserved: sharp S becomes `ss`, ligatures can produce several
+characters, and Greek final sigma folds to ordinary sigma even at the end of a
+word. Cherokee folds to uppercase. This differs from contextual lowercasing and
+from the existing simple `Char.foldcase`, which always returns a single Char.
+Folding does not normalize Unicode: composed and decomposed strings can remain
+different. Existing upcase/downcase behavior is unchanged.
+
+Saved exports, imported String namespace shadowing, callbacks, default
+callbacks, composition, splices and checked tail transfers work normally.
+Non-String namespace arguments are rejected, including Char values; a Char
+receiver still selects simple character folding. Mutable strings, full
+ReadableString protocol participation, String.titlecase and locale-sensitive
+conversions remain unsupported.
+
+The existing pinned `unicode-case-mapping` 1.0.0 crate supplies Unicode 16 C+S
+simple mappings. A small generated table of all 104 F expansions overrides every
+S mapping, producing exactly C+F. The Rust-only maintenance tool validates that
+relationship against public Unicode data; the optional oracle checks every
+actual scalar result. The generated data and Unicode License V3 notice ship
+with exported projects, with attribution in [THIRD_PARTY.md](THIRD_PARTY.md).
+No crate or network access is added to the build or runtime path.
+
+As with other bounded string constructors, the full result is counted before
+allocation against the 16 MiB UTF-8 output limit. Expansions crossing the limit
+report a source-located error. Input size alone is not rejected: larger text
+that folds to a result within the limit is accepted.
+
+From `rust-backend`, optional regeneration and exhaustive verification:
+
+```sh
+rustc --edition=2021 tools/generate_full_fold.rs -o /tmp/generate-full-fold
+/tmp/generate-full-fold /path/to/CaseFolding.txt > crates/runtime/src/fold_data.rs
+cargo fmt --all
+RHOMBUS_CASE_FOLDING_DATA=/path/to/CaseFolding.txt cargo test -p rhombus-rust-compiler --test reference exported_full_string_foldcase_matches_public_unicode_data --locked --offline -- --ignored
+```
+
+The oracle uses the actual embedded runtime for every valid Unicode scalar,
+checking all 1,557 changed results and all unchanged defaults. The
+`examples/string-foldcase.rhm` fixture separately covers language lowering,
+imports/shadowing, callbacks, defaults and 10,000 checked tail calls,
+and is registered in the optional public Rhombus reference suite. New Unicode
+assignments can differ from other versions; the backend remains pinned to 16.
+
+Public references: [Rhombus string operations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl),
+[Unicode 16 CaseFolding data](https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt)
+and [the existing simple-fold API](https://docs.rs/unicode-case-mapping/1.0.0/unicode_case_mapping/fn.case_folded.html).
+
+
+## Stable Unicode letter classification
+
+`Char.is_alphabetic`, `Char.is_lowercase` and `Char.is_uppercase` now use the
+public Unicode 16.0.0 derived Alphabetic, Lowercase and Uppercase properties on
+every Rust toolchain. This aligns their Unicode version with the native category,
+character case and folding tables. A newer Rust compiler no longer silently
+classifies newly assigned letters whose Unicode 16 category/case mapping is
+still unassigned or unchanged. In particular, Cyrillic U+1C89/U+1C8A are
+recognized while the later Beria Erfe assignments U+16EA0/U+16EBB remain false
+under the pinned version.
+
+The derived properties are retained exactly, including non-letter lowercase
+and uppercase values and alphabetic combining marks. They are not reduced to
+Lu/Ll category checks: `ª` and U+0345 are lowercase; Roman numeral `Ⅷ` is
+uppercase; Hebrew point U+05B0 is alphabetic. Existing strict Char contracts,
+Boolean results, zero-argument receivers, first-class namespace functions,
+imports/shadowing, callbacks, defaults, splices, effects and tail calls retain
+their behavior. String upcase/downcase and Char whitespace still use their
+previously documented data sources; String.titlecase remains unsupported.
+
+The sorted table packs the three independent property flags into merged ranges
+and uses logarithmic lookup. It is checked in and embedded in exported projects
+with the complete Unicode License V3 notice. No new crate, Unicode data file,
+network connection or generator is needed to build or execute native code.
+Attribution is recorded in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Optional regeneration and exhaustive verification from `rust-backend`:
+
+```sh
+rustc --edition=2021 tools/generate_letter_properties.rs -o /tmp/generate-letter-properties
+/tmp/generate-letter-properties /path/to/DerivedCoreProperties.txt > crates/runtime/src/letter_data.rs
+cargo fmt --all
+RHOMBUS_DERIVED_CORE_DATA=/path/to/DerivedCoreProperties.txt cargo test -p rhombus-rust-compiler --test reference exported_character_letter_properties_match_public_unicode_data --locked --offline -- --ignored
+```
+
+The oracle calls all three functions in the actual embedded runtime for every
+valid Unicode scalar and checks every positive and negative result. The data
+contains 142,759 Alphabetic, 2,569 Lowercase and 1,978 Uppercase scalars. The
+existing `examples/character-properties.rhm` agreement fixture now includes
+additional derived-property cases and can be run against the public reference.
+The native-only `examples/character-letter-properties.rhm` checks version
+boundaries and agreement with the pinned case/category operations without
+claiming equality across Unicode versions.
+
+Public references: [Rhombus character properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/char.scrbl),
+[Unicode 16 derived properties](https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt)
+and [Unicode 17 version comparison](https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt).
+
+
+### List filtering with keyword predicates
+
+`List.filter(list, ~keep: predicate, ~skip: predicate)` and
+`list.filter(~keep: predicate, ~skip: predicate)` select immutable list elements.
+Both predicates are optional unary functions; defaults keep every element and
+skip none. An element survives when keep returns any value except `#false` and
+skip returns `#false`. Visits
+proceed left to right, keep runs first, and skip is not called for a rejected
+element. Both callback contracts are checked before traversal, including on an
+empty list. Callback failures stop traversal and preserve preceding effects and
+source locations.
+
+The namespace function is first-class and supports imports, positional splices,
+composition and checked tail transfers. Results retain element handles and order;
+inputs remain unchanged. Construction uses a linear native vector and existing
+call-depth limits apply to callbacks. No persistent-tree complexity or additional
+list allocation budget is promised. Saved receiver methods, general user keyword
+parameter declarations and multiple-value `List.partition` remain unsupported.
+
+Shared regression fixture: `examples/list-filter.rhm`, checked against the public
+reference implementation. Technical reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+publicly available under the component MIT/Apache-2.0 dual license. No source was
+copied, no dependencies were added, and no Racket compiler/build/runtime path was
+introduced.
+
+
+### Formatting numbers as strings
+
+`String.from_number(number)` is a first-class unary function for native exact
+integers, exact rationals and binary64 values. Exact values retain arbitrary
+precision and reduced fractions. Inexact whole values retain a decimal marker,
+negative zero retains its sign, and special values produce `+inf.0`, `-inf.0`
+and `+nan.0`. Positive scientific exponents include `+`. The namespace function
+supports imports/shadows, positional splices, callbacks, composition and checked
+tail transfers. It rejects nonnumbers and all keyword arguments; `~radix` belongs
+to `String.from_int`.
+
+Finite inexact values use the existing Rust shortest formatting, with a positive
+exponent sign added. The choice between fixed and scientific notation can differ
+from the public reference (for example native `100000000000000.0` versus reference
+`1e+14`); byte-for-byte agreement for all finite floats is not promised. The
+16 MiB final string construction budget applies after numeric formatting, as for
+`from_int`; the temporary formatting allocation is not preflighted. General
+numeric reader/converter annotations, `String.to_int`/`to_number`, complex numbers
+and a Racket-compatible float printer remain gaps.
+
+Shared regression fixture: `examples/string-from-number.rhm`, verified against
+the public reference. Public technical references: [Rhombus String documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/string.scrbl)
+and [Rust f64 formatting](https://doc.rust-lang.org/std/primitive.f64.html).
+The Rhombus component is MIT/Apache-2.0 dual licensed. No implementation source
+was copied, no dependencies were added, and no Racket build/runtime path was
+introduced.
+
+
+### Function arity annotation predicates
+
+`Function.of_arity(count, ..., ~keyword, ...)` supports unsigned decimal integer
+literals (including digit separators) and distinct keyword names, with at least
+one argument. Every listed positional count must be accepted; this is an
+intersection of requirements, not a union of cases. Counts have arbitrary
+precision and are compared to metadata without constructing an arity bitmask.
+All listed keywords must be accepted. Currently supported keyword parameters are
+optional, so there are no required keyword obligations in the native subset.
+
+The predicate works with ordinary/optional/rest functions, supported native
+functions and compositions. Compositions retain the pre-function's keyword
+metadata. No code, default expression, callback or sequence cursor is run while
+testing. Annotations work in `is_a`/`!is_a`, `check ~is_a`, checked expressions,
+immutable bindings and nested patterns, parameter checks and single-value result
+checks, including deferred checks on native tail transfers. Successful checks
+preserve the original function identity. Lexical/import shadows of `Function`
+are diagnosed consistently with other primitive annotations.
+
+Computed count expressions, signed/radix literals, required/user-defined keyword
+parameters, multi-case functions, annotation exports/conversions and static arity
+propagation remain gaps. Empty argument lists and duplicate keywords are errors.
+Shared fixture: `examples/function-arity.rhm`, verified against the public
+reference with representable counts. Native-only tests cover counts beyond a
+machine word without the reference implementation's bitmask allocation.
+
+Public reference: [Rhombus Function annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function-annot.scrbl),
+MIT/Apache-2.0 dual licensed. No source copied, no dependencies added, and no
+Scheme/Racket build or runtime execution path introduced.
+
+
+### List element annotation predicates
+
+`List.of(annotation)` matches immutable lists whose elements all satisfy the
+supported predicate annotation. Empty lists satisfy `List.of`, including
+`List.of(Never)`. `NonemptyList.of(annotation)` additionally requires an element.
+Both forms nest with each other and accept primitive predicates or the literal
+`Function.of_arity` subset at their leaves. Numeric exactness and existing
+predicate semantics are unchanged.
+
+These annotations work in type predicates, `check ~is_a`, checked expressions,
+immutable bindings, nested patterns, parameters and deferred single-value result
+checks, including native tail transfers. Checks inspect elements left to right,
+stop on mismatch, and retain the original list and element identities. They do
+not copy lists or invoke functions. All prefixes and leaf annotation names obey
+lexical/import shadowing rules, even for an empty or wrongly shaped input.
+Runtime descriptors are validated before traversal so malformed leaf annotations
+do not silently pass on empty lists.
+
+The existing frontend syntax limit applies; runtime descriptor handling also
+bounds list nesting to 128 layers. Checks take time proportional to visited list
+nodes and do not use static element-type information. Converters, lazy/static
+annotations and mutable lists remain gaps.
+Shared fixture:
+`examples/list-element-annotations.rhm`, verified against the public reference.
+Public technical reference: [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added, and no Scheme/Racket build/runtime path introduced.
+
+
+### Positional list annotation predicates
+
+`List.tuple_of[Int, String]` requires exactly two elements satisfying the
+corresponding predicates. `List.tuple_of[Int, String, ...]` requires the first
+integer and zero or more strings. `List.tuple_of[]` accepts only an empty list.
+Qualified tuple annotations nest with `List.of`, `NonemptyList.of`, other tuples
+and literal `Function.of_arity` predicates, in all existing checked positions,
+including imported parameters, patterns and deferred tail result checks.
+All descriptors are validated before value traversal; successful checks retain
+the original storage. The existing 128-layer runtime bound covers mixed lists
+and tuples; frontend syntax nesting retains its existing limit.
+
+General repetition expressions, converters, static element information and
+user-defined annotations remain unsupported. Shared reference/native
+fixture:
+`examples/list-tuple-annotations.rhm`. Public technical reference:
+[Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler, build or runtime dependency.
+
+
+### Bracket annotation shorthand
+
+`[Int, String]` is a positional list annotation equivalent to
+`List.tuple_of[Int, String]`; `[Int, String, ...]` accepts one integer followed
+by zero or more strings, and `[]` accepts only an empty list. Shorthand and
+qualified forms nest freely with each other, `List.of`, `NonemptyList.of` and
+literal `Function.of_arity` predicates. They work in the same checked expressions,
+bindings, patterns, parameters and deferred function results. Ordinary bracket
+expressions and list binding patterns retain their existing meaning.
+
+Implicit brackets do not resolve an expression or imported prefix named `List`.
+Explicit `List` prefixes and leaf annotation names retain existing shadowing
+checks. Descriptors preserve their bracket spelling in diagnostics, use the same
+validated runtime tuple predicates and nesting bounds, and retain original list
+storage on success. General repetition expressions, converters, static element
+information and user-defined annotations remain gaps.
+
+Shared native/reference fixture: `examples/bracket-annotations.rhm`, also
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added, and no Scheme/Racket build or runtime path introduced.
+
+
+### Negated annotation predicates
+
+`!Int` accepts exactly the values rejected by `Int`; `![Int, String]` accepts
+values that do not match that positional list shape. Negation nests with
+parenthesized negation, primitive predicates, `List.of`, `NonemptyList.of`,
+qualified or bracket tuples and literal `Function.of_arity` predicates. For
+example, `List.of(!String)` accepts lists with no string elements, while
+`!List.of(String)` rejects an empty list because it satisfies `List.of(String)`.
+
+Negation works in the existing checked expression, binding, pattern, parameter
+and deferred result positions, including native tail calls. It performs no
+conversion, preserves the original value on success and checks the inner
+predicate once. All closed descriptors are validated before value traversal;
+negating an unknown or malformed annotation is still an error. Lexical/import
+shadowing applies inside negation, and mixed runtime annotation nesting remains
+bounded to 128 layers. Use `!(!Int)` or separated `! !Int` for nested negation;
+adjacent `!!` is not an annotation operator. Binary `&&`/`||` combinations of
+closed predicates are supported as described below. Converters, user-defined
+annotations and static information propagation remain unsupported.
+
+Shared native/reference fixture: `examples/negated-annotations.rhm`, registered
+in the optional reference comparison suite. Public technical reference:
+[Rhombus Boolean annotation operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/boolean.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Binary annotation predicates
+
+`Int || String` accepts values satisfying either closed predicate; `Int && Exact`
+requires both. `!` binds most tightly, then `&&`, then `||`; parentheses override
+that order. Combinations nest with lists, tuple annotations, negation and literal
+function-arity predicates. They work directly in checked expressions, bindings,
+parameters, result declarations and `check ... ~is_a`. After `is_a` or `!is_a`,
+put a binary annotation in parentheses: `x is_a (Int || String)`. Without those
+parentheses, `x is_a Int || #false` retains its expression Boolean operator.
+To apply a Boolean expression operator after a checked expression, group the
+checked expression, as in `(x :: Int) || #false`.
+
+The runtime validates both descriptors before inspecting the value, so an
+unknown annotation is an error even in a branch that would not be visited.
+Predicate evaluation then visits operands left to right and short-circuits.
+Checks preserve original value identity and deferred tail result checks. Both
+syntax and canonical descriptor nesting remain bounded; runtime nesting across
+binary predicates, negation and list shapes is limited to 128 layers. Flat
+operator chains are also bounded. All prefixes and leaves retain lexical/import
+shadowing checks. This supports closed predicate combinations only; converters,
+user-defined annotations, annotation exports and static information propagation
+remain unsupported.
+
+Shared native/reference fixture: `examples/binary-annotations.rhm`, registered
+in the optional reference comparison suite. Public technical reference:
+[Rhombus Boolean annotation operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/boolean.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Current box content annotation predicates
+
+`Box.now_of(Int)` matches a mutable or immutable box whose current value
+satisfies `Int`. Its closed inner predicate may contain lists, tuples, negation,
+binary combinations, nested `Box.now_of` and literal function-arity predicates.
+It works in all existing checked expression, immutable binding, nested pattern,
+parameter and deferred result positions, including native tail calls.
+
+This is a check of current contents: successful checks return the original box,
+and later assignments through any alias remain unrestricted by the annotation.
+A later check observes the new contents. Snapshot contents and mutability keep
+their existing behavior. Checks borrow contents without copying or invoking
+functions; finite nested predicates also handle self-referential boxes. No
+static information about future contents is propagated. All descriptor branches
+and names are validated before shape/value checks, with the existing lexical
+shadowing rules and shared 128-layer runtime annotation bound. `Box.later_of`,
+converting annotations, `MutableBox.now_of` and `ImmutableBox.now_of` are outside
+this subset.
+
+Shared native/reference fixture: `examples/box-current-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus Box annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Literal real bound annotation predicates
+
+`Real.at_least(1)`, `Real.above(0)`, `Real.below(#inf)` and
+`Real.at_most(1/2)` accept real numbers satisfying the corresponding inclusive
+or strict comparison. This subset accepts one numeric literal bound, with an
+optional trailing comma: signed integers, rationals, radix integers, decimal
+flonums, exponents, `#inf`, `#neginf` and `#nan`. Comparisons preserve arbitrary
+precision and compare finite flonums by their exact binary values when mixed
+with exact numbers. Both zero signs compare equally; comparisons involving NaN
+fail, including when NaN is the bound. Non-number values do not match.
+
+These predicates work in all existing checked expression, binding, nested
+pattern, parameter and deferred result positions, including native tail calls.
+They compose with closed Boolean, list, tuple and current box predicates.
+Successful checks preserve the original value and its exactness/float bits.
+Bounds are parsed once per descriptor check, before traversing values; all
+branches are validated even when a value check would short-circuit. The existing
+`Real` lexical/import shadowing rules and 128-layer runtime nesting bound apply.
+Literal two-bound `Real.in` and `Int.in` intervals are described below. Computed
+bounds, converters, static information propagation and complex numbers remain
+unsupported.
+
+Shared native/reference fixture: `examples/real-bound-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Literal numeric interval annotation predicates
+
+`Real.in(-1/2, 2.0)` matches real numbers between two numeric literal bounds.
+`Int.in(0, 2 ~exclusive)` additionally requires the checked value and both bounds
+to be exact integers. Bounds are inclusive by default; each can independently
+carry `~inclusive` or `~exclusive`. A trailing comma is accepted. Reversed bounds
+and an equal endpoint excluded by either side describe empty intervals.
+`Int.in` accepts exact rational literals that reduce to integers, such as `2/1`;
+inexact or nonintegral bounds are errors before value traversal, even for empty
+containers or unvisited Boolean branches. Bound type validation occurs at
+runtime, so the syntax-only compiler check can accept an invalid bound type.
+
+Comparisons preserve arbitrary precision, compare mixed finite flonums using
+exact binary values and treat both zero signs equally. `Real.in` permits infinite
+and NaN bounds; comparisons involving NaN never match. Successful checks preserve
+the original value and its exactness/float bits. Both bounds are parsed once per
+descriptor check, before inspecting values. These predicates compose with the
+existing closed Boolean, list, tuple, box-content and unary real-bound predicates,
+and work in checked expressions, bindings, nested patterns, imported parameters
+and deferred native tail results. Existing lexical/import shadowing rules and
+128-layer runtime annotation nesting limits apply.
+
+The two-literal-bound form is complemented by direct literal `Int.in` ranges
+described below. Computed bounds, range-valued expressions, converters, annotation
+exports and static information propagation remain unsupported.
+
+Shared native/reference fixture: `examples/numeric-interval-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Direct literal integer range annotations
+
+`Int.in(0 .. 2)` matches exact integers from zero inclusive to two exclusive.
+The four direct range operators are supported with literal bounds: `..`, `..=`,
+`<..` and `<..=`. The `<` forms exclude the lower endpoint; `=` includes the upper
+endpoint. `Int.in(.. 2)` and `Int.in(..= 2)` omit the lower bound;
+`Int.in(2 ..)` and `Int.in(2 <..)` omit the upper bound. `Int.in(..)` matches every
+exact integer. A trailing comma is accepted. Bounds must be exact integers,
+including rational literals that reduce to integers, and retain arbitrary
+precision. Flonums, nonintegral rationals, infinities and NaN never match even an
+unbounded integer annotation.
+
+Direct ranges retain their range validation: a starting point greater than the
+ending point is an error before value traversal, including inside empty lists
+or an unvisited Boolean branch. This differs from the two-bound form
+`Int.in(2, 0)`, which describes an empty interval. Equal bounds are valid and
+endpoint inclusivity determines whether the interval is empty. Exclusive-lower
+operators require a lower bound; inclusive-upper operators require an upper
+bound. No intermediate range value, list or sequence cursor is constructed.
+
+The annotation works in all existing checked expression, binding, nested pattern,
+imported parameter and deferred result positions, including native tail calls.
+It composes with the existing closed predicates, preserves successful values,
+validates complete descriptors before matching and retains lexical/import
+shadowing and the 128-layer runtime nesting bound. Computed range endpoints,
+range-valued expressions, parenthesized range expressions, `Real.in(range)`,
+converters and static information propagation remain unsupported. General
+expression/binding support for `<..` and `<..=` is still outside this subset.
+
+Shared native/reference fixture: `examples/integer-range-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Byte annotations and single-byte literals
+
+`Byte` matches exact integers from 0 through 255 inclusive. `Byte#"a"` is the
+exact integer 97, and `Byte#"\377"` or `Byte#"\xFF"` is 255. These are ordinary
+exact integer values, so arithmetic, equality and integer operations retain their
+existing behavior. Inexact numbers, nonintegral rationals, characters and strings
+do not satisfy `Byte`. Exact rational literals that reduce to integers in range
+are accepted. The annotation works in all existing checked expression, binding,
+nested pattern, imported parameter and deferred result positions and composes
+with the closed list/tuple, Boolean and current box-content predicates.
+
+The literal form requires a literal byte-string operand that decodes to exactly
+one byte. It supports raw characters with code points 0–255, the existing control/quote/backslash escapes,
+one-to-three-digit octal escapes up to 255 and one-to-two-digit hexadecimal
+escapes. Raw characters in the byte range contribute their code-point value directly;
+characters above 255 are rejected. For example, `Byte#"é"` is 233. Unicode escapes are not byte-string escapes; use a byte escape
+such as `\xFF` for values above ASCII. Complete source spans include the `Byte`
+prefix. Literals also work in definitions, function parameter patterns, list
+patterns, match probes and loop bindings, matching exact integer values only.
+
+Checks preserve the original value and numeric exactness, evaluate operands
+once, retain annotation shadowing rules and support native checked tail calls.
+Immutable byte-string values, literal patterns and basic operations are described
+below. Mutable bytes, multiline/continued byte strings and the full Bytes API
+remain unsupported.
+
+Shared native/reference fixture: `examples/byte-literals.rhm`, registered in the
+optional reference comparison suite and covering all 256 literal values. Public
+technical references: [Rhombus Byte annotations and literal/binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl)
+(component MIT/Apache-2.0 dual license) and the
+[public reader's byte-string escape specification](https://docs.racket-lang.org/reference/reader.html#%28part._parse-string%29).
+No implementation source copied, no dependencies added and no Scheme/Racket
+compiler/build/runtime path introduced.
+
+### Immutable byte-string values
+
+Byte-string literals such as `#"ab"` now produce shared immutable byte vectors.
+Equality and literal patterns compare contents; ordering is unsigned
+lexicographic. Indexing, `bytes.get(index)`, `bytes.length()`,
+`Bytes.get(bytes, index)` and `Bytes.length(bytes)` work with checked indices
+and source-located errors. Namespace functions can be saved, passed as callbacks
+or shadowed by ordinary bindings/imports. Direct `for` iteration yields exact
+byte integers using independent cursors over shared storage.
+
+`Bytes` and `ImmutableBytes` match these values, `BytesNoNull` additionally
+rejects zero bytes, and `Sequence` includes them. `MutableBytes` matches no
+currently represented native values. These predicates work in existing checked
+bindings, parameters, nested patterns and deferred tail-call results.
+
+`print` and `println` write byte-string arguments as raw bytes, including zero
+and invalid UTF-8. Generic `to_string` decodes UTF-8, replacing each invalid byte
+with U+FFFD. Nested list output uses readable byte-string notation with fixed
+three-digit octal escapes for nonprinting bytes; the public printer's choice of
+shortest escapes and full graph-printing behavior are outside this subset.
+Raw literal characters must have code points 0–255 and contribute that byte
+directly: `#"é"` contains 233, while `#"\xc3\xa9"` contains the UTF-8 bytes
+for é. This also corrects the earlier single-byte reader's non-ASCII behavior.
+
+Mutable constructors, mutation, append/concatenation, copying, codecs,
+`Bytes.to_sequence` wrappers, general sequence protocols and static information
+remain unsupported. `.set` rejects immutable byte strings after evaluating its
+arguments. No dependencies or runtime source files are added.
+
+Shared native/reference fixture: `examples/immutable-bytes.rhm`, including all
+256 byte values, raw binary output, malformed UTF-8, imports, literal patterns,
+callbacks, independent cursors and 10,000 checked tail transfers. Public technical
+references: [Rhombus Bytes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl)
+(component MIT/Apache-2.0 dual license) and the
+[public byte-string reader specification](https://docs.racket-lang.org/reference/reader.html).
+No implementation source copied and no Scheme/Racket compiler/build/runtime
+execution path introduced.

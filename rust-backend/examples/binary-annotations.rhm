@@ -1,0 +1,37 @@
+#lang rhombus
+import "binary-annotations/support.rhm" as user
+check 1 ~is_a Int || String
+check "a" ~is_a Int || String
+check (#false is_a (Int || String)) ~is #false
+check 1 ~is_a Int && Exact
+check (1.0 is_a (Int && Real)) ~is #false
+check 1 ~is_a Int || String && Never
+check (1 is_a ((Int || String) && Never)) ~is #false
+check #false ~is_a !Int && Boolean
+check 1 ~is_a !(String || Boolean)
+check (1 is_a Int || #false) ~is #true
+check ((1 :: Int) || #false) ~is 1
+check (1 :: Int || String) ~is 1
+check [1, "a"] ~is_a List.of(Int || String)
+check [[1], #false] ~is_a [List.of(Int) || String, Boolean && !Int]
+check [String.from_int] ~is_a [Function.of_arity(1, ~radix) && !Function.of_arity(2)]
+check [[1]] matches [xs :: List.of(Int) && NonemptyList] ~is #true
+check [[]] matches [xs :: List.of(Int) && NonemptyList] ~is #false
+check user.keep(1) ~is 1
+check user.keep("a") ~is "a"
+check user.choose(#false) ~is #false
+check user.choose("a") ~is "a"
+check user.tail(10000, [1, "a"]) ~is [1, "a"]
+def cell = Box(1)
+def xs :: List.of(Box) && NonemptyList = [cell]
+cell.value := 7
+check xs[0].value ~is 7
+def [part :: Int || String] = [1]
+check part ~is 1
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  1
+check make() ~is_a Int || String
+check calls ~is 1
+println("native binary annotation checks passed")
