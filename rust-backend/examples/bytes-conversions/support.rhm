@@ -1,0 +1,8 @@
+#lang rhombus
+export bytes sequence keep tail
+
+def bytes = #"\0\x80\xff"
+def sequence :: Sequence = Bytes.to_sequence(bytes)
+fun keep(value :: ImmutableBytes) :: ImmutableBytes: Bytes.snapshot(value)
+fun tail(n, value :: Sequence) :: Sequence:
+  if n == 0 | value | tail(n - 1, value)

@@ -1,0 +1,48 @@
+#lang rhombus
+import "nested-pattern-annotations/support.rhm" as user
+check user.total([2, 3]) ~is 5
+def Box(x :: Int) = Box(1)
+check x ~is 1
+def [s :: String, & rest :: NonemptyList] = ["a", 2, 3]
+check [s, rest] ~is ["a", [2, 3]]
+def List.cons(first :: Int, remaining :: List) = [4, 5]
+check [first, remaining] ~is [4, [5]]
+def (whole :: List) = [6]
+check whole ~is [6]
+def [Box([inner :: Int]) :: Box] :: List = [Box([7])]
+check inner ~is 7
+def [fixed :: Int, mutable editable] = [1, 2]
+editable := 3
+check [fixed, editable] ~is [1, 3]
+fun local(b):
+  let Box(n :: (Int)) = b
+  n
+check local(Box(9)) ~is 9
+check Box(1) matches Box(_ :: Int) ~is #true
+check Box("bad") matches Box(_ :: Int) ~is #false
+check [1, "bad"] !matches [a :: Int, b :: Int] ~is #true
+check [] matches (_ :: Never) ~is #false
+check [1, 2] matches List.cons(_ :: Int, _ :: NonemptyList) ~is #true
+fun choose(v):
+  match v
+  | Box(n :: Int): n
+  | [n :: Int]: n
+  | _: 0
+check Function.map(choose, [Box(4), Box("bad"), [5], ["bad"]]) ~is [4, 0, 5, 0]
+fun defaults(Box(n :: Int), m = n + 1): [n, m]
+check defaults(Box(3)) ~is [3, 4]
+fun rests(& [a :: Int, & others :: List]): [a, others]
+check rests(1, 2, 3) ~is [1, [2, 3]]
+check (for List ([n :: Int] in [[1], [2], [3]]): n * 2) ~is [2, 4, 6]
+check (for fold([sum :: Int, count :: Nat] = [0, 0]) (Box(n :: Int) in [Box(2), Box(3)]): [sum + n, count + 1]) ~is [5, 2]
+def cell = Box(2)
+fun change():
+  cell.value := "later"
+  5
+fun snapshot(Box(n :: Int), later = change()): [n, later]
+check snapshot(cell) ~is [2, 5]
+check cell.value ~is "later"
+fun tail(n, Box(v :: Int)) :: Int:
+  if n == 0 | v | tail(n - 1, Box(v))
+check tail(10000, Box(8)) ~is 8
+println("native nested pattern annotation checks passed")

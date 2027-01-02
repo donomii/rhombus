@@ -1,0 +1,58 @@
+#lang rhombus
+import "string-keyword-options/support.rhm" as saved
+import "string-keyword-options/shadow.rhm" as user
+check String.join([], ~before_last: " and ") ~is ""
+check String.join(["one"], ~before_last: " and ") ~is "one"
+check String.join(["one", "two"], ", ", ~before_last: " and ") ~is "one and two"
+check String.join(["one", "two", "three"], ", ", ~before_last: ", and ") ~is "one, two, and three"
+check String.join(["a", "b", "c"], ~before_last: "/") ~is "a b/c"
+check String.join(["", "", ""], "-", ~before_last: "") ~is "-"
+check String.join(["λ", "😀", "\u0000"], "a\u0301", ~before_last: "終") ~is "λa\u0301😀終\u0000"
+check "aaaaa".replace("aa", "x", ~all: #true) ~is "xxa"
+check "aaa".replace("a", "aa", ~all: #true) ~is "aaaaaa"
+check "aaa".replace("a", "x", ~all: #false) ~is "xaa"
+check "aaa".replace("a", "x", ~all: 0) ~is "xxx"
+check "aaa".replace("a", "x", ~all: "") ~is "xxx"
+check "aaa".replace("a", "x", ~all: []) ~is "xxx"
+check "aaa".replace("a", "", ~all: #true) ~is ""
+check "λ😀".replace("", "x", ~all: #true) ~is "xλx😀x"
+check "".replace("", "😀", ~all: #true) ~is "😀"
+check "a\u0301".replace("", "x", ~all: #true) ~is "xax\u0301x"
+check "λ\u0000λ".replace("λ", "😀", ~all: #true) ~is "😀\u0000😀"
+check "a\u0301a".replace("a", "$1\\1", ~all: #true) ~is "$1\\1\u0301$1\\1"
+check "abc".replace("missing", "x", ~all: #true) ~is "abc"
+check saved.join(["a", "b"], ~before_last: "/") ~is "a/b"
+check saved.replace("aaa", "a", "x", ~all: #true) ~is "xxx"
+check saved.combine(["a", "b", "c"]) ~is "a, b and c"
+check saved.rewrite("aaa") ~is "xxx"
+check user.combine(["a", "b"]) ~is "a/b"
+check user.rewrite("aaa") ~is "bbb"
+check String.join(& [["a", "b"], "-"], ~before_last: "/") ~is "a/b"
+check String.replace(~all: #true, & ["aaa", "a", "x"]) ~is "xxx"
+fun upper(s) :: String: s.upcase()
+check (upper compose saved.join)(["a", "b"], ~before_last: "/") ~is "A/B"
+check Function.map(saved.join, [["a", "b"], ["c", "d"]]) ~is ["a b", "c d"]
+
+def mutable trace = ""
+fun record(label, value):
+  trace := trace ++ label
+  value
+fun receiver(): record("r", "aaa")
+check receiver().replace(record("p", "a"), record("q", "x"), ~all: record("k", #true)) ~is "xxx"
+check trace ~is "rpqk"
+trace := ""
+check receiver().replace(& record("p", ["a", "x"]), ~all: record("k", #true)) ~is "xxx"
+check trace ~is "pkr"
+
+def mutable count = 10000
+fun post(s :: String) :: String:
+  if count == 0
+  | s
+  | count := count - 1
+    (post compose saved.replace)(s, "a", "a", ~all: #true)
+check post("aaa") ~is "aaa"
+fun join_tail(parts) :: String: String.join(parts, ~before_last: "/")
+fun replace_tail(s) :: String: s.replace("a", "b", ~all: #true)
+check join_tail(["a", "b"]) ~is "a/b"
+check replace_tail("aaa") ~is "bbb"
+println("native string keyword option checks passed")

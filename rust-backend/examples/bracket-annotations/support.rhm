@@ -1,0 +1,13 @@
+#lang rhombus
+export token
+export keep
+export tail
+export choose
+def token = 17
+fun keep(xs :: [Int, String, ...]) :: [Int, String, ...]: xs
+fun tail(n, xs) :: [[Int, String], ...]:
+  if n == 0 | xs | tail(n - 1, xs)
+fun choose(xs):
+  match xs
+  | (part :: [Int, String]): part[0]
+  | _: #false

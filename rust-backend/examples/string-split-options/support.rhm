@@ -1,0 +1,5 @@
+#lang rhombus
+def split = String.split
+fun fields(s) :: List: split(s, "a", ~repeat: #true, ~trim: #false)
+export split
+export fields
