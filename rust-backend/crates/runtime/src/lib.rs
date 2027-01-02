@@ -103,6 +103,7 @@ pub enum Value {
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
     ListSequence(Rc<range::ListSequence>),
+    BytesSequence(Rc<range::BytesSequence>),
     Function(Rc<Function>),
     Composed(Rc<ComposedFunction>),
     Module(Rc<Module>),
@@ -271,6 +272,7 @@ impl Value {
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
             (Self::ListSequence(a), Self::ListSequence(b)) => Rc::ptr_eq(a, b),
+            (Self::BytesSequence(a), Self::BytesSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Composed(a), Self::Composed(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
@@ -345,6 +347,9 @@ impl Value {
                 | "String.snapshot"
                 | "String.from_list"
                 | "Bytes.length"
+                | "Bytes.snapshot"
+                | "Bytes.to_list"
+                | "Bytes.to_sequence"
                 | "String.length"
                 | "String.to_list"
                 | "String.to_sequence"
@@ -546,7 +551,10 @@ impl fmt::Display for Value {
         match self {
             Self::Number(n) => write!(f, "{n}"),
             Self::Range(range) => write!(f, "{range}"),
-            Self::RangeSequence(_) | Self::StringSequence(_) | Self::ListSequence(_) => {
+            Self::RangeSequence(_)
+            | Self::StringSequence(_)
+            | Self::ListSequence(_)
+            | Self::BytesSequence(_) => {
                 write!(f, "Sequence.make(...)")
             }
             // Opaque until the public graph/cycle-aware box printer is ported.
@@ -745,6 +753,9 @@ impl<'a> Runtime<'a> {
             native_bytes: Value::native_namespace(&[
                 ("length", "Bytes.length"),
                 ("get", "Bytes.get"),
+                ("snapshot", "Bytes.snapshot"),
+                ("to_list", "Bytes.to_list"),
+                ("to_sequence", "Bytes.to_sequence"),
             ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
@@ -1142,16 +1153,13 @@ impl<'a> Runtime<'a> {
                 }
                 Ok(Value::Void)
             }
-            "Bytes.length" | "Bytes.get" => {
-                arity(&args, if name == "Bytes.length" { 1 } else { 2 })?;
-                let Value::Bytes(bytes) = &args[0] else {
+            "Bytes.length" | "Bytes.get" | "Bytes.snapshot" | "Bytes.to_list"
+            | "Bytes.to_sequence" => {
+                arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
+                let Value::Bytes(_) = &args[0] else {
                     return Err(Error::new("Bytes operation expected a byte string"));
                 };
-                if name == "Bytes.length" {
-                    Ok(Value::Number(Number::integer(bytes.len())))
-                } else {
-                    index(args[0].clone(), args[1].clone(), site)
-                }
+                self.method(args[0].clone(), &name[6..], args[1..].to_vec(), site)
             }
             "to_string" => {
                 arity(&args, 1)?;
@@ -1680,6 +1688,21 @@ impl<'a> Runtime<'a> {
         if matches!(receiver, Value::Module(_)) || matches!(name, "first" | "last" | "rest") {
             let function = self.member(receiver, name, site)?;
             return self.call(function, args, site);
+        }
+        if let Value::Bytes(bytes) = &receiver {
+            if matches!(name, "snapshot" | "to_list" | "to_sequence") {
+                arity(&args, 0)?;
+                return Ok(match name {
+                    "snapshot" => receiver,
+                    "to_sequence" => range::bytes_sequence(bytes.clone()),
+                    _ => Value::list(
+                        bytes
+                            .iter()
+                            .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
+                            .collect(),
+                    ),
+                });
+            }
         }
         if name == "copy" || (name == "snapshot" && !matches!(receiver, Value::String(_))) {
             arity(&args, 0)?;
@@ -2546,6 +2569,7 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
                 | Value::Range(_)
                 | Value::ListSequence(_)
                 | Value::StringSequence(_)
+                | Value::BytesSequence(_)
                 | Value::RangeSequence(_)
         ),
         "Function" => matches!(

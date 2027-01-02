@@ -4928,12 +4928,36 @@ fn byte_strings_keep_unimplemented_constructors_mutations_and_protocols_explicit
     for source in [
         r##"Bytes.make(2)"##,
         r##"Bytes.append(#"a", #"b")"##,
-        r##"Bytes.to_sequence(#"a")"##,
         r##"#"a"[0] := 1"##,
         r##"def mutable x :: Bytes = #"a""##,
         r##"#"\u0041""##,
         r##"#"a" is_a Bytes.of(Byte)"##,
         "Bytes",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn bytes_conversions_resolve_saved_functions_callbacks_and_preserve_shadowing() {
+    check(
+        r##"def snapshot = Bytes.snapshot
+check snapshot(#"a") ~is #"a"
+check Function.map(Bytes.to_list, [#"a", #""]) ~is [[97], []]
+check (for List (b in Bytes.to_sequence(#"a")): b) ~is [97]
+check #"a".snapshot().to_list() ~is [97]
+"##,
+    )
+    .unwrap();
+    check(
+        "import \"user.rhm\" as Bytes\nBytes.to_list(1)\nBytes.snapshot(1)\nBytes.to_sequence(1)",
+    )
+    .unwrap();
+    for source in [
+        "Bytes.snapshot(missing)",
+        "Bytes.to_list(missing)",
+        "Bytes.to_sequence(missing)",
+        "import \"user.rhm\" as Bytes\n1 is_a Bytes",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

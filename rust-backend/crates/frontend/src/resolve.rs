@@ -513,7 +513,10 @@ impl Resolver<'_> {
                 "from_string" | "uninterned_from_string" | "unreadable_from_string" | "gen"
             ),
             "Keyword" => matches!(member, "from_string" | "from_symbol"),
-            "Bytes" => matches!(member, "length" | "get"),
+            "Bytes" => matches!(
+                member,
+                "length" | "get" | "snapshot" | "to_list" | "to_sequence"
+            ),
             "ReadableString" => member == "to_string",
             "String" => matches!(
                 member,

@@ -8407,3 +8407,82 @@ fn native_byte_literals_reject_mismatches_and_preserve_operand_failures() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bytes_conversions_preserve_imports_callbacks_cursors_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-conversions.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native byte conversion checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_conversions_check_arity_effects_contracts_and_nonlistable_wrappers() {
+    for (source, expected, output) in [
+        (
+            "Bytes.snapshot(print(\"arg\"))",
+            "expected a byte string",
+            "arg",
+        ),
+        ("Bytes.to_list(\"a\")", "expected a byte string", ""),
+        ("Bytes.to_sequence([])", "expected a byte string", ""),
+        (
+            "#\"a\".snapshot(print(\"arg\"))",
+            "expected 0 arguments",
+            "arg",
+        ),
+        (
+            "Bytes.to_list(#\"a\", print(\"arg\"))",
+            "expected 1 argument",
+            "arg",
+        ),
+        (
+            "def x :: Bytes = #\"a\".to_sequence()\nprint(\"after\")",
+            "annotation check failed",
+            "",
+        ),
+        (
+            "Function.map(Bytes.to_sequence, [], [])",
+            "expected a function accepting 2 arguments",
+            "",
+        ),
+        ("[& #\"a\".to_sequence()]", "expected a list", ""),
+        ("#\"a\".to_sequence()[0]", "value is not indexable", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.snapshot(make())",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

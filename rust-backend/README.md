@@ -3526,7 +3526,7 @@ check saved ~is_a Sequence
 bindings, positional parameters (including defaults), function results, and
 inline `check ... ~is_a`. It accepts all iterable value kinds currently present
 in the native runtime: lists, strings, immutable byte strings, finite/unbounded ranges, and the reusable
-list/string/range sequence wrappers. Empty containers and empty range sequences
+list/string/byte-string/range sequence wrappers. Empty containers and empty range sequences
 also match. Other values, including numbers, functions, and namespaces, do not.
 
 This is a constant-time predicate, not a conversion. Checks neither instantiate
@@ -3854,7 +3854,7 @@ Construction takes linear time/storage, with fallible vector reservation.
 
 `List.to_list(list)` and `list.to_list()` return the same immutable list storage
 without copying, in constant time. The namespace function requires a List even
-though the existing string/range receiver methods also support `to_list`.
+though the existing string/byte-string/range receiver methods also support `to_list`.
 This does not implement the general Listable protocol or add mutable collections.
 
 Saved/exported functions, callbacks, positional splices, checked tail transfers,
@@ -4944,7 +4944,7 @@ directly: `#"é"` contains 233, while `#"\xc3\xa9"` contains the UTF-8 bytes
 for é. This also corrects the earlier single-byte reader's non-ASCII behavior.
 
 Mutable constructors, mutation, append/concatenation, copying, codecs,
-`Bytes.to_sequence` wrappers, general sequence protocols and static information
+general sequence protocols and static information
 remain unsupported. `.set` rejects immutable byte strings after evaluating its
 arguments. No dependencies or runtime source files are added.
 
@@ -4956,3 +4956,37 @@ references: [Rhombus Bytes](https://github.com/donomii/rhombus/blob/master/rhomb
 [public byte-string reader specification](https://docs.racket-lang.org/reference/reader.html).
 No implementation source copied and no Scheme/Racket compiler/build/runtime
 execution path introduced.
+
+### Explicit byte-string conversions and reusable sequences
+
+`bytes.snapshot()` and `Bytes.snapshot(bytes)` return an immutable byte string
+as-is, retaining its original shared storage. All currently represented native
+byte strings are immutable. `bytes.to_list()` and `Bytes.to_list(bytes)` allocate
+a list of exact byte integers in source order, including zero and bytes above
+127. Conversion is explicit: byte strings and their sequence wrappers do not
+become listable for splicing or list-only callback operations.
+
+`bytes.to_sequence()` and `Bytes.to_sequence(bytes)` create reusable,
+identity-bearing sequence wrappers over the original byte storage. Aliases
+retain wrapper identity; separate conversions create distinct wrappers. Each
+loop opens a fresh cursor, including nested and parallel loops, without making
+an intermediate byte list. Empty sequences remain empty, and completed cursors
+stay exhausted. Wrappers satisfy `Sequence`, but not `Bytes` or `List`; they
+remain opaque and do not gain indexing, conversion or general sequence methods.
+
+The three namespace functions are first-class unary callbacks, respect lexical
+and module-prefix shadowing, and preserve ordinary argument effects, arity
+validation and source-located contract errors. Existing checked parameters and
+deferred tail-call results accept byte or sequence values as appropriate.
+Mutable byte creation and copy/append operations, `Bytes.from_list`, codecs,
+general Sequenceable protocols and static information remain gaps. Existing
+string and box snapshot behavior is retained.
+
+Shared native/reference fixture: `examples/bytes-conversions.rhm`, covering
+binary and empty inputs, saved callbacks, module imports, independent cursors,
+reducers, captured iteration values and 10,000 checked tail transfers. Runtime
+regressions verify shared storage, exact contents for all 256 byte values,
+wrapper identity and fused cursor exhaustion. Public technical reference:
+[Rhombus Bytes methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied, dependencies
+added or Scheme/Racket compiler/build/runtime execution path introduced.

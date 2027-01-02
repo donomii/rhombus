@@ -311,6 +311,15 @@ pub(crate) fn list_sequence(values: Rc<Vec<Value>>) -> Value {
     Value::ListSequence(Rc::new(ListSequence { values }))
 }
 
+/// Identity-bearing reusable wrapper retaining immutable binary storage.
+pub struct BytesSequence {
+    bytes: Rc<Vec<u8>>,
+}
+
+pub(crate) fn bytes_sequence(bytes: Rc<Vec<u8>>) -> Value {
+    Value::BytesSequence(Rc::new(BytesSequence { bytes }))
+}
+
 pub struct Sequence {
     state: State,
 }
@@ -340,6 +349,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
             Value::Bytes(bytes) => State::Bytes { bytes, index: 0 },
+            Value::BytesSequence(sequence) => State::Bytes { bytes: sequence.bytes.clone(), index: 0 },
             Value::List(values) => State::List { values, index: 0 },
             Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },

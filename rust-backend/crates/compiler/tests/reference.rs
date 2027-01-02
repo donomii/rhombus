@@ -135,6 +135,7 @@ fn native_output_matches_the_public_reference() {
         "integer-range-annotations",
         "byte-literals",
         "immutable-bytes",
+        "bytes-conversions",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

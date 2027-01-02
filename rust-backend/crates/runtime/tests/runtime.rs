@@ -11320,3 +11320,131 @@ fn byte_string_text_replaces_each_invalid_utf8_byte_and_keeps_valid_sequences() 
         assert_eq!(Value::bytes(bytes).to_string(), expected);
     }
 }
+
+#[test]
+fn byte_snapshots_share_storage_and_list_conversion_preserves_every_exact_byte() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for original in [Value::bytes(vec![]), Value::bytes((0..=255).collect())] {
+        let Value::Bytes(storage) = &original else {
+            panic!()
+        };
+        for result in [
+            rt.method(original.clone(), "snapshot", vec![], SITE)
+                .unwrap(),
+            rt.call(
+                Value::Builtin("Bytes.snapshot"),
+                vec![original.clone()],
+                SITE,
+            )
+            .unwrap(),
+        ] {
+            let Value::Bytes(snapshot) = result else {
+                panic!()
+            };
+            assert!(Rc::ptr_eq(storage, &snapshot));
+        }
+        let expected = Value::list(storage.iter().map(|b| n(&b.to_string())).collect());
+        for result in [
+            rt.method(original.clone(), "to_list", vec![], SITE)
+                .unwrap(),
+            rt.call(
+                Value::Builtin("Bytes.to_list"),
+                vec![original.clone()],
+                SITE,
+            )
+            .unwrap(),
+        ] {
+            assert!(result.equals(&expected));
+            assert!(annotation_matches(&result, "List.of(Byte)").unwrap());
+        }
+    }
+}
+
+#[test]
+fn byte_sequence_wrappers_retain_storage_identity_and_independent_fused_cursors() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::bytes(vec![0, 128, 255]);
+    let Value::Bytes(storage) = &bytes else {
+        panic!()
+    };
+    assert_eq!(Rc::strong_count(storage), 1);
+    let sequence = rt
+        .method(bytes.clone(), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert!(sequence.equals(&sequence.clone()));
+    assert!(!sequence.equals(
+        &rt.call(
+            Value::Builtin("Bytes.to_sequence"),
+            vec![bytes.clone()],
+            SITE
+        )
+        .unwrap()
+    ));
+    assert!(!sequence.equals(&bytes));
+    assert!(annotation_matches(&sequence, "Sequence").unwrap());
+    for annotation in [
+        "Bytes",
+        "ImmutableBytes",
+        "MutableBytes",
+        "BytesNoNull",
+        "List",
+    ] {
+        assert!(!annotation_matches(&sequence, annotation).unwrap());
+    }
+    assert_eq!(sequence.to_string(), "Sequence.make(...)");
+    let mut left = iteration_sequence(sequence.clone(), SITE).unwrap();
+    let mut right = iteration_sequence(sequence.clone(), SITE).unwrap();
+    assert_eq!(Rc::strong_count(storage), 4);
+    assert!(left.next().unwrap().equals(&n("0")));
+    assert!(left.next().unwrap().equals(&n("128")));
+    assert!(right.next().unwrap().equals(&n("0")));
+    assert!(left.next().unwrap().equals(&n("255")));
+    assert!(left.next().is_none());
+    assert!(left.next().is_none());
+    assert_eq!(right.count(), 2);
+    drop(left);
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert_eq!(iteration_sequence(sequence, SITE).unwrap().count(), 3);
+    let empty = rt
+        .method(Value::bytes(vec![]), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(iteration_sequence(empty, SITE).unwrap().next().is_none());
+}
+
+#[test]
+fn bytes_conversion_namespace_contracts_arity_and_module_shadowing_are_checked() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for name in ["snapshot", "to_list", "to_sequence"] {
+        let namespace = rt.get(env, "Bytes", SITE).unwrap();
+        let function = rt.member(namespace, name, SITE).unwrap();
+        assert!(annotation_matches(&function, "Function.of_arity(1)").unwrap());
+        assert!(!annotation_matches(&function, "Function.of_arity(0)").unwrap());
+        for args in [
+            vec![],
+            vec![Value::bytes(vec![]), n("1")],
+            vec![Value::string("a")],
+            vec![Value::list(vec![])],
+        ] {
+            let error = rt
+                .call(function.clone(), args, SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.starts_with("unit.rhm:3:7:"), "{error}");
+        }
+        assert!(rt
+            .method(Value::bytes(vec![]), name, vec![n("1")], SITE)
+            .is_err());
+        let export = rt.scope(None);
+        rt.bind(export, name, n("9"));
+        let module = Value::module(export, vec![name.into()]);
+        assert!(rt.member(module, name, SITE).unwrap().equals(&n("9")));
+    }
+}
