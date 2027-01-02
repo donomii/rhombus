@@ -783,12 +783,12 @@ fn native_for_errors_stop_later_effects_and_preserve_sequence_pattern_and_body_s
     for (source, expected, output) in [
         (
             "print(\"before\")\nfor (x in 1, y in error(\"later\")): print(\"body\")",
-            "case.rhm:2:11: for expected a list, string or range sequence",
+            "case.rhm:2:11: for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
             "print(\"before\")\nfor (x in [], y in 1): print(\"body\")",
-            "case.rhm:2:20: for expected a list, string or range sequence",
+            "case.rhm:2:20: for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -958,7 +958,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor fold([x] = []) (n in 9): x",
-            "for expected a list, string or range sequence",
+            "for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -973,7 +973,7 @@ fn native_reducer_failures_preserve_order_pattern_sites_and_prior_output() {
         ),
         (
             "print(\"before\")\nfor any (n in [] , _ in 1): error(\"body\")",
-            "for expected a list, string or range sequence",
+            "for expected a list, string, byte string or range sequence",
             "before",
         ),
         (
@@ -1034,7 +1034,7 @@ fn native_for_guard_errors_preserve_pattern_condition_body_order_and_output() {
         ("print(\"before\")\nfor ([x] in [[]]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:6: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor fold([x] = []) (n in [1]):\n  keep_when print(\"guard\")\n  x", "case.rhm:2:10: binding pattern expected exactly 1 list element, got 0", "before"),
         ("print(\"before\")\nfor (n in [0, 1, 2]):\n  keep_when n == 1\n  print(n)\n  error(\"body failed\")", "body failed", "before1"),
-        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list, string or range sequence", "before"),
+        ("print(\"before\")\nfor (n in [], _ in 1):\n  keep_when #false\n  n", "for expected a list, string, byte string or range sequence", "before"),
     ] {
         let (_temp, binary) = native(source);
         let result = Command::new(binary).output().unwrap();
@@ -8233,6 +8233,93 @@ fn native_integer_range_annotations_reject_mismatches_invalid_ranges_and_preserv
         ),
         (
             "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Int.in(..)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_immutable_bytes_preserve_binary_output_patterns_imports_and_tail_checks() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/immutable-bytes.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"\0\xff[#\"ab\", #\"\\377\"]\nnative immutable byte-string checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_immutable_bytes_reject_invalid_operations_and_preserve_effects() {
+    for (source, expected, output) in [
+        (
+            "print(\"before\")\nBytes.get(#\"a\", 1)",
+            "index out of range",
+            "before",
+        ),
+        (
+            "Bytes.length(print(\"arg\"))",
+            "expected a byte string",
+            "arg",
+        ),
+        (
+            "fun use(x :: Bytes): print(\"body\")\nuse(\"a\")",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "#\"a\".set(0, print(\"arg\"))",
+            "cannot mutate an immutable byte string",
+            "arg",
+        ),
+        (
+            "fun use(#\"a\"): print(\"body\")\nuse(#\"b\")",
+            "literal binding pattern did not match",
+            "",
+        ),
+        (
+            "Function.map(Bytes.get, [])",
+            "expected a function accepting 1 argument",
+            "",
+        ),
+        (
+            "fun tail(n) :: BytesNoNull:\n  if n == 0 | #\"\\0\" | tail(n - 1)\ntail(10000)",
+            "result annotation",
+            "",
+        ),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Bytes",
             "inner failed",
             "before",
         ),

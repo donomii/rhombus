@@ -453,6 +453,7 @@ impl Parser {
         let literal = match &self.token().kind {
             Kind::Number(value) => Some(Literal::Number(value.clone())),
             Kind::String(value) => Some(Literal::String(value.clone())),
+            Kind::ByteString(value) => Some(Literal::Bytes(value.clone())),
             Kind::Bool(value) => Some(Literal::Bool(*value)),
             Kind::Void => Some(Literal::Void),
             _ => None,
@@ -795,10 +796,10 @@ impl Parser {
                     kind: ExprKind::Unary { op, value },
                 }
             }
-            Kind::ByteString(_) => return Err(Diagnostic::new(
-                start,
-                "byte-string values are not implemented; Byte requires a one-byte literal operand",
-            )),
+            Kind::ByteString(bytes) => Expr {
+                kind: ExprKind::Bytes(bytes),
+                span: start,
+            },
             Kind::Ident(ref name) if name == "Byte" && !self.at(&Kind::Dot) => {
                 let (value, end) = self.byte_literal()?;
                 Expr {

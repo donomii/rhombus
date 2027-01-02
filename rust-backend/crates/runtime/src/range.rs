@@ -316,6 +316,10 @@ pub struct Sequence {
 }
 
 enum State {
+    Bytes {
+        bytes: Rc<Vec<u8>>,
+        index: usize,
+    },
     String {
         text: Rc<str>,
         byte: usize,
@@ -335,6 +339,7 @@ enum State {
 pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
+            Value::Bytes(bytes) => State::Bytes { bytes, index: 0 },
             Value::List(values) => State::List { values, index: 0 },
             Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },
@@ -351,7 +356,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
                 sequence,
             },
             _ => return Err(Error::new(
-                "for expected a list, string or range sequence; other sequence types are not implemented",
+                "for expected a list, string, byte string or range sequence; other sequence types are not implemented",
             )
             .at(site)),
         };
@@ -362,6 +367,11 @@ impl Iterator for Sequence {
     type Item = Value;
     fn next(&mut self) -> Option<Value> {
         match &mut self.state {
+            State::Bytes { bytes, index } => {
+                let value = *bytes.get(*index)?;
+                *index += 1;
+                Some(Value::Number(Number::integer(usize::from(value))))
+            }
             State::String { text, byte } => {
                 // The offset starts at zero and advances by complete UTF-8
                 // scalars only, keeping every cursor position on a boundary.

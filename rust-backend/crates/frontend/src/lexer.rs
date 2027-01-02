@@ -533,8 +533,9 @@ impl Lexer<'_> {
                     value.push(byte);
                 }
                 Some(c) => {
-                    let mut buffer = [0; 4];
-                    value.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+                    value.push(u8::try_from(c as u32).map_err(|_| {
+                        Diagnostic::new(start, "byte string character exceeds byte range (255)")
+                    })?);
                 }
             }
         }

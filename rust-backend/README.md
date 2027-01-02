@@ -1322,7 +1322,7 @@ inside parentheses:
 
 `Any`, `Never`, `Boolean`, `True`, `False`, `Number`, `Real`, `PosReal`,
 `NegReal`, `NonnegReal`, `Rational`, `Exact`, `Inexact`, `Int`, `PosInt`,
-`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Byte`, `Char`, `String`, `ReadableString`, `StringNoNull`,
+`NegInt`, `NonnegInt`, `Nat`, `Integral`, `Flonum`, `Byte`, `Bytes`, `ImmutableBytes`, `MutableBytes`, `BytesNoNull`, `Char`, `String`, `ReadableString`, `StringNoNull`,
 `Symbol`, `Keyword`, `List`, `NonemptyList`, `Sequence`, `Box`, `MutableBox`, `ImmutableBox`, `Function`, `Range`, and `Void`.
 
 `True` matches every value except `#false`; `Boolean` matches only the two
@@ -3525,7 +3525,7 @@ check saved ~is_a Sequence
 `Sequence` is available in `is_a`/`!is_a`, checked expressions, outer `def`/`let`
 bindings, positional parameters (including defaults), function results, and
 inline `check ... ~is_a`. It accepts all iterable value kinds currently present
-in the native runtime: lists, strings, finite/unbounded ranges, and the reusable
+in the native runtime: lists, strings, immutable byte strings, finite/unbounded ranges, and the reusable
 list/string/range sequence wrappers. Empty containers and empty range sequences
 also match. Other values, including numbers, functions, and namespaces, do not.
 
@@ -3539,7 +3539,7 @@ order, and source locations follow the existing primitive subset.
 sequence constructors/generation, multiple-valued elements, and the Sequenceable
 interface/class protocol remain unsupported. Sequenceable is an interface, not
 an annotation. Types not yet represented by the native runtime (such as maps,
-sets, byte strings, and user-defined sequence classes) remain gaps. The annotation
+sets, mutable byte strings, and user-defined sequence classes) remain gaps. The annotation
 name is not a first-class value. Existing list-only indexing/callback/splice
 restrictions still apply to wrappers. No dependency is added.
 
@@ -4897,20 +4897,19 @@ nested pattern, imported parameter and deferred result positions and composes
 with the closed list/tuple, Boolean and current box-content predicates.
 
 The literal form requires a literal byte-string operand that decodes to exactly
-one byte. It supports raw ASCII, the existing control/quote/backslash escapes,
+one byte. It supports raw characters with code points 0–255, the existing control/quote/backslash escapes,
 one-to-three-digit octal escapes up to 255 and one-to-two-digit hexadecimal
-escapes. Raw non-ASCII text is UTF-8 encoded and therefore fails the one-byte
-length check. Unicode escapes are not byte-string escapes; use a byte escape
+escapes. Raw characters in the byte range contribute their code-point value directly;
+characters above 255 are rejected. For example, `Byte#"é"` is 233. Unicode escapes are not byte-string escapes; use a byte escape
 such as `\xFF` for values above ASCII. Complete source spans include the `Byte`
 prefix. Literals also work in definitions, function parameter patterns, list
 patterns, match probes and loop bindings, matching exact integer values only.
 
 Checks preserve the original value and numeric exactness, evaluate operands
 once, retain annotation shadowing rules and support native checked tail calls.
-General byte-string values, byte-string binding patterns and methods, mutable
-bytes, multiline/continued byte strings and the full Bytes API remain unsupported.
-The reader decodes byte-string operands for `Byte` literals; standalone byte
-strings still produce an explicit unsupported-value diagnostic.
+Immutable byte-string values, literal patterns and basic operations are described
+below. Mutable bytes, multiline/continued byte strings and the full Bytes API
+remain unsupported.
 
 Shared native/reference fixture: `examples/byte-literals.rhm`, registered in the
 optional reference comparison suite and covering all 256 literal values. Public
@@ -4919,3 +4918,41 @@ technical references: [Rhombus Byte annotations and literal/binding forms](https
 [public reader's byte-string escape specification](https://docs.racket-lang.org/reference/reader.html#%28part._parse-string%29).
 No implementation source copied, no dependencies added and no Scheme/Racket
 compiler/build/runtime path introduced.
+
+### Immutable byte-string values
+
+Byte-string literals such as `#"ab"` now produce shared immutable byte vectors.
+Equality and literal patterns compare contents; ordering is unsigned
+lexicographic. Indexing, `bytes.get(index)`, `bytes.length()`,
+`Bytes.get(bytes, index)` and `Bytes.length(bytes)` work with checked indices
+and source-located errors. Namespace functions can be saved, passed as callbacks
+or shadowed by ordinary bindings/imports. Direct `for` iteration yields exact
+byte integers using independent cursors over shared storage.
+
+`Bytes` and `ImmutableBytes` match these values, `BytesNoNull` additionally
+rejects zero bytes, and `Sequence` includes them. `MutableBytes` matches no
+currently represented native values. These predicates work in existing checked
+bindings, parameters, nested patterns and deferred tail-call results.
+
+`print` and `println` write byte-string arguments as raw bytes, including zero
+and invalid UTF-8. Generic `to_string` decodes UTF-8, replacing each invalid byte
+with U+FFFD. Nested list output uses readable byte-string notation with fixed
+three-digit octal escapes for nonprinting bytes; the public printer's choice of
+shortest escapes and full graph-printing behavior are outside this subset.
+Raw literal characters must have code points 0–255 and contribute that byte
+directly: `#"é"` contains 233, while `#"\xc3\xa9"` contains the UTF-8 bytes
+for é. This also corrects the earlier single-byte reader's non-ASCII behavior.
+
+Mutable constructors, mutation, append/concatenation, copying, codecs,
+`Bytes.to_sequence` wrappers, general sequence protocols and static information
+remain unsupported. `.set` rejects immutable byte strings after evaluating its
+arguments. No dependencies or runtime source files are added.
+
+Shared native/reference fixture: `examples/immutable-bytes.rhm`, including all
+256 byte values, raw binary output, malformed UTF-8, imports, literal patterns,
+callbacks, independent cursors and 10,000 checked tail transfers. Public technical
+references: [Rhombus Bytes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl)
+(component MIT/Apache-2.0 dual license) and the
+[public byte-string reader specification](https://docs.racket-lang.org/reference/reader.html).
+No implementation source copied and no Scheme/Racket compiler/build/runtime
+execution path introduced.

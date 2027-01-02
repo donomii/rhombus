@@ -694,9 +694,9 @@ fn iteration_retains_shared_storage_and_locates_unsupported_sequences() {
         .is_none());
     for value in [n("1"), Value::Void, Value::Bool(false)] {
         let error = iteration_sequence(value, SITE).err().unwrap();
-        assert!(error
-            .to_string()
-            .starts_with("unit.rhm:3:7: for expected a list, string or range sequence"));
+        assert!(error.to_string().starts_with(
+            "unit.rhm:3:7: for expected a list, string, byte string or range sequence"
+        ));
     }
 }
 
@@ -11173,4 +11173,150 @@ fn byte_annotations_compose_with_closed_predicates_and_report_source_failures() 
         "{text}"
     );
     assert!(annotation_matches(&Value::list(vec![]), "List.of((Byte||Unknown))").is_err());
+}
+
+#[test]
+fn immutable_byte_strings_preserve_storage_contents_predicates_and_indexing() {
+    let original = Value::bytes(vec![0, 128, 255]);
+    assert!(original.equals(&Value::bytes(vec![0, 128, 255])));
+    assert!(!original.equals(&Value::list(vec![n("0"), n("128"), n("255")])));
+    assert!(!original.equals(&Value::string("\0")));
+    for annotation in ["Bytes", "ImmutableBytes", "Sequence"] {
+        assert!(annotation_matches(&original, annotation).unwrap());
+    }
+    assert!(!annotation_matches(&original, "BytesNoNull").unwrap());
+    assert!(!annotation_matches(&original, "MutableBytes").unwrap());
+    assert!(annotation_matches(&Value::bytes(vec![]), "BytesNoNull").unwrap());
+    assert!(!annotation_matches(&Value::string("a"), "Bytes").unwrap());
+    let checked = check_annotation(original.clone(), "ImmutableBytes", SITE).unwrap();
+    let (Value::Bytes(a), Value::Bytes(b)) = (&original, &checked) else {
+        panic!()
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    assert_eq!(index(checked, n("2"), SITE).unwrap().to_string(), "255");
+    for bad in ["-1", "3", "1.0", "100000000000000000000000000000000"] {
+        let error = index(original.clone(), n(bad), SITE)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("unit.rhm:3:7"), "{error}");
+    }
+    assert!(annotation_matches(&Value::list(vec![original]), "List.of(ImmutableBytes)").unwrap());
+}
+
+#[test]
+fn byte_string_iteration_uses_independent_cursors_and_retains_binary_storage() {
+    let bytes = Value::bytes(vec![0, 128, 255]);
+    let mut first = iteration_sequence(bytes.clone(), SITE).unwrap();
+    let second = iteration_sequence(bytes, SITE).unwrap();
+    assert_eq!(first.next().unwrap().to_string(), "0");
+    assert_eq!(
+        second.map(|x| x.to_string()).collect::<Vec<_>>(),
+        ["0", "128", "255"]
+    );
+    assert_eq!(
+        first.map(|x| x.to_string()).collect::<Vec<_>>(),
+        ["128", "255"]
+    );
+    assert!(iteration_sequence(Value::bytes(vec![]), SITE)
+        .unwrap()
+        .next()
+        .is_none());
+}
+
+#[test]
+fn bytes_namespace_functions_are_first_class_checked_and_consistent_with_methods() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::bytes(vec![97, 255]);
+    assert!(annotation_matches(&Value::Builtin("Bytes.length"), "Function.of_arity(1)").unwrap());
+    assert!(annotation_matches(&Value::Builtin("Bytes.get"), "Function.of_arity(2)").unwrap());
+    assert_eq!(
+        rt.call(Value::Builtin("Bytes.length"), vec![bytes.clone()], SITE)
+            .unwrap()
+            .to_string(),
+        "2"
+    );
+    assert_eq!(
+        rt.method(bytes.clone(), "length", vec![], SITE)
+            .unwrap()
+            .to_string(),
+        "2"
+    );
+    assert_eq!(
+        rt.call(
+            Value::Builtin("Bytes.get"),
+            vec![bytes.clone(), n("1")],
+            SITE
+        )
+        .unwrap()
+        .to_string(),
+        "255"
+    );
+    assert_eq!(
+        rt.method(bytes, "get", vec![n("0")], SITE)
+            .unwrap()
+            .to_string(),
+        "97"
+    );
+    for (name, args) in [
+        ("Bytes.length", vec![]),
+        ("Bytes.length", vec![Value::string("a")]),
+        ("Bytes.get", vec![Value::bytes(vec![]), n("0")]),
+        ("Bytes.get", vec![Value::list(vec![n("1")]), n("0")]),
+    ] {
+        assert!(rt.call(Value::Builtin(name), args, SITE).is_err());
+    }
+}
+
+#[test]
+fn byte_strings_print_raw_bytes_convert_utf8_and_compare_contents_lexicographically() {
+    let mut output = Vec::new();
+    {
+        let mut rt = Runtime::new(&mut output);
+        rt.call(
+            Value::Builtin("println"),
+            vec![Value::bytes(vec![0, 255])],
+            SITE,
+        )
+        .unwrap();
+        let text = rt
+            .call(
+                Value::Builtin("to_string"),
+                vec![Value::bytes(vec![97, 255])],
+                SITE,
+            )
+            .unwrap();
+        assert!(text.equals(&Value::string("a\u{fffd}")));
+    }
+    assert_eq!(output, b"\0\xff\n");
+    assert_eq!(
+        Value::list(vec![Value::bytes(vec![97, 255])]).to_string(),
+        r##"[#"a\377"]"##
+    );
+    for (op, a, b, expected) in [
+        ("<", vec![0, 255], vec![1], true),
+        ("<=", vec![255], vec![255], true),
+        (">", vec![128], vec![127], true),
+        ("<", vec![97], vec![97, 0], true),
+    ] {
+        assert!(binary(op, Value::bytes(a), Value::bytes(b), SITE)
+            .unwrap()
+            .equals(&Value::Bool(expected)));
+    }
+    assert!(binary("<", Value::bytes(vec![]), Value::string(""), SITE).is_err());
+    assert!(binary("++", Value::bytes(vec![]), Value::bytes(vec![]), SITE).is_err());
+}
+
+#[test]
+fn byte_string_text_replaces_each_invalid_utf8_byte_and_keeps_valid_sequences() {
+    for (bytes, expected) in [
+        (vec![0xe2, 0x82], "��"),
+        (vec![0xed, 0xa0, 0x80], "���"),
+        (vec![0xc0, 0xaf], "��"),
+        (vec![0xc3, 0xa9], "é"),
+        (vec![0xe2, 0x28, 0xa1], "�(�"),
+    ] {
+        assert_eq!(Value::bytes(bytes).to_string(), expected);
+    }
 }

@@ -133,6 +133,7 @@ impl Generator {
             Literal::Keyword(value) => format!("Value::keyword({value:?})"),
             Literal::Char(value) => format!("Value::Char({value:?})"),
             Literal::String(value) => format!("Value::string({value:?})"),
+            Literal::Bytes(value) => format!("Value::bytes(vec!{value:?})"),
             Literal::Bool(value) => format!("Value::Bool({value})"),
             Literal::Void => "Value::Void".into(),
         }
@@ -765,6 +766,7 @@ impl Generator {
             ExprKind::Keyword(value) => format!("Value::keyword({value:?})"),
             ExprKind::Char(value) => format!("Value::Char({value:?})"),
             ExprKind::String(s) => format!("Value::string({s:?})"),
+            ExprKind::Bytes(bytes) => format!("Value::bytes(vec!{bytes:?})"),
             ExprKind::Bool(b) => format!("Value::Bool({b})"),
             ExprKind::Void => "Value::Void".into(),
             ExprKind::Name(s) => format!("rt.get(env, {s:?}, {site})?"),

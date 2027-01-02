@@ -4831,8 +4831,18 @@ fn byte_literals_decode_every_byte_and_preserve_complete_source_spans() {
     ] {
         assert_eq!(expression(source).kind, ExprKind::Number(byte.to_string()));
     }
+    assert_eq!(
+        expression(r#"Byte#"é""#).kind,
+        ExprKind::Number("233".into())
+    );
+    assert_eq!(
+        expression(r#"Byte#"ÿ""#).kind,
+        ExprKind::Number("255".into())
+    );
+    assert!(lex(r#"#"λ""#).is_err());
+    assert!(lex(r#"#"🙂""#).is_err());
     let tokens = lex("#\"é\"").unwrap();
-    assert_eq!(tokens[0].kind, Kind::ByteString(vec![0xc3, 0xa9]));
+    assert_eq!(tokens[0].kind, Kind::ByteString(vec![233]));
 }
 
 #[test]
@@ -4853,11 +4863,11 @@ Byte.only_a(97)"#,
 }
 
 #[test]
-fn byte_literals_reject_wrong_lengths_nonliteral_operands_bad_escapes_and_general_byte_strings() {
+fn byte_literals_reject_wrong_lengths_nonliteral_operands_and_bad_escapes() {
     for source in [
         r#"Byte#"""#,
         r#"Byte#"ab""#,
-        r#"Byte#"é""#,
+        r#"Byte#"λ""#,
         r#"Byte#"\x100""#,
         r#"Byte#"\400""#,
         r#"Byte#"\x""#,
@@ -4866,11 +4876,64 @@ fn byte_literals_reject_wrong_lengths_nonliteral_operands_bad_escapes_and_genera
         r#"Byte"a""#,
         "Byte(x)",
         "Byte",
-        r#"#"a""#,
-        r#"def #"a" = 1"#,
         r#"def Byte#"ab" = 1"#,
         "Byte#\"unterminated",
         "Byte#\"a\nb\"",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn immutable_byte_string_literals_preserve_decoded_bytes_spans_and_literal_patterns() {
+    let source = r##"#"a\0\xffé""##;
+    let expr = expression(source);
+    assert_eq!(expr.kind, ExprKind::Bytes(vec![97, 0, 255, 233]));
+    assert_eq!((expr.span.start, expr.span.end), (0, source.len()));
+    check(
+        r##"def #"a" = #"a"
+fun f(#"a", x :: ImmutableBytes) :: Bytes: x
+check [#"a"] matches [#"a"] ~is #true
+check #"" ~is_a BytesNoNull
+check (#"" is_a MutableBytes) ~is #false
+"##,
+    )
+    .unwrap();
+}
+
+#[test]
+fn bytes_namespace_resolves_first_class_values_imports_callbacks_and_shadowing() {
+    check(
+        r##"def length = Bytes.length
+check Function.map(length, [#"a"]) ~is [1]
+check Bytes.get(#"a", 0) ~is 97
+check #"a".length() ~is 1
+check #"a"[0] ~is 97
+check (for List ((b :: Byte) in #"a"): b) ~is [97]
+"##,
+    )
+    .unwrap();
+    check("import \"user.rhm\" as Bytes\nBytes.length(1)").unwrap();
+    for source in [
+        "import \"user.rhm\" as Bytes\n1 is_a Bytes",
+        "Bytes.get(missing, 0)",
+        "Bytes.length(missing)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn byte_strings_keep_unimplemented_constructors_mutations_and_protocols_explicit() {
+    for source in [
+        r##"Bytes.make(2)"##,
+        r##"Bytes.append(#"a", #"b")"##,
+        r##"Bytes.to_sequence(#"a")"##,
+        r##"#"a"[0] := 1"##,
+        r##"def mutable x :: Bytes = #"a""##,
+        r##"#"\u0041""##,
+        r##"#"a" is_a Bytes.of(Byte)"##,
+        "Bytes",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

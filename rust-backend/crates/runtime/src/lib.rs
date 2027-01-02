@@ -91,6 +91,7 @@ pub enum Value {
     Number(Number),
     Bool(bool),
     String(Rc<str>),
+    Bytes(Rc<Vec<u8>>),
     Char(char),
     Symbol(Rc<str>),
     UninternedSymbol(Rc<str>),
@@ -161,6 +162,9 @@ pub struct Function {
 impl Value {
     pub fn number(s: &str) -> Result<Self> {
         Number::parse(s).map(Self::Number)
+    }
+    pub fn bytes(bytes: Vec<u8>) -> Self {
+        Self::Bytes(Rc::new(bytes))
     }
     pub fn string(s: &str) -> Self {
         Self::String(s.into())
@@ -248,6 +252,7 @@ impl Value {
             (Self::Number(a), Self::Number(b)) => a.equals(b),
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
+            (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::Char(a), Self::Char(b)) => a == b,
             (Self::Symbol(a), Self::Symbol(b))
             | (Self::UnreadableSymbol(a), Self::UnreadableSymbol(b))
@@ -339,6 +344,7 @@ impl Value {
                 | "String.to_string"
                 | "String.snapshot"
                 | "String.from_list"
+                | "Bytes.length"
                 | "String.length"
                 | "String.to_list"
                 | "String.to_sequence"
@@ -374,7 +380,8 @@ impl Value {
                 | "Symbol.unreadable_from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "List.cons"
+                "Bytes.get"
+                | "List.cons"
                 | "List.map"
                 | "List.for_each"
                 | "List.find"
@@ -468,6 +475,7 @@ impl Value {
     fn repr(&self) -> String {
         match self {
             Self::String(s) => format!("{s:?}"),
+            Self::Bytes(bytes) => bytes_repr(bytes),
             Self::Char(c) => format!("Char{:?}", c.to_string()),
             Self::Symbol(name) | Self::UninternedSymbol(name) | Self::UnreadableSymbol(name) => {
                 quoted_name(name, false)
@@ -494,6 +502,45 @@ fn quoted_name(name: &str, keyword: bool) -> String {
     }
 }
 
+// Match the public text printer: replace each malformed UTF-8 byte separately.
+fn bytes_text(mut bytes: &[u8]) -> String {
+    let mut text = String::new();
+    while !bytes.is_empty() {
+        match std::str::from_utf8(bytes) {
+            Ok(valid) => {
+                text.push_str(valid);
+                break;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                text.push_str(
+                    std::str::from_utf8(&bytes[..valid]).expect("validated UTF-8 prefix"),
+                );
+                text.push('�');
+                bytes = &bytes[valid + 1..];
+            }
+        }
+    }
+    text
+}
+
+fn bytes_repr(bytes: &[u8]) -> String {
+    let mut text = String::from("#\"");
+    for byte in bytes {
+        match byte {
+            b'"' => text.push_str("\\\""),
+            b'\\' => text.push_str("\\\\"),
+            b'\n' => text.push_str("\\n"),
+            b'\r' => text.push_str("\\r"),
+            b'\t' => text.push_str("\\t"),
+            32..=126 => text.push(char::from(*byte)),
+            _ => text.push_str(&format!("\\{byte:03o}")),
+        }
+    }
+    text.push('"');
+    text
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -506,6 +553,7 @@ impl fmt::Display for Value {
             Self::Box(_) => write!(f, "Box(...)"),
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
+            Self::Bytes(bytes) => write!(f, "{}", bytes_text(bytes)),
             Self::Char(c) => write!(f, "{c}"),
             Self::Symbol(name)
             | Self::UninternedSymbol(name)
@@ -551,6 +599,7 @@ pub struct Runtime<'a> {
     native_function: Value,
     native_range: Value,
     native_string: Value,
+    native_bytes: Value,
     native_readable_string: Value,
     native_symbol: Value,
     native_keyword: Value,
@@ -693,6 +742,10 @@ impl<'a> Runtime<'a> {
                 ("is_connected", "Range.is_connected"),
             ]),
             native_readable_string: Value::native_namespace(&[("to_string", "String.to_string")]),
+            native_bytes: Value::native_namespace(&[
+                ("length", "Bytes.length"),
+                ("get", "Bytes.get"),
+            ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
                 ("from_list", "String.from_list"),
@@ -872,6 +925,7 @@ impl<'a> Runtime<'a> {
             "Function" => Ok(self.native_function.clone()),
             "Range" => Ok(self.native_range.clone()),
             "String" => Ok(self.native_string.clone()),
+            "Bytes" => Ok(self.native_bytes.clone()),
             "ReadableString" => Ok(self.native_readable_string.clone()),
             "Symbol" => Ok(self.native_symbol.clone()),
             "Keyword" => Ok(self.native_keyword.clone()),
@@ -1077,12 +1131,27 @@ impl<'a> Runtime<'a> {
                     if i != 0 {
                         write!(self.output, " ").map_err(io_error)?;
                     }
-                    write!(self.output, "{arg}").map_err(io_error)?;
+                    if let Value::Bytes(bytes) = arg {
+                        self.output.write_all(bytes).map_err(io_error)?;
+                    } else {
+                        write!(self.output, "{arg}").map_err(io_error)?;
+                    }
                 }
                 if name == "println" {
                     writeln!(self.output).map_err(io_error)?;
                 }
                 Ok(Value::Void)
+            }
+            "Bytes.length" | "Bytes.get" => {
+                arity(&args, if name == "Bytes.length" { 1 } else { 2 })?;
+                let Value::Bytes(bytes) = &args[0] else {
+                    return Err(Error::new("Bytes operation expected a byte string"));
+                };
+                if name == "Bytes.length" {
+                    Ok(Value::Number(Number::integer(bytes.len())))
+                } else {
+                    index(args[0].clone(), args[1].clone(), site)
+                }
             }
             "to_string" => {
                 arity(&args, 1)?;
@@ -1660,6 +1729,7 @@ impl<'a> Runtime<'a> {
                 arity(&args, 0)?;
                 let n = match receiver {
                     Value::List(xs) => xs.len(),
+                    Value::Bytes(bytes) => bytes.len(),
                     _ => return Err(Error::new("length expects a string or list")),
                 };
                 Ok(Value::Number(Number::integer(n)))
@@ -1674,6 +1744,9 @@ impl<'a> Runtime<'a> {
             }
             "set" => {
                 arity(&args, 2)?;
+                if matches!(receiver, Value::Bytes(_)) {
+                    return Err(Error::new("cannot mutate an immutable byte string"));
+                }
                 let mut xs = receiver.as_list()?.clone();
                 let n = args[0].index()?;
                 let slot = xs
@@ -2448,6 +2521,10 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
             matches!(value, Value::Number(Number::Exact(n)) if n.is_integer() && n.to_integer().to_u8().is_some())
         }
         "Char" => matches!(value, Value::Char(_)),
+        "Bytes" | "ImmutableBytes" => matches!(value, Value::Bytes(_)),
+        // Native byte strings are currently all immutable literal values.
+        "MutableBytes" => false,
+        "BytesNoNull" => matches!(value, Value::Bytes(bytes) if !bytes.contains(&0)),
         "String" | "ReadableString" => matches!(value, Value::String(_)),
         "StringNoNull" => matches!(value, Value::String(text) if !text.contains('\0')),
         "Symbol" => matches!(
@@ -2464,6 +2541,7 @@ fn primitive_annotation_matches(value: &Value, annotation: &str) -> Result<bool>
         "Sequence" => matches!(
             value,
             Value::List(_)
+                | Value::Bytes(_)
                 | Value::String(_)
                 | Value::Range(_)
                 | Value::ListSequence(_)
@@ -2673,6 +2751,10 @@ fn binary_inner(op: &str, left: Value, right: Value) -> Result<Value> {
                         "comparison expected two symbols or two keywords of the same kind",
                     ));
                 }
+                (Value::Bytes(a), Value::Bytes(b)) => Some(a.cmp(b)),
+                (Value::Bytes(_), _) | (_, Value::Bytes(_)) => {
+                    return Err(Error::new("comparison expected two byte strings"))
+                }
                 (Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
                 (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
                 (Value::Char(_) | Value::String(_), _) | (_, Value::Char(_) | Value::String(_)) => {
@@ -2722,6 +2804,10 @@ pub fn index(receiver: Value, index: Value, site: Site) -> Result<Value> {
                 .get(n)
                 .cloned()
                 .ok_or_else(|| Error::new("list index out of range")),
+            Value::Bytes(bytes) => bytes
+                .get(n)
+                .map(|byte| Value::Number(Number::integer(usize::from(*byte))))
+                .ok_or_else(|| Error::new("byte string index out of range")),
             Value::String(s) => string::scalar_get(&s, n),
             _ => Err(Error::new("value is not indexable")),
         }
