@@ -1,0 +1,7 @@
+#lang rhombus
+fun cons(x, xs): [9]
+fun iota(n): [8]
+fun to_list(xs): [7]
+export cons
+export iota
+export to_list

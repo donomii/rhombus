@@ -1,0 +1,47 @@
+#lang rhombus
+import "keyword-radix/support.rhm" as user
+import "keyword-radix/shadow.rhm" as shadow
+
+def format = String.from_int
+check format(255, ~radix: 16) ~is "ff"
+check format(~radix: 2, 10) ~is "1010"
+check format(-255, ~radix: 16) ~is "-ff"
+check format(0, ~radix: 2) ~is "0"
+check format(123456789012345678901234567890, ~radix: 16) ~is "18ee90ff6c373e0ee4e3f0ad2"
+check format(35, ~radix: 8) ~is "43"
+check format(35, ~radix: 10) ~is "35"
+check format(& [255], ~radix: 16) ~is "ff"
+check format(~radix: 16, & [255]) ~is "ff"
+check Function.map(format, [1, 2, 3]) ~is ["1", "2", "3"]
+fun identity(s): s
+check (identity compose format)(31, ~radix: 16) ~is "1f"
+fun convert(n) :: String: String.from_int(n, ~radix: 16)
+check convert(255) ~is "ff"
+
+def mutable trace = ""
+fun argument(s, value):
+  trace := trace ++ s
+  value
+fun callee():
+  trace := trace ++ "f"
+  format
+check callee()(argument("p", 31), ~radix: argument("k", 16)) ~is "1f"
+check trace ~is "fpk"
+trace := ""
+check callee()(& argument("p", [31]), ~radix: argument("k", 16)) ~is "1f"
+check trace ~is "pkf"
+trace := ""
+check callee()(~radix: argument("k", 16), & argument("p", [31])) ~is "1f"
+check trace ~is "fkp"
+
+def mutable count = 10000
+fun post(s :: String) :: String:
+  if count == 0
+  | s
+  | count := count - 1
+    (post compose format)(count, ~radix: 16)
+check post("start") ~is "0"
+check user.from_int(31, ~radix: 16) ~is "1f"
+check user.convert(31) ~is "1f"
+check shadow.convert(31) ~is "1f"
+println("native keyword radix checks passed")

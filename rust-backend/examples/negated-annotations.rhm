@@ -1,0 +1,35 @@
+#lang rhombus
+import "negated-annotations/support.rhm" as user
+check 1 ~is_a !String
+check (1 is_a !Int) ~is #false
+check 1.0 ~is_a !Int
+check 1 ~is_a !(!Int)
+check #false ~is_a !True
+check (0 is_a !True) ~is #false
+check 1 ~is_a !Never
+check (1 is_a !Any) ~is #false
+check [] ~is_a ![Int]
+check [1, 2] ~is_a List.of(!String)
+check [[]] ~is_a [!NonemptyList, ...]
+check ([1] is_a !List.tuple_of[Int]) ~is #false
+check [String.from_int] ~is_a [!Function.of_arity(2)]
+check ([String.from_int] is_a [!Function.of_arity(1, ~radix)]) ~is #false
+check [[1]] matches [xs :: ![String]] ~is #true
+check [["a"]] matches [xs :: ![String]] ~is #false
+check user.keep([1]) ~is [1]
+check user.choose([1]) ~is [1]
+check user.choose(["a"]) ~is #false
+check user.tail(10000, [1]) ~is [1]
+def cell = Box(1)
+def xs :: ![String] = [cell]
+cell.value := 7
+check xs[0].value ~is 7
+def [part :: !String] = [1]
+check part ~is 1
+def mutable calls = 0
+fun make():
+  calls := calls + 1
+  [1]
+check make() ~is_a ![String]
+check calls ~is 1
+println("native negated annotation checks passed")

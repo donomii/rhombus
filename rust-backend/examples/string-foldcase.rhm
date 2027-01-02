@@ -1,0 +1,26 @@
+#lang rhombus
+import "string-foldcase/support.rhm" as user
+import "string-foldcase/shadow.rhm" as shadow
+check shadow.result ~is 5
+for ([s, expected] in [
+  ["", ""], ["Straße ẞ ﬃ", "strasse ss ffi"],
+  ["İIıi", "i\u0307iıi"], ["ΟΣ Σςσ", "οσ σσσ"],
+  ["Kſµ", "ksμ"], ["ΐ", "ι\u0308\u0301"],
+  ["Å", "å"], ["A\u030a", "a\u030a"],
+  ["ꭰᎠ", "ᎠᎠ"], ["世界🙂\0", "世界🙂\0"]]):
+  check String.foldcase(s) ~is expected
+  check s.foldcase() ~is expected
+  check user.fold(s) ~is expected
+  check expected.foldcase() ~is expected
+check ["ß", "Σ", "ﬃ"].map(user.fold) ~is ["ss", "σ", "ffi"]
+check Function.map(user.fold, []) ~is []
+check String.foldcase(& ["Straße"]) ~is "strasse"
+check (String.length compose user.fold)("ß") ~is 2
+fun use(s, convert = user.fold) :: String: convert(s)
+check use("ﬃ") ~is "ffi"
+check user.tail(10000, "Σß") ~is "σss"
+check Char"ß".foldcase() ~is Char"ß"
+check Char.foldcase(Char"Σ") ~is Char"σ"
+check "ΟΣ".downcase() ~is "ος"
+check "ß".upcase() ~is "SS"
+println("native full string foldcase checks passed")

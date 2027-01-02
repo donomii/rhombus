@@ -21,9 +21,12 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "NonnegInt",
     "Nat",
     "Integral",
+    "Byte",
     "Flonum",
     "Char",
     "String",
+    "ReadableString",
+    "StringNoNull",
     "Symbol",
     "Keyword",
     "List",
@@ -91,6 +94,19 @@ pub struct Pattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
+    Range {
+        /// Qualified constructor syntax requires an unshadowed Range prefix.
+        qualified: bool,
+        kind: RangePatternKind,
+        elements: Vec<Pattern>,
+    },
+    Annotated {
+        pattern: Box<Pattern>,
+        annotation: PrimitiveAnnotation,
+    },
+    Box(Box<Pattern>),
+    /// Closed List.cons/List.empty syntax retains its prefix for scope validation.
+    QualifiedList(Box<Pattern>),
     Name {
         name: String,
         mutable: bool,
@@ -101,6 +117,13 @@ pub enum PatternKind {
         elements: Vec<Pattern>,
         rest: Option<Box<Pattern>>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RangePatternKind {
+    FromTo,
+    FromToInclusive,
+    From,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,7 +147,13 @@ impl Pattern {
                 PatternKind::Name { name, mutable } => {
                     bindings.push((name.as_str(), *mutable, pattern.span));
                 }
+                PatternKind::Box(pattern)
+                | PatternKind::QualifiedList(pattern)
+                | PatternKind::Annotated { pattern, .. } => pending.push(pattern),
                 PatternKind::Discard | PatternKind::Literal(_) => {}
+                PatternKind::Range { elements, .. } => {
+                    pending.extend(elements.iter().rev());
+                }
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {
                         pending.push(rest);
@@ -158,9 +187,10 @@ pub struct PrimitiveAnnotation {
     pub span: Span,
 }
 
-/// An ordered value or list splice in a call or list construction.
+/// An ordered positional value, named call argument, or list splice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
+    pub keyword: Option<String>,
     pub value: Expr,
     pub splice: bool,
     pub span: Span,
