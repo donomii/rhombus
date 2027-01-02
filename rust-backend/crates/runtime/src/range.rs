@@ -267,6 +267,15 @@ pub(crate) fn string_sequence(text: Rc<str>) -> Value {
     Value::StringSequence(Rc::new(StringSequence { text }))
 }
 
+/// Identity-bearing reusable wrapper retaining immutable list storage.
+pub struct ListSequence {
+    values: Rc<Vec<Value>>,
+}
+
+pub(crate) fn list_sequence(values: Rc<Vec<Value>>) -> Value {
+    Value::ListSequence(Rc::new(ListSequence { values }))
+}
+
 pub struct Sequence {
     state: State,
 }
@@ -292,6 +301,7 @@ pub fn iteration_sequence(value: Value, site: Site) -> Result<Sequence> {
     let state =
         match value {
             Value::List(values) => State::List { values, index: 0 },
+            Value::ListSequence(sequence) => State::List { values: sequence.values.clone(), index: 0 },
             Value::String(text) => State::String { text, byte: 0 },
             Value::StringSequence(sequence) => State::String { text: sequence.text.clone(), byte: 0 },
             Value::Range(range) => State::Range {

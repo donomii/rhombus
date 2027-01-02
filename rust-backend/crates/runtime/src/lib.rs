@@ -80,6 +80,7 @@ pub enum Value {
     Range(Rc<range::Range>),
     RangeSequence(Rc<range::RangeSequence>),
     StringSequence(Rc<range::StringSequence>),
+    ListSequence(Rc<range::ListSequence>),
     Function(Rc<Function>),
     Composed(Rc<ComposedFunction>),
     Module(Rc<Module>),
@@ -209,6 +210,7 @@ impl Value {
             (Self::Range(a), Self::Range(b)) => a == b,
             (Self::RangeSequence(a), Self::RangeSequence(b)) => Rc::ptr_eq(a, b),
             (Self::StringSequence(a), Self::StringSequence(b)) => Rc::ptr_eq(a, b),
+            (Self::ListSequence(a), Self::ListSequence(b)) => Rc::ptr_eq(a, b),
             (Self::Function(a), Self::Function(b)) => Rc::ptr_eq(a, b),
             (Self::Composed(a), Self::Composed(b)) => Rc::ptr_eq(a, b),
             (Self::Module(a), Self::Module(b)) => Rc::ptr_eq(a, b),
@@ -380,7 +382,9 @@ impl fmt::Display for Value {
         match self {
             Self::Number(n) => write!(f, "{n}"),
             Self::Range(range) => write!(f, "{range}"),
-            Self::RangeSequence(_) | Self::StringSequence(_) => write!(f, "Sequence.make(...)"),
+            Self::RangeSequence(_) | Self::StringSequence(_) | Self::ListSequence(_) => {
+                write!(f, "Sequence.make(...)")
+            }
             Self::Bool(b) => write!(f, "{}", if *b { "#true" } else { "#false" }),
             Self::String(s) => write!(f, "{s}"),
             Self::Char(c) => write!(f, "{c}"),
@@ -1127,6 +1131,13 @@ impl<'a> Runtime<'a> {
             return result;
         }
         match name {
+            "to_sequence" => {
+                arity(&args, 0)?;
+                let Value::List(values) = receiver else {
+                    return Err(Error::new("to_sequence expects a list, string or range"));
+                };
+                Ok(range::list_sequence(values))
+            }
             "length" => {
                 arity(&args, 0)?;
                 let n = match receiver {

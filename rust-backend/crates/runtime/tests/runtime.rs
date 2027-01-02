@@ -7303,3 +7303,72 @@ fn checked_immediate_steps_preserve_values_and_report_direct_contract_failures()
         "unit.rhm:3:7: function result annotation failed: expected Int; given 1.0"
     );
 }
+
+#[test]
+fn list_sequence_wrappers_share_storage_keep_identity_and_fresh_fused_cursors() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let list = Value::list(vec![Value::string("λ"), n("2"), Value::list(vec![n("3")])]);
+    let Value::List(storage) = &list else {
+        panic!()
+    };
+    assert_eq!(Rc::strong_count(storage), 1);
+    let sequence = rt
+        .method(list.clone(), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert!(sequence.equals(&sequence.clone()));
+    assert!(!sequence.equals(
+        &rt.method(list.clone(), "to_sequence", vec![], SITE)
+            .unwrap()
+    ));
+    assert!(!sequence.equals(&list));
+    assert!(!annotation_matches(&sequence, "List").unwrap());
+    assert!(!annotation_matches(&sequence, "NonemptyList").unwrap());
+    let mut left = iteration_sequence(sequence.clone(), SITE).unwrap();
+    let mut right = iteration_sequence(sequence.clone(), SITE).unwrap();
+    assert_eq!(Rc::strong_count(storage), 4);
+    assert!(left.next().unwrap().equals(&storage[0]));
+    assert!(left.next().unwrap().equals(&storage[1]));
+    assert!(right.next().unwrap().equals(&storage[0]));
+    assert!(left.next().unwrap().equals(&storage[2]));
+    assert!(left.next().is_none());
+    assert!(left.next().is_none());
+    assert_eq!(right.count(), 2);
+    drop(left);
+    assert_eq!(Rc::strong_count(storage), 2);
+    assert_eq!(
+        iteration_sequence(sequence.clone(), SITE).unwrap().count(),
+        3
+    );
+    assert_eq!(sequence.to_string(), "Sequence.make(...)");
+}
+
+#[test]
+fn list_sequence_empty_cursors_and_contracts_preserve_other_sequence_dispatch() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let empty = rt
+        .method(Value::list(vec![]), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert!(iteration_sequence(empty, SITE).unwrap().next().is_none());
+    let string = rt
+        .method(Value::string("λ😀"), "to_sequence", vec![], SITE)
+        .unwrap();
+    assert_eq!(iteration_sequence(string, SITE).unwrap().count(), 2);
+    let range = binary("..", n("1"), n("4"), SITE).unwrap();
+    let range = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    assert_eq!(iteration_sequence(range, SITE).unwrap().count(), 3);
+    let error = rt
+        .method(n("1"), "to_sequence", vec![], SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: to_sequence expects a list, string or range"
+    );
+    assert!(rt
+        .method(Value::list(vec![]), "to_sequence", vec![n("1")], SITE)
+        .is_err());
+}

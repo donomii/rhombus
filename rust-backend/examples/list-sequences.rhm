@@ -1,0 +1,47 @@
+#lang rhombus
+import "list-sequences/support.rhm" as user
+def seq = user.sequence
+check seq == seq ~is #true
+check seq == user.source.to_sequence() ~is #false
+check seq is_a List ~is #false
+check seq is_a NonemptyList ~is #false
+def first = for List (x in seq): x
+check first ~is [1, 2, 3]
+def second = for List (x in seq): x * 2
+check second ~is [2, 4, 6]
+def paired = for List (a in seq, b in seq): [a, b]
+check paired ~is [[1, 1], [2, 2], [3, 3]]
+def nested = for List (a in seq):
+  for List (b in seq): a * 10 + b
+check nested ~is [[11, 12, 13], [21, 22, 23], [31, 32, 33]]
+def short = for List (n in seq, ch in "λ😀".to_sequence()): [n, ch]
+check short ~is [[1, Char"λ"], [2, Char"😀"]]
+def sum = for math.sum (x in seq): x
+check sum ~is 6
+def fold = for fold (n = 0) (x in seq): n + x
+check fold ~is 6
+def limited = for List (x in seq):
+  final_when x == 2
+  x
+check limited ~is [1, 2]
+def empty = for List (x in [].to_sequence()): error("not reached")
+check empty ~is []
+def rebuilt = user.wrap([Char"λ", "😀", [1]])
+def rebuilt_list = for List (x in rebuilt): x
+check rebuilt_list ~is [Char"λ", "😀", [1]]
+def mutable source = [1, 2]
+def old = source.to_sequence()
+source := source.set(0, 99)
+def snapshot = for List (x in old): x
+check snapshot ~is [1, 2]
+def mutable evaluations = 0
+fun receiver():
+  evaluations := evaluations + 1
+  [4, 5]
+def once = receiver().to_sequence()
+check evaluations ~is 1
+def once_list = for List (x in once): x
+check once_list ~is [4, 5]
+fun tail(n): if n == 0 | seq | tail(n - 1)
+check tail(10000) == seq ~is #true
+println("native list sequence checks passed")
