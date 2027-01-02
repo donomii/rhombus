@@ -3620,3 +3620,39 @@ fn list_sequence_receiver_forms_resolve_in_loops_exports_and_functions() {
     assert!(check("missing.to_sequence()").is_err());
     assert!(check("[].to_sequence(~extra: 1)").is_err());
 }
+
+#[test]
+fn sequence_annotations_resolve_in_contracts_and_reject_shadowed_or_protocol_forms() {
+    for source in [
+        "[] is_a Sequence",
+        "1 !is_a (Sequence)",
+        "[1].to_sequence() :: ((Sequence))",
+        "def seq :: Sequence = []",
+        "let seq :: (Sequence) = \"\"",
+        "fun keep(x :: Sequence = []) :: Sequence: x",
+        "check 0 .. ~is_a Sequence",
+        "import \"support.rhm\" as user\ncheck user.seq ~is_a Sequence",
+    ] {
+        check(source).unwrap();
+    }
+    for source in [
+        "def Sequence = 1\n[] is_a Sequence",
+        "[] :: Sequence\ndef Sequence = 1",
+        "import \"support.rhm\" as Sequence\n[] is_a Sequence",
+        "def Sequence = 1\nfun f() :: Sequence: []",
+    ] {
+        assert!(
+            check(source).unwrap_err().message.contains("shadowed"),
+            "{source}"
+        );
+    }
+    for source in [
+        "Sequence",
+        "[] is_a Sequence.assume_of(Int)",
+        "[] :: Sequence.of(Int)",
+        "fun f(x :: Sequenceable): x",
+        "check [] ~is_a Sequenceable",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}

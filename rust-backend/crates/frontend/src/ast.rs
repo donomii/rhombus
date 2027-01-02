@@ -28,6 +28,7 @@ pub const PRIMITIVE_ANNOTATIONS: &[&str] = &[
     "Keyword",
     "List",
     "NonemptyList",
+    "Sequence",
     "Function",
     "Range",
     "Void",

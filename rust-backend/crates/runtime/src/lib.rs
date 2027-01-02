@@ -1503,6 +1503,16 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         "Keyword" => matches!(value, Value::Keyword(_)),
         "List" => matches!(value, Value::List(_)),
         "NonemptyList" => matches!(value, Value::List(items) if !items.is_empty()),
+        // A predicate only: checking must not instantiate or advance a cursor.
+        "Sequence" => matches!(
+            value,
+            Value::List(_)
+                | Value::String(_)
+                | Value::Range(_)
+                | Value::ListSequence(_)
+                | Value::StringSequence(_)
+                | Value::RangeSequence(_)
+        ),
         "Function" => matches!(
             value,
             Value::Function(_) | Value::Composed(_) | Value::Builtin(_)
