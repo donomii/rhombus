@@ -889,6 +889,13 @@ impl Parser {
     fn primitive_annotation_inner(&mut self) -> Result<(String, Span), Diagnostic> {
         let token = self.bump();
         match token.kind {
+            Kind::Op(op) if op == "!" => {
+                let (inner, _) = self.primitive_annotation()?;
+                Ok((
+                    format!("!({inner})"),
+                    token.span.through(self.previous_span()),
+                ))
+            }
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
                 if matches!(name.as_str(), "List" | "NonemptyList") && self.at(&Kind::Dot) {
                     self.bump();

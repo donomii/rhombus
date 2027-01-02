@@ -1386,8 +1386,8 @@ a checked function before calling it, as in `(f :: Function)(arg)`.
 Expression checks, immutable `def`/`let` checks, ordinary positional parameter
 checks, and single-value result checks implement runtime predicates only. Nested
 or checked mutable patterns, converters, static-information propagation, unchecked
-`:~`, annotation combinations, user-defined annotations and repetition checks remain
-gaps. Code requiring those facilities is outside this subset. The public
+`:~`, binary annotation combinations, user-defined annotations and repetition
+checks remain gaps. Code requiring those facilities is outside this subset. The public
 [annotation reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
 and public implementation define the reference semantics; no Racket compiler or
 runtime is involved in the native execution path.
@@ -2073,7 +2073,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, checked mutable binding annotations, `:~`, annotation combinations,
+converters, checked mutable binding annotations, `:~`, binary annotation combinations,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -3420,7 +3420,7 @@ All six names participate in the existing closed primitive annotation paths:
 positional parameter/default checks, single-value result checks and inline
 `check ... ~is_a`. They retain the existing lexical shadowing rules and bounded
 annotation parser. Checks do not convert values; accepted -0.0 retains its sign.
-General annotation combinations, parameterized numeric ranges, rest/nested
+Binary annotation combinations, parameterized numeric ranges, rest/nested
 annotation patterns and complex values remain unsupported. Primitive result
 contracts now preserve structural tail transfers as described below; ordinary
 non-tail calls and expression annotation checks retain their existing limits.
@@ -3949,7 +3949,7 @@ later default changes the original box. Checks add no Scheme/Racket dependency.
 The closed primitive annotation set and existing shadowing restrictions apply.
 A checked subpattern containing any mutable binding is rejected; an unrelated
 mutable sibling remains allowed. Converting annotations, other parameterized
-annotations, `:~`, general annotation combinations and static information remain
+annotations, `:~`, binary annotation combinations and static information remain
 unsupported. Existing 128-level syntax limits and duplicate-name rules apply.
 This increment adds no runtime representation or dependency. Public references:
 [Rhombus binding annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
@@ -4651,7 +4651,8 @@ do not silently pass on empty lists.
 The existing frontend syntax limit applies; runtime descriptor handling also
 bounds list nesting to 128 layers. Checks take time proportional to visited list
 nodes and do not use static element-type information. Converters, lazy/static
-annotations, mutable lists and general annotation combinators remain gaps. Shared fixture:
+annotations, mutable lists and binary annotation combinators remain gaps.
+Shared fixture:
 `examples/list-element-annotations.rhm`, verified against the public reference.
 Public technical reference: [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
@@ -4671,7 +4672,8 @@ the original storage. The existing 128-layer runtime bound covers mixed lists
 and tuples; frontend syntax nesting retains its existing limit.
 
 General repetition expressions, converters, static element information and
-general annotation combinations remain unsupported. Shared reference/native fixture:
+binary annotation combinations remain unsupported. Shared reference/native
+fixture:
 `examples/list-tuple-annotations.rhm`. Public technical reference:
 [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
@@ -4700,3 +4702,30 @@ registered in the optional reference comparison suite. Public technical referenc
 [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added, and no Scheme/Racket build or runtime path introduced.
+
+
+### Negated annotation predicates
+
+`!Int` accepts exactly the values rejected by `Int`; `![Int, String]` accepts
+values that do not match that positional list shape. Negation nests with
+parenthesized negation, primitive predicates, `List.of`, `NonemptyList.of`,
+qualified or bracket tuples and literal `Function.of_arity` predicates. For
+example, `List.of(!String)` accepts lists with no string elements, while
+`!List.of(String)` rejects an empty list because it satisfies `List.of(String)`.
+
+Negation works in the existing checked expression, binding, pattern, parameter
+and deferred result positions, including native tail calls. It performs no
+conversion, preserves the original value on success and checks the inner
+predicate once. All closed descriptors are validated before value traversal;
+negating an unknown or malformed annotation is still an error. Lexical/import
+shadowing applies inside negation, and mixed runtime annotation nesting remains
+bounded to 128 layers. Use `!(!Int)` or separated `! !Int` for nested negation;
+adjacent `!!` is not an annotation operator. Binary `&&`/`||` annotation
+combinations, converters, user-defined annotations and static information
+propagation remain unsupported.
+
+Shared native/reference fixture: `examples/negated-annotations.rhm`, registered
+in the optional reference comparison suite. Public technical reference:
+[Rhombus Boolean annotation operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/boolean.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.

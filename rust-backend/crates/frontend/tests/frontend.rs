@@ -2201,7 +2201,7 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
         "1 is_a List.of(Missing)",
         "1 is_a Int()",
         "1 is_a (Int || String)",
-        "1 is_a !Int",
+        "1 is_a !Missing",
         "1 is_a (Int, String)",
         "1 :~ Int",
     ] {
@@ -4587,4 +4587,27 @@ fn bracket_annotations_reject_invalid_fields_repetition_and_shadowed_leaves_with
     }
     let source = format!("[] is_a {}Int{}", "[".repeat(150), "]".repeat(150));
     assert!(check(&source).is_err());
+}
+
+#[test]
+fn negated_annotations_parse_nested_closed_predicates_in_all_checked_positions() {
+    check("check 1 ~is_a !String\ndef x :: !String = 1\nfun f(x :: ![String]) :: !Never: x\ndef [part :: !String] = [1]\n[] is_a List.of(!Int)\n[] is_a !List.tuple_of[Int, !String]\nString.from_int is_a !Function.of_arity(2)").unwrap();
+    let ExprKind::TypeTest { annotation, .. } = expression("1 is_a !(!Int)").kind else {
+        panic!();
+    };
+    assert_eq!(annotation, "!(!(Int))");
+    for source in [
+        "1 is_a !",
+        "1 is_a !Missing",
+        "1 is_a !(Int || String)",
+        "1 is_a !List.of(Missing)",
+        "1 is_a ![Missing]",
+        "def Int = 1\n1 is_a !Int",
+        "import \"user.rhm\" as List\n[] is_a !List.tuple_of[]",
+        "fun f(x :: !Int && Real): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!("1 is_a {}Int{}", "!(".repeat(150), ")".repeat(150));
+    assert!(check(&nested).is_err());
 }

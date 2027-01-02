@@ -2022,17 +2022,24 @@ fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
 }
 
 // Parse and validate the whole closed descriptor before inspecting any values.
-enum ListPredicate<'a> {
+enum ClosedPredicate<'a> {
+    Not(Box<Self>),
     Leaf(&'a str),
     Elements(bool, Box<Self>),
     Tuple(Vec<Self>, Option<Box<Self>>),
 }
-impl<'a> ListPredicate<'a> {
+impl<'a> ClosedPredicate<'a> {
     fn parse(annotation: &'a str, depth: usize) -> Result<Self> {
         if depth > 128 {
             return Err(Error::new(
-                "list annotation nesting exceeds the current runtime limit (128)",
+                "annotation nesting exceeds the current runtime limit (128)",
             ));
+        }
+        if let Some(inner) = annotation
+            .strip_prefix("!(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            return Ok(Self::Not(Box::new(Self::parse(inner, depth + 1)?)));
         }
         for (prefix, nonempty) in [("List.of(", false), ("NonemptyList.of(", true)] {
             if let Some(inner) = annotation
@@ -2092,6 +2099,7 @@ impl<'a> ListPredicate<'a> {
     }
     fn matches(&self, value: &Value) -> Result<bool> {
         match self {
+            Self::Not(inner) => Ok(!inner.matches(value)?),
             Self::Leaf(name) => primitive_annotation_matches(value, name),
             Self::Elements(nonempty, element) => {
                 let Value::List(items) = value else {
@@ -2138,8 +2146,9 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         || annotation.starts_with("NonemptyList.of(")
         || annotation.starts_with("List.tuple_of[")
         || annotation.starts_with('[')
+        || annotation.starts_with("!(")
     {
-        ListPredicate::parse(annotation, 0)?.matches(value)
+        ClosedPredicate::parse(annotation, 0)?.matches(value)
     } else {
         primitive_annotation_matches(value, annotation)
     }

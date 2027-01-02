@@ -10620,3 +10620,74 @@ fn bracket_descriptors_share_tuple_predicates_validation_limits_and_storage() {
     let too_deep = format!("{}Int{}", "[".repeat(129), "]".repeat(129));
     assert!(annotation_matches(&Value::list(vec![]), &too_deep).is_err());
 }
+
+#[test]
+fn negated_predicates_complement_closed_annotations_without_converting_values() {
+    for value in [
+        n("1"),
+        n("1.0"),
+        Value::Bool(false),
+        Value::Void,
+        Value::string("a"),
+        Value::list(vec![]),
+        Value::list(vec![n("1")]),
+        Value::Builtin("String.from_int"),
+    ] {
+        for annotation in [
+            "Any",
+            "Never",
+            "True",
+            "Int",
+            "List.of(Int)",
+            "[Int]",
+            "List.tuple_of[Int,String,...]",
+            "Function.of_arity(1,~radix)",
+        ] {
+            let positive = annotation_matches(&value, annotation).unwrap();
+            assert_eq!(
+                annotation_matches(&value, &format!("!({annotation})")).unwrap(),
+                !positive,
+                "{annotation}"
+            );
+            assert_eq!(
+                annotation_matches(&value, &format!("!(!({annotation}))")).unwrap(),
+                positive
+            );
+        }
+    }
+    let original = Value::list(vec![n("1")]);
+    let checked = check_annotation(original.clone(), "!([String])", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (original, checked) else {
+        panic!("lists");
+    };
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+    assert!(annotation_matches(&Value::list(vec![]), "List.of(!(String))").unwrap());
+}
+
+#[test]
+fn negated_descriptors_validate_before_matching_and_bound_mixed_nesting() {
+    for value in [Value::list(vec![]), Value::Bool(false)] {
+        for annotation in [
+            "!()",
+            "!(Unknown)",
+            "!([Unknown])",
+            "List.of(!(Unknown))",
+            "!(Int))",
+            "!([Int)",
+            "!(Function.of_arity())",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut annotation = "Any".to_owned();
+    for _ in 0..128 {
+        annotation = format!("!({annotation})");
+    }
+    assert!(annotation_matches(&Value::Void, &annotation).unwrap());
+    assert!(annotation_matches(&Value::Void, &format!("!({annotation})")).is_err());
+    let nested = format!("{}Unknown{}", "List.of(!(".repeat(65), "))".repeat(65));
+    assert!(annotation_matches(&Value::list(vec![]), &nested).is_err());
+}

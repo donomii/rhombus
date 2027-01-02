@@ -690,6 +690,9 @@ impl Resolver<'_> {
             self.annotation(root, span)?;
             name = inner;
         }
+        if let Some(inner) = name.strip_prefix("!(").and_then(|s| s.strip_suffix(')')) {
+            return self.annotation(inner, span);
+        }
         if let Some(fields) = name
             .strip_prefix("List.tuple_of[")
             .or_else(|| name.strip_prefix('['))
