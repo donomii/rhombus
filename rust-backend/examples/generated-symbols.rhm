@@ -1,0 +1,37 @@
+#lang rhombus
+import "generated-symbols/support.rhm" as user
+import "generated-symbols/shadow.rhm" as shadow
+check shadow.result ~is [10, 5]
+def a = Symbol.gen()
+def b = user.make()
+check a ~is_a Symbol
+check a == b ~is #false
+check a == a ~is #true
+for (name in ["", "λ🙂", "e\u0301", "a\0b", #'name, Symbol.uninterned_from_string("u"), Symbol.unreadable_from_string("r")]):
+  def s = Symbol.gen(name)
+  check s ~is_a Symbol
+  check s == Symbol.gen(name) ~is #false
+  check to_string(s).starts_with(to_string(name)) ~is #true
+  check s == Symbol.from_string(to_string(s)) ~is #false
+  check s == Symbol.unreadable_from_string(to_string(s)) ~is #false
+  check s == Symbol.uninterned_from_string(to_string(s)) ~is #false
+  check s matches (_ :: Symbol) ~is #true
+  check user.identity(s) ~is s
+  check Keyword.from_symbol(s) ~is Keyword.from_string(to_string(s))
+  check [s] ~is [user.identity(s)]
+  check s in [s, a] ~is #true
+  check s <= s ~is #true
+  check s >= s ~is #true
+  check Box(s).snapshot() ~is Box(s).snapshot()
+check a matches #'g ~is #false
+check [].map(Symbol.gen) ~is []
+check Function.map(user.make, []) ~is []
+check ["a", #'b].map(user.make).map(fun (s): s is_a Symbol) ~is [#true, #true]
+check Symbol.gen(& []) ~is_a Symbol
+check user.make(& [#'name]) ~is_a Symbol
+check (Keyword.from_symbol compose user.make)("key") ~is_a Keyword
+check (Keyword.from_symbol compose user.make)() ~is_a Keyword
+fun use(make = user.make) :: Symbol: make()
+check use() ~is_a Symbol
+check user.tail(10000, #'tail) ~is_a Symbol
+println("native generated symbol checks passed")

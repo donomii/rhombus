@@ -1,0 +1,7 @@
+#lang rhombus
+import "support.rhm" as List
+export run
+fun run():
+  check [1] ~is_a [Int]
+  check [] ~is_a []
+  List.token

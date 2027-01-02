@@ -1,0 +1,15 @@
+#lang rhombus
+// Native Unicode 16 version-boundary checks, not a cross-version oracle.
+check Char.is_alphabetic(Char"\u1c89") ~is #true
+check Char.is_uppercase(Char"\u1c89") ~is #true
+check Char.is_lowercase(Char"\u1c8a") ~is #true
+check Char"\u1c89".downcase() ~is Char"\u1c8a"
+check Char"\u1c8a".upcase() ~is Char"\u1c89"
+for (c in [Char"\U16ea0", Char"\U16ebb"]):
+  check c.is_alphabetic() ~is #false
+  check c.is_lowercase() ~is #false
+  check c.is_uppercase() ~is #false
+  check c.general_category() ~is #'cn
+  check c.upcase() ~is c
+  check c.downcase() ~is c
+println("native Unicode 16 letter property checks passed")

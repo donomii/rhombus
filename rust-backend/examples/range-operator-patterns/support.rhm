@@ -1,0 +1,12 @@
+#lang rhombus
+export bounds
+export shadow
+fun bounds(v):
+  match v
+  | a..b: [a, b]
+  | a..=b: [a, b]
+  | a..: [a]
+  | ~else: []
+fun shadow(mutable Range):
+  def a..b = 1..3
+  [Range, a, b]

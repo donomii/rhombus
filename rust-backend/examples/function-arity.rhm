@@ -1,0 +1,37 @@
+#lang rhombus
+import "function-arity/support.rhm" as user
+check math.abs ~is_a Function.of_arity(1)
+check (math.abs is_a Function.of_arity(0, 1)) ~is #false
+check (1 is_a Function.of_arity(1)) ~is #false
+check user.unary ~is_a (Function.of_arity(1))
+check user.optional ~is_a Function.of_arity(1, 2, 3)
+check user.rest ~is_a Function.of_arity(1, 10, 100)
+check (user.rest is_a Function.of_arity(0)) ~is #false
+check String.from_int ~is_a Function.of_arity(1, ~radix)
+check String.from_int ~is_a Function.of_arity(~radix)
+check math.abs ~is_a Function.of_arity(1, 1)
+check String.join ~is_a Function.of_arity(1, 2, ~before_last)
+check String.replace ~is_a Function.of_arity(3, ~all)
+check String.trim ~is_a Function.of_arity(1, 2, ~start, ~end, ~repeat)
+check String.split ~is_a Function.of_arity(1, 2, ~trim, ~repeat)
+check List.filter ~is_a Function.of_arity(1, ~keep, ~skip)
+check (String.from_int is_a Function.of_arity(1, ~other)) ~is #false
+check (user.unary is_a Function.of_arity(1, ~radix)) ~is #false
+check (user.unary compose String.from_int) ~is_a Function.of_arity(1, ~radix)
+check (user.unary compose user.optional) ~is_a Function.of_arity(1, 2, 3)
+check user.keep(math.abs)(-3) ~is 3
+check user.choose(math.abs) ~is 7
+check user.choose(List.cons) ~is #false
+check user.tail(10000)(31, ~radix: 16) ~is "1f"
+def saved :: Function.of_arity(1) = math.abs
+check saved(-2) ~is 2
+def [f :: Function.of_arity(1)] = [saved]
+check f(-4) ~is 4
+check (saved :: Function.of_arity(1))(-5) ~is 5
+def mutable calls = 0
+fun effect(x = error("default must not run")):
+  calls := calls + 1
+  x
+check effect ~is_a Function.of_arity(0, 1)
+check calls ~is 0
+println("native function arity annotation checks passed")

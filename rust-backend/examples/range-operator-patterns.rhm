@@ -1,0 +1,46 @@
+#lang rhombus
+import "range-operator-patterns/support.rhm" as user
+def a..b = 1..4
+check [a, b] ~is [1, 4]
+def mutable low ..= high = -2..=5
+low := 0
+check [low, high] ~is [0, 5]
+def origin.. = -7..
+check origin ~is -7
+def (checked_a :: Int) .. (checked_b :: Int) :: Range = 2..5
+check [checked_a, checked_b] ~is [2, 5]
+def huge = 10 ** 400
+def [x .. y, z..] = [huge..huge + 2, huge..]
+check [x, y, z] ~is [huge, huge + 2, huge]
+check user.bounds(1..3) ~is [1, 3]
+check user.bounds(1..=3) ~is [1, 3]
+check user.bounds(1..) ~is [1]
+check user.bounds(1) ~is []
+check (0..0) matches (0..0) ~is #true
+check (0..=0) matches (0..=0) ~is #true
+check (0..=2) matches (_.._) ~is #false
+check (0..3) matches (_..=_) ~is #false
+check (0..) matches (_.._) ~is #false
+check (0..3) matches (_..) ~is #false
+check (2..) matches (_..) ~is #true
+check (1..3) !matches (0.._) ~is #true
+check (1..) matches (_..) == #true ~is #true
+check (1..) matches (_..) && #true ~is #true
+check (1..) matches (_..) :: Boolean ~is #true
+fun local(r):
+  let a..b = r
+  b - a
+check local(2..5) ~is 3
+fun defaults(a..b, result = b - a): result
+check defaults(3..8) ~is 5
+fun packed(& [n..]): n
+check packed(9..) ~is 9
+check Function.map(local, [1..3, 5..9]) ~is [2, 4]
+check (for List (a..b in [1..3, 5..9]): b - a) ~is [2, 4]
+check (for List (a.. in [1.., 2..]): a) ~is [1, 2]
+check (for fold(a..b = 0..1) (n in [1, 2, 3]): a..b + n) ~is (0..7)
+check user.shadow(9) ~is [9, 1, 3]
+fun tail(n, a..b) :: Int:
+  if n == 0 | b - a | tail(n - 1, a..b)
+check tail(10000, 1..4) ~is 3
+println("native range operator pattern checks passed")
