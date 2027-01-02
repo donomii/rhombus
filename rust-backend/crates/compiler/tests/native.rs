@@ -5775,3 +5775,72 @@ fn native_mutable_box_namespace_functions_keep_box_contracts_alias_errors_and_ar
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_accessors_preserve_functions_constructor_values_imports_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-accessors.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list accessor checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_accessors_enforce_contracts_arities_and_argument_order() {
+    for (source, expected, output) in [
+        ("List.first([])", "nonempty list", ""),
+        ("List.last(1)", "nonempty list", ""),
+        ("List.rest(\"abc\")", "nonempty list", ""),
+        ("List.rest()", "expected 1 arguments; got 0", ""),
+        (
+            "List.first(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        (
+            "Function.map(List.last, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        (
+            "def make = List\nmake.first(print(\"unreached\"))",
+            "nonempty list",
+            "",
+        ),
+        ("(List).rest(print(\"unreached\"))", "nonempty list", ""),
+        (
+            "def make = List\nfun args():\n  print(\"arg\")\n  []\nmake.first(& args(), 1)",
+            "nonempty list",
+            "arg",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

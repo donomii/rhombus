@@ -2904,10 +2904,7 @@ fn list_properties_resolve_nested_fields_calls_and_lexically_shadowed_list_prefi
         .contains("unbound"));
     assert!(check("[1].unknown").is_err());
     for source in ["List.first([1])", "List.last", "List.rest([1])"] {
-        assert!(check(source)
-            .unwrap_err()
-            .message
-            .contains("namespace form"));
+        check(source).unwrap();
     }
 }
 
@@ -3770,4 +3767,20 @@ fn box_namespace_functions_preserve_constructor_values_and_lexical_prefix_shadow
     ] {
         assert!(check(source).is_err(), "{source}");
     }
+}
+
+#[test]
+fn list_accessors_are_first_class_and_respect_constructor_grouping_and_shadows() {
+    for source in [
+        "def make = List\ndef head = List.first\nhead(make(1))\n(List.rest)([1])",
+        "fun shadow(mutable List): List.first\n(List).first([1])",
+        "Function.map(List.last, [])\nList . rest(& [[1]])",
+    ] {
+        check(source).unwrap();
+    }
+    assert!(check("List.first(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    assert!(check("List.unknown([1])").is_err());
 }

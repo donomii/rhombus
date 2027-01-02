@@ -7876,3 +7876,51 @@ fn box_namespace_callback_arities_and_box_only_contracts_validate_empty_inputs()
         );
     }
 }
+
+#[test]
+fn list_accessors_preserve_elements_enforce_nonempty_lists_and_keep_constructor_scope() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let constructor = rt.get(env, "List", SITE).unwrap();
+    assert!(constructor.equals(&Value::Builtin("List")));
+    assert!(rt.member(constructor, "first", SITE).is_err());
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    for name in ["first", "last", "rest"] {
+        let f = rt.member(prefix.clone(), name, SITE).unwrap();
+        let result = rt
+            .call(f.clone(), vec![Value::list(vec![cell.clone()])], SITE)
+            .unwrap();
+        if name == "rest" {
+            assert!(result.equals(&Value::list(vec![])));
+        } else {
+            assert!(result.equals(&cell));
+        }
+        for value in [Value::list(vec![]), n("1"), prefix.clone()] {
+            assert!(rt
+                .call(f.clone(), vec![value], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("nonempty list"));
+        }
+        assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![f, Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+    }
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    assert!(rt.get_member_prefix(shadow, "List", SITE).is_err());
+    rt.initialize(shadow, "List", cell.clone());
+    let child = rt.scope(Some(shadow));
+    assert!(rt
+        .get_member_prefix(child, "List", SITE)
+        .unwrap()
+        .equals(&cell));
+}

@@ -388,13 +388,12 @@ impl Resolver<'_> {
         {
             return Ok(false);
         }
-        // Grouping turns Box into the constructor value, not a namespace
+        // Grouping turns Box or List into the constructor value, not a namespace
         // prefix. Parenthesized names keep a wider span in the current AST.
-        if prefix == "Box" && receiver.span.end - receiver.span.start != prefix.len() {
+        if matches!(prefix.as_str(), "Box" | "List")
+            && receiver.span.end - receiver.span.start != prefix.len()
+        {
             return Ok(false);
-        }
-        if prefix == "List" && LIST_PROPERTIES.contains(&member) {
-            return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member} on a nonempty list value")));
         }
         if prefix == "List" && matches!(member, "contains" | "index" | "remove") {
             return Err(Diagnostic::new(span, format!("List.{member} namespace form is not implemented; use list.{member}(...) on a list value")));
@@ -406,6 +405,7 @@ impl Resolver<'_> {
             return Err(Diagnostic::new(span, "List namespace callback forms are not implemented; use Function.map or Function.for_each with List as a callback for function iteration"));
         }
         let supported = match prefix.as_str() {
+            "List" => LIST_PROPERTIES.contains(&member),
             "math" => matches!(
                 member,
                 "sum"

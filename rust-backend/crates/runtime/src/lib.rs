@@ -266,6 +266,9 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "Box"
+                | "List.first"
+                | "List.last"
+                | "List.rest"
                 | "Box.copy"
                 | "Box.snapshot"
                 | "error"
@@ -462,6 +465,7 @@ pub struct Runtime<'a> {
     native_symbol: Value,
     native_keyword: Value,
     native_box: Value,
+    native_list: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -472,6 +476,11 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
+            native_list: Value::native_namespace(&[
+                ("first", "List.first"),
+                ("last", "List.last"),
+                ("rest", "List.rest"),
+            ]),
             native_box: Value::native_namespace(&[
                 ("value", "Box.value"),
                 ("copy", "Box.copy"),
@@ -596,13 +605,16 @@ impl<'a> Runtime<'a> {
             .ok_or_else(|| Error::new("module dependency is not initialized"))
     }
     /// Only a syntactic member prefix uses this lookup. Bare/aliased Box
-    /// values still use get() and remain constructor callbacks.
+    /// and List values still use get() and remain constructor callbacks.
     pub fn get_member_prefix(&self, env: EnvId, name: &str, site: Site) -> Result<Value> {
-        if name == "Box" && self.find(env, name).is_none() {
-            Ok(self.native_box.clone())
-        } else {
-            self.get(env, name, site)
+        if self.find(env, name).is_none() {
+            match name {
+                "Box" => return Ok(self.native_box.clone()),
+                "List" => return Ok(self.native_list.clone()),
+                _ => {}
+            }
         }
+        self.get(env, name, site)
     }
     /// Resolve an exported call target; generated lowering chooses its order
     /// relative to argument evaluation. Other receivers use the method path.
@@ -862,6 +874,13 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "List.first" | "List.last" | "List.rest" => {
+                arity(&args, 1)?;
+                if !matches!(args[0], Value::List(_)) {
+                    return Err(Error::new("list property expected a nonempty list"));
+                }
+                self.member(args.into_iter().next().unwrap(), &name[5..], site)
+            }
             "Box" => {
                 arity(&args, 1)?;
                 Ok(Value::Box(BoxValue::new(
