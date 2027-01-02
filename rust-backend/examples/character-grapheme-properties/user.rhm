@@ -1,0 +1,3 @@
+#lang rhombus
+fun grapheme_break_property(x): x + 1
+export grapheme_break_property

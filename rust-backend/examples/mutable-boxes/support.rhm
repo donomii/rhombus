@@ -1,0 +1,9 @@
+#lang rhombus
+def shared = Box(1)
+fun replace(b :: Box, x):
+  b.value := x
+  b
+fun tail(n, b :: MutableBox) :: Box: if n == 0 | b | tail(n - 1, b)
+export shared
+export replace
+export tail

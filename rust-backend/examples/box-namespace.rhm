@@ -1,0 +1,47 @@
+#lang rhombus
+import "box-namespace/support.rhm" as user
+import "box-namespace/shadow-test.rhm" as shadow
+check shadow.ok ~is #true
+def cell = user.make(1)
+check Box.value(cell) ~is 1
+check Box.value(cell, 2) ~is #void
+check user.get_or_set(cell) ~is 2
+check (Box.value)(cell) ~is 2
+check Box . value(cell) ~is 2
+check Box.snapshot(cell) ~is cell.snapshot()
+def frozen = user.freeze(cell)
+check frozen ~is_a ImmutableBox
+check user.copy(frozen) ~is_a MutableBox
+check user.tail(10000, cell) ~is frozen
+check user.get_or_set(& [cell, 3]) ~is #void
+check Box.value(& [], cell) ~is 3
+check Function.map(Box.value, [cell, frozen]) ~is [3, 2]
+check Function.map(Box.value, [cell], [4]) ~is [#void]
+check cell.value ~is 4
+def copies = Function.map(Box.copy, [cell, frozen])
+check copies.first ~is_a MutableBox
+check copies.last ~is_a MutableBox
+check copies.first == cell ~is #false
+def snapshots = Function.map(Box.snapshot, [cell, frozen])
+check snapshots.first ~is_a ImmutableBox
+check snapshots.last ~is frozen
+check Function.map(Box.value, [], []) ~is []
+fun field(mutable Box): Box.value
+check field(cell) ~is 4
+def ctor = Box
+def first = ctor(fun (xs, extra): xs.first + extra + 1)
+def second = ctor(fun (xs, extra): xs.first + extra + 10)
+fun orders(mutable Box):
+  fun change():
+    Box := second
+    [5]
+  fun change_args():
+    Box := second
+    [[5]]
+  check Box.value(change(), 0) ~is 6
+  Box := first
+  check Box.value(& change_args(), 0) ~is 15
+  Box := first
+  check Box.value(& [[5], 0]) ~is 6
+orders(first)
+println("native box namespace checks passed")

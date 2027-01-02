@@ -1,0 +1,4 @@
+#lang rhombus
+import "support.rhm" as String
+fun convert(n): String.from_int(n, ~radix: 16)
+export convert

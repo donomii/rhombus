@@ -1,0 +1,11 @@
+#lang rhombus
+export keep
+export tail
+export choose
+fun keep(xs :: List.of(Int)) :: List.of(Int): xs
+fun tail(n, xs) :: NonemptyList.of(List.of(Int)):
+  if n == 0 | xs | tail(n - 1, xs)
+fun choose(xs):
+  match xs
+  | [part :: NonemptyList.of(Int)]: part[0]
+  | _: #false

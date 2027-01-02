@@ -1,0 +1,11 @@
+#lang rhombus
+def make = Box
+def get_or_set = Box.value
+def copy = Box.copy
+def freeze = Box.snapshot
+fun tail(n, b) :: ImmutableBox: if n == 0 | Box.snapshot(b) | tail(n - 1, b)
+export make
+export get_or_set
+export copy
+export freeze
+export tail
