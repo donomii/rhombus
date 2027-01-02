@@ -1,0 +1,3 @@
+#lang rhombus
+fun general_category(x): x + 1
+export general_category

@@ -254,7 +254,10 @@ impl Lexer<'_> {
                     self.emit(Kind::Colon, span);
                 }
                 '.' if self.starts("...") => {
-                    return Err(Diagnostic::new(span, "unsupported character \".\" in the Rust frontend; repetitions are not implemented"));
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    self.emit(Kind::Op("...".into()), span);
                 }
                 '.' if !self.starts("..") && !self.numeric_comparison() => {
                     self.advance();
