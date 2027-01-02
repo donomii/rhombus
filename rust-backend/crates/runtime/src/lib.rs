@@ -267,6 +267,8 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "Box"
+                | "List.iota"
+                | "List.to_list"
                 | "List.length"
                 | "List.reverse"
                 | "List.to_sequence"
@@ -323,7 +325,8 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "List.map"
+                "List.cons"
+                | "List.map"
                 | "List.for_each"
                 | "List.find"
                 | "List.find_index"
@@ -494,6 +497,9 @@ impl<'a> Runtime<'a> {
             compositions: vec![],
             modules: vec![],
             native_list: Value::native_namespace(&[
+                ("cons", "List.cons"),
+                ("iota", "List.iota"),
+                ("to_list", "List.to_list"),
                 ("map", "List.map"),
                 ("for_each", "List.for_each"),
                 ("find", "List.find"),
@@ -914,12 +920,32 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "List.cons" => {
+                arity(&args, 2)?;
+                args[1].as_list()?;
+                self.method(
+                    args[1].clone(),
+                    "insert",
+                    vec![Value::Number(Number::integer(0)), args[0].clone()],
+                    site,
+                )
+            }
+            "List.iota" => {
+                arity(&args, 1)?;
+                if !annotation_matches(&args[0], "Nat")? {
+                    return Err(Error::new("List.iota expected a nonnegative exact integer"));
+                }
+                // Reuse exact-length validation and the eager range allocation
+                // budget before reserving storage or enumerating any elements.
+                let range = range::Range::new(&Value::Number(Number::integer(0)), &args[0], false)?;
+                Ok(Value::list(range.to_list()?))
+            }
             "List.append" => self.method(Value::list(vec![]), "append", args, site),
             "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
             | "List.index" | "List.remove" | "List.sort" | "List.length" | "List.get"
             | "List.set" | "List.add" | "List.insert" | "List.delete" | "List.reverse"
             | "List.take" | "List.take_last" | "List.drop" | "List.drop_last" | "List.sublist"
-            | "List.slice" | "List.to_sequence" => {
+            | "List.slice" | "List.to_list" | "List.to_sequence" => {
                 // Check namespace arity before removing its explicit receiver.
                 let (required, maximum) = Value::Builtin(name).positional_arity().unwrap();
                 check_arity(&args, required, maximum)?;
@@ -1310,6 +1336,11 @@ impl<'a> Runtime<'a> {
             return result;
         }
         match name {
+            "to_list" => {
+                arity(&args, 0)?;
+                receiver.as_list()?;
+                Ok(receiver)
+            }
             "to_sequence" => {
                 arity(&args, 0)?;
                 let Value::List(values) = receiver else {

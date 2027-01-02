@@ -3702,8 +3702,8 @@ existing allocation behavior: length/get are constant time, sequence wrapping is
 constant time, and structural copies/concatenation are linear in copied elements.
 No persistent-tree performance or additional allocation budget is promised.
 
-`List.cons`, `List.iota`, `List.to_list`, filter/partition operations, mutable
-lists, general binding patterns and static method information remain gaps.
+Filter/partition operations, mutable lists, general binding patterns and static
+method information remain gaps. List builders/conversion are described below.
 Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
 [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 available under the component MIT/Apache-2.0 dual license. No source copied;
@@ -3745,3 +3745,31 @@ also gaps. Shared fixture: `examples/list-namespace-callbacks.rhm`.
 Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
 under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
 or Racket build/runtime path.
+
+
+### List builders and identity conversion
+
+`List.cons(element, list)` prepends an element to an immutable list. It is a
+binary first-class function; the result is a new vector retaining the original
+element handles, and the source list is unchanged. Construction takes linear
+time/storage in the source list length. This is the function form only; the
+`List.cons` binding pattern and persistent tree representation remain unsupported.
+
+`List.iota(count)` is a unary first-class function producing exact integers from
+zero up to count (exclusive). Count must be an exact nonnegative integer;
+inexact integral numbers are rejected. It reuses the eager range builder, which
+checks the exact length against the existing 1,000,000-element limit before
+allocation or enumeration, including counts too large for a machine index.
+This is an explicit native resource limit, not a public language restriction.
+Construction takes linear time/storage, with fallible vector reservation.
+
+`List.to_list(list)` and `list.to_list()` return the same immutable list storage
+without copying, in constant time. The namespace function requires a List even
+though the existing string/range receiver methods also support `to_list`.
+This does not implement the general Listable protocol or add mutable collections.
+
+Saved/exported functions, callbacks, positional splices, checked tail transfers,
+and lexical/import shadows follow the other List namespace rules. Shared fixture:
+`examples/list-builders.rhm`. Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
+or Racket build/runtime execution path.

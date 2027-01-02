@@ -400,7 +400,10 @@ impl Resolver<'_> {
                 LIST_PROPERTIES.contains(&member)
                     || matches!(
                         member,
-                        "map"
+                        "cons"
+                            | "iota"
+                            | "to_list"
+                            | "map"
                             | "for_each"
                             | "find"
                             | "find_index"

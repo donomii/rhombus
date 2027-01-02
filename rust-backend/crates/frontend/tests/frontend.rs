@@ -3802,7 +3802,7 @@ fn list_namespace_operations_resolve_saved_functions_splices_shadows_and_argumen
         "fun f(mutable List): List.length()\n(List).length()\nFunction.map(List.set, [], [], [])",
     )
     .unwrap();
-    assert!(check("List.to_list([])").is_err());
+    check("List.to_list([])").unwrap();
 }
 
 #[test]
@@ -3826,4 +3826,22 @@ fn list_namespace_callbacks_search_and_sort_resolve_values_and_actual_arguments(
     check("List.map([1], math.sum)\nList.for_each([1], println)\nfun f(mutable List): List.map(math.abs)").unwrap();
     assert!(check("List.filter([])").is_err());
     assert!(check("List.partition([], math.abs)").is_err());
+}
+
+#[test]
+fn list_builders_resolve_saved_functions_arguments_and_lexical_shadows() {
+    for source in [
+        "def cons = List.cons\ndef iota = List.iota\ndef same = List.to_list\ncons(1, iota(2)).to_list()\nsame([1])",
+        "Function.map(List.cons, [], [])\nFunction.map(List.iota, [])\n(List.to_list)([])\nList . iota(& [2])",
+        "fun f(mutable List): List.to_list()\nimport \"user.rhm\" as List\nList.cons(1, [])",
+    ] { check(source).unwrap(); }
+    for source in [
+        "List.cons(missing, [])",
+        "List.cons(1, missing)",
+        "List.iota(missing)",
+        "List.to_list(missing)",
+    ] {
+        assert!(check(source).unwrap_err().message.contains("unbound"));
+    }
+    assert!(check("List.copy([])").is_err());
 }

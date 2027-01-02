@@ -497,3 +497,23 @@ fn list_namespace_callbacks_respect_imported_shadows_and_validate_callback_expor
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn list_builders_validate_shadow_exports_and_actual_constructor_arguments() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun iota(n): [n]\nexport iota").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.iota(1)").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.cons(1, [])",
+        "import \"user.rhm\" as List\nwhen #false | List.to_list([])",
+        "import \"user.rhm\" as user\nwhen #false | List.cons(1, user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}

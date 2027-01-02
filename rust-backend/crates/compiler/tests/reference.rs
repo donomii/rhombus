@@ -106,6 +106,7 @@ fn native_output_matches_the_public_reference() {
         "list-accessors",
         "list-namespace",
         "list-namespace-callbacks",
+        "list-builders",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

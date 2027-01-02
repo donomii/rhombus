@@ -5972,3 +5972,74 @@ fn native_list_namespace_callbacks_reject_bad_contracts_and_preserve_failure_eff
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_builders_preserve_imports_callbacks_identity_conversions_and_tail_calls() {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/list-builders.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native list builder checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_builders_reject_bad_counts_receivers_arities_and_retain_argument_effects() {
+    for (source, expected, output) in [
+        (
+            "List.cons(print(\"a\"), print(\"b\"))",
+            "expected a list",
+            "ab",
+        ),
+        ("List.cons()", "expected 2 arguments; got 0", ""),
+        ("List.iota(-1)", "nonnegative exact integer", ""),
+        ("List.iota(3.0)", "nonnegative exact integer", ""),
+        ("List.iota(1000001)", "1000000 elements", ""),
+        (
+            "List.iota(999999999999999999999999999999999999)",
+            "1000000 elements",
+            "",
+        ),
+        (
+            "List.iota(print(\"a\"), print(\"b\"))",
+            "expected 1 arguments; got 2",
+            "ab",
+        ),
+        ("List.to_list(\"abc\")", "expected a list", ""),
+        ("List.to_list(0..3)", "expected a list", ""),
+        (
+            "Function.map(List.iota, [], [])",
+            "function accepting 2 arguments",
+            "",
+        ),
+        ("(List).to_list()", "expected a list", ""),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
