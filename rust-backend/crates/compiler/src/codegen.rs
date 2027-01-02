@@ -156,6 +156,57 @@ impl Generator {
         probe: bool,
     ) {
         match &pattern.kind {
+            PatternKind::Annotated {
+                pattern,
+                annotation,
+            } => {
+                if probe {
+                    let checked = self.temp();
+                    writeln!(out, "let {checked} = {value};").unwrap();
+                    writeln!(out, "if !annotation_matches(&{checked}, {:?}).map_err(|e| e.at({}))? {{ return Ok(None); }}", annotation.name, self.site(annotation.span)).unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                } else {
+                    let checked = self.temp();
+                    writeln!(
+                        out,
+                        "let {checked} = check_annotation({value}, {:?}, {})?;",
+                        annotation.name,
+                        self.site(annotation.span)
+                    )
+                    .unwrap();
+                    self.pattern_checks(pattern, checked, out, bindings, probe);
+                }
+            }
+            PatternKind::Range { kind, elements, .. } => {
+                let parts = self.temp();
+                if probe {
+                    writeln!(out, "let Some({parts}) = range::try_destructure_range(&({value}), range::RangePatternKind::{kind:?}) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(out, "let {parts} = range::destructure_range({value}, range::RangePatternKind::{kind:?}, {})?;", self.site(pattern.span)).unwrap();
+                }
+                for (index, element) in elements.iter().enumerate() {
+                    let field = self.temp();
+                    writeln!(out, "let {field} = {parts}[{index}].clone();").unwrap();
+                    self.pattern_checks(element, field, out, bindings, probe);
+                }
+            }
+            PatternKind::Box(inner_pattern) => {
+                let inner = self.temp();
+                if probe {
+                    writeln!(out, "let Some({inner}) = try_destructure_box(&({value})) else {{ return Ok(None); }};").unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "let {inner} = destructure_box({value}, {})?;",
+                        self.site(pattern.span)
+                    )
+                    .unwrap();
+                }
+                self.pattern_checks(inner_pattern, inner, out, bindings, probe);
+            }
+            PatternKind::QualifiedList(pattern) => {
+                self.pattern_checks(pattern, value, out, bindings, probe)
+            }
             PatternKind::Name { name, mutable } => bindings.push((name.clone(), *mutable, value)),
             PatternKind::Discard => {}
             PatternKind::Literal(literal) => {
@@ -671,11 +722,13 @@ impl Generator {
         writeln!(code, "{last}\n}}").unwrap();
         code
     }
-    /// A direct Box prefix can name its namespace while ordinary Box values
+    /// Direct Box/List prefixes can name namespaces while ordinary values
     /// remain constructor functions. Runtime lookup preserves lexical shadows.
     fn member_receiver(&mut self, receiver: &Expr, out: &mut String) -> String {
         if let ExprKind::Name(name) = &receiver.kind {
-            if name == "Box" && receiver.span.end - receiver.span.start == name.len() {
+            if matches!(name.as_str(), "Box" | "List")
+                && receiver.span.end - receiver.span.start == name.len()
+            {
                 let value = self.temp();
                 writeln!(
                     out,

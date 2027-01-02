@@ -103,6 +103,15 @@ fn native_output_matches_the_public_reference() {
         "mutable-boxes",
         "box-snapshots",
         "box-namespace",
+        "list-accessors",
+        "list-namespace",
+        "list-namespace-callbacks",
+        "list-builders",
+        "list-cons-patterns",
+        "box-patterns",
+        "nested-pattern-annotations",
+        "range-patterns",
+        "range-operator-patterns",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(

@@ -7876,3 +7876,571 @@ fn box_namespace_callback_arities_and_box_only_contracts_validate_empty_inputs()
         );
     }
 }
+
+#[test]
+fn list_accessors_preserve_elements_enforce_nonempty_lists_and_keep_constructor_scope() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let constructor = rt.get(env, "List", SITE).unwrap();
+    assert!(constructor.equals(&Value::Builtin("List")));
+    assert!(rt.member(constructor, "first", SITE).is_err());
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    for name in ["first", "last", "rest"] {
+        let f = rt.member(prefix.clone(), name, SITE).unwrap();
+        let result = rt
+            .call(f.clone(), vec![Value::list(vec![cell.clone()])], SITE)
+            .unwrap();
+        if name == "rest" {
+            assert!(result.equals(&Value::list(vec![])));
+        } else {
+            assert!(result.equals(&cell));
+        }
+        for value in [Value::list(vec![]), n("1"), prefix.clone()] {
+            assert!(rt
+                .call(f.clone(), vec![value], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("nonempty list"));
+        }
+        assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        assert!(rt
+            .call(
+                Value::Builtin("Function.map"),
+                vec![f, Value::list(vec![]), Value::list(vec![])],
+                SITE
+            )
+            .is_err());
+    }
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    assert!(rt.get_member_prefix(shadow, "List", SITE).is_err());
+    rt.initialize(shadow, "List", cell.clone());
+    let child = rt.scope(Some(shadow));
+    assert!(rt
+        .get_member_prefix(child, "List", SITE)
+        .unwrap()
+        .equals(&cell));
+}
+
+#[test]
+fn list_namespace_operations_reuse_list_semantics_and_reject_nonlist_receivers() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let xs = Value::list(vec![n("1"), n("2"), n("3")]);
+    for (name, args, expected) in [
+        ("length", vec![], "3"),
+        ("get", vec![n("1")], "2"),
+        ("set", vec![n("1"), n("9")], "[1, 9, 3]"),
+        ("add", vec![n("9")], "[1, 2, 3, 9]"),
+        ("insert", vec![n("3"), n("9")], "[1, 2, 3, 9]"),
+        ("delete", vec![n("1")], "[1, 3]"),
+        ("reverse", vec![], "[3, 2, 1]"),
+        ("take", vec![n("2")], "[1, 2]"),
+        ("take_last", vec![n("2")], "[2, 3]"),
+        ("drop", vec![n("2")], "[3]"),
+        ("drop_last", vec![n("2")], "[1]"),
+        ("sublist", vec![n("1"), n("3")], "[2, 3]"),
+        ("slice", vec![n("-2")], "[2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![xs.clone()];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        // Namespace receiver contracts precede generic string/module dispatch.
+        for invalid in [Value::string("abc"), n("1"), namespace.clone()] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+    }
+    assert_eq!(xs.to_string(), "[1, 2, 3]");
+    let append = rt.member(namespace.clone(), "append", SITE).unwrap();
+    assert_eq!(
+        rt.call(append.clone(), vec![], SITE).unwrap().to_string(),
+        "[]"
+    );
+    assert_eq!(
+        rt.call(append.clone(), vec![xs.clone(), xs.clone()], SITE)
+            .unwrap()
+            .to_string(),
+        "[1, 2, 3, 1, 2, 3]"
+    );
+    assert!(rt
+        .call(append, vec![xs, Value::string("bad")], SITE)
+        .is_err());
+    let to_sequence = rt.member(namespace.clone(), "to_sequence", SITE).unwrap();
+    assert!(matches!(
+        rt.call(to_sequence.clone(), vec![Value::list(vec![])], SITE)
+            .unwrap(),
+        Value::ListSequence(_)
+    ));
+    for invalid in [Value::string("abc"), namespace] {
+        assert!(rt.call(to_sequence.clone(), vec![invalid], SITE).is_err());
+    }
+}
+
+#[test]
+fn list_namespace_callback_arities_cover_empty_inputs_without_invoking_the_function() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("length", 1, 1),
+        ("reverse", 1, 1),
+        ("to_sequence", 1, 1),
+        ("get", 2, 2),
+        ("add", 2, 2),
+        ("delete", 2, 2),
+        ("take", 2, 2),
+        ("take_last", 2, 2),
+        ("drop", 2, 2),
+        ("drop_last", 2, 2),
+        ("set", 3, 3),
+        ("insert", 3, 3),
+        ("sublist", 2, 3),
+        ("slice", 2, 3),
+        ("append", 0, usize::MAX),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            let result = rt.call(Value::Builtin("Function.map"), args, SITE);
+            assert_eq!(
+                result.is_ok(),
+                count >= min && count <= max,
+                "{name}, {count}"
+            );
+        }
+        if min > 0 {
+            assert!(rt.call(f.clone(), vec![], SITE).is_err());
+        }
+        if max != usize::MAX {
+            assert!(rt
+                .call(f, vec![Value::Void; max + 1], SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("arguments"));
+        }
+    }
+}
+
+#[test]
+fn list_namespace_callbacks_validate_empty_inputs_and_keep_receiver_types_strict() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, args, expected) in [
+        ("map", vec![Value::Builtin("math.abs")], "[]"),
+        ("for_each", vec![Value::Builtin("math.abs")], "#void"),
+        ("find", vec![Value::Builtin("math.abs")], "#false"),
+        ("find_index", vec![Value::Builtin("math.abs")], "#false"),
+        ("sort", vec![Value::Builtin("math.less")], "[]"),
+        (
+            "contains",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        (
+            "index",
+            vec![n("1"), Value::Builtin("math.equal")],
+            "#false",
+        ),
+        ("remove", vec![n("1")], "[]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![])];
+        supplied.extend(args.clone());
+        assert_eq!(
+            rt.call(f.clone(), supplied, SITE).unwrap().to_string(),
+            expected
+        );
+        for invalid in [
+            Value::string("abc"),
+            namespace.clone(),
+            Value::Builtin("List"),
+        ] {
+            let mut supplied = vec![invalid];
+            supplied.extend(args.clone());
+            assert!(rt
+                .call(f.clone(), supplied, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a list"));
+        }
+        if name != "remove" {
+            let mut invalid = vec![Value::list(vec![])];
+            if matches!(name, "contains" | "index") {
+                invalid.push(n("1"));
+            }
+            invalid.push(n("1"));
+            assert!(rt
+                .call(f, invalid, SITE)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a function"));
+        }
+    }
+    for (name, args, expected) in [
+        ("contains", vec![n("2")], "#true"),
+        ("contains", vec![n("2.0")], "#false"),
+        ("index", vec![n("2.0"), Value::Builtin("math.equal")], "1"),
+        ("remove", vec![n("2")], "[1, 3, 2]"),
+        ("sort", vec![], "[1, 2, 2, 3]"),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let mut supplied = vec![Value::list(vec![n("1"), n("2"), n("3"), n("2")])];
+        supplied.extend(args);
+        assert_eq!(rt.call(f, supplied, SITE).unwrap().to_string(), expected);
+    }
+}
+
+#[test]
+fn list_namespace_search_callback_arities_are_checked_even_without_elements() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get_member_prefix(env, "List", SITE).unwrap();
+    for (name, min, max) in [
+        ("map", 2, 2),
+        ("for_each", 2, 2),
+        ("find", 2, 2),
+        ("find_index", 2, 2),
+        ("remove", 2, 2),
+        ("contains", 2, 3),
+        ("index", 2, 3),
+        ("sort", 1, 2),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        for count in 1..=4 {
+            let mut args = vec![f.clone()];
+            args.extend((0..count).map(|_| Value::list(vec![])));
+            assert_eq!(
+                rt.call(Value::Builtin("Function.map"), args, SITE).is_ok(),
+                count >= min && count <= max,
+                "{name}: {count}"
+            );
+        }
+    }
+    for (name, mut args) in [
+        ("map", vec![]),
+        ("for_each", vec![]),
+        ("find", vec![]),
+        ("find_index", vec![]),
+        ("sort", vec![]),
+        ("contains", vec![n("1")]),
+        ("index", vec![n("1")]),
+    ] {
+        let f = rt.member(namespace.clone(), name, SITE).unwrap();
+        let wrong_arity = if matches!(name, "map" | "for_each" | "find" | "find_index") {
+            "math.expt"
+        } else {
+            "math.abs"
+        };
+        args.insert(0, Value::list(vec![]));
+        args.push(Value::Builtin(wrong_arity));
+        assert!(rt
+            .call(f, args, SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("function accepting"));
+    }
+}
+
+#[test]
+fn list_builders_preserve_element_handles_and_to_list_preserves_the_original_storage() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let cons = rt.member(prefix.clone(), "cons", SITE).unwrap();
+    let same = rt.member(prefix.clone(), "to_list", SITE).unwrap();
+    let cell = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let source = Value::list(vec![cell.clone(), n("2")]);
+    let result = rt
+        .call(cons.clone(), vec![cell.clone(), source.clone()], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 3);
+    assert!(items[0].equals(&cell));
+    assert!(items[1].equals(&cell));
+    assert!(items[2].equals(&n("2")));
+    for result in [
+        rt.call(same.clone(), vec![source.clone()], SITE).unwrap(),
+        rt.method(source.clone(), "to_list", vec![], SITE).unwrap(),
+    ] {
+        let (Value::List(original), Value::List(result)) = (&source, result) else {
+            panic!()
+        };
+        assert_eq!(original.len(), 2);
+        assert!(Rc::ptr_eq(original, &result));
+    }
+    // Exported methods must not turn a module into a valid List receiver.
+    rt.declare(env, "insert", false);
+    rt.initialize(env, "insert", Value::Builtin("Function.pass"));
+    let module = Value::module(env, vec!["insert".to_owned()]);
+    for invalid in [Value::string("abc"), n("1"), module, prefix] {
+        assert!(rt
+            .call(cons.clone(), vec![cell.clone(), invalid.clone()], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("expected a list"));
+        assert!(rt.call(same.clone(), vec![invalid], SITE).is_err());
+    }
+    assert!(rt.call(cons.clone(), vec![], SITE).is_err());
+    assert!(rt.call(same.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![cons, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![same, Value::list(vec![]), Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn list_iota_checks_exact_naturals_and_the_eager_budget_before_enumerating() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    for (count, expected) in [("0", "[]"), ("1", "[0]"), ("6/2", "[0, 1, 2]")] {
+        assert_eq!(
+            rt.call(Value::Builtin("List.iota"), vec![n(count)], SITE)
+                .unwrap()
+                .to_string(),
+            expected
+        );
+    }
+    let result = rt
+        .call(Value::Builtin("List.iota"), vec![n("1024")], SITE)
+        .unwrap();
+    let Value::List(items) = result else { panic!() };
+    assert_eq!(items.len(), 1024);
+    for (i, item) in items.iter().enumerate() {
+        assert!(item.equals(&Value::Number(number::Number::integer(i))));
+    }
+    for invalid in [
+        n("-1"),
+        n("3.0"),
+        n("1/2"),
+        n("#inf"),
+        n("#nan"),
+        Value::Bool(false),
+        Value::string("3"),
+    ] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![invalid], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("nonnegative exact integer"));
+    }
+    for count in [n("1000001"), n(&"9".repeat(4096))] {
+        assert!(rt
+            .call(Value::Builtin("List.iota"), vec![count], SITE)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("1000000 elements"));
+    }
+    assert!(rt.call(Value::Builtin("List.iota"), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![
+                Value::Builtin("List.iota"),
+                Value::list(vec![]),
+                Value::list(vec![])
+            ],
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn list_empty_namespace_constant_is_an_immutable_list_value_and_respects_shadows() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let prefix = rt.get_member_prefix(env, "List", SITE).unwrap();
+    let empty = rt.member(prefix.clone(), "empty", SITE).unwrap();
+    assert!(empty.equals(&Value::list(vec![])));
+    assert!(annotation_matches(&empty, "List").unwrap());
+    assert!(!annotation_matches(&empty, "NonemptyList").unwrap());
+    let again = rt.member(prefix, "empty", SITE).unwrap();
+    let (Value::List(a), Value::List(b)) = (&empty, again) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    assert!(rt.call(empty.clone(), vec![], SITE).is_err());
+    assert!(rt
+        .call(
+            Value::Builtin("Function.map"),
+            vec![empty, Value::list(vec![])],
+            SITE
+        )
+        .is_err());
+    let shadow = rt.scope(Some(env));
+    rt.declare(shadow, "List", false);
+    rt.initialize(shadow, "List", Value::list(vec![n("9")]));
+    assert!(rt
+        .member(
+            rt.get_member_prefix(shadow, "List", SITE).unwrap(),
+            "empty",
+            SITE
+        )
+        .is_err());
+}
+
+#[test]
+fn box_destructuring_snapshots_both_cell_kinds_without_holding_a_borrow() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let child = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![child.clone()], SITE)
+        .unwrap();
+    let frozen = rt.method(cell.clone(), "snapshot", vec![], SITE).unwrap();
+    for candidate in [cell.clone(), frozen.clone()] {
+        assert!(try_destructure_box(&candidate).unwrap().equals(&child));
+        assert!(destructure_box(candidate, SITE).unwrap().equals(&child));
+    }
+    let extracted = try_destructure_box(&cell).unwrap();
+    rt.assign_box(cell.clone(), n("2"), SITE).unwrap();
+    assert!(extracted.equals(&child));
+    assert!(try_destructure_box(&cell).unwrap().equals(&n("2")));
+    assert!(try_destructure_box(&frozen).unwrap().equals(&child));
+    rt.assign_box(child.clone(), n("9"), SITE).unwrap();
+    assert!(try_destructure_box(&extracted).unwrap().equals(&n("9")));
+    // A finite nested pattern can follow a cyclic cell without retained borrows.
+    rt.assign_box(cell.clone(), cell.clone(), SITE).unwrap();
+    let inner = try_destructure_box(&cell).unwrap();
+    assert!(try_destructure_box(&inner).unwrap().equals(&cell));
+    rt.assign_box(cell, Value::Void, SITE).unwrap();
+}
+
+#[test]
+fn box_destructuring_rejects_other_values_and_preserves_field_storage_and_error_sites() {
+    use std::rc::Rc;
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let module = Value::module(env, vec!["value".to_owned()]);
+    rt.declare(env, "value", false);
+    rt.initialize(env, "value", n("1"));
+    for invalid in [Value::Void, n("1"), Value::list(vec![]), module] {
+        assert!(try_destructure_box(&invalid).is_none());
+        assert_eq!(
+            destructure_box(invalid, SITE).err().unwrap().to_string(),
+            "unit.rhm:3:7: binding pattern expected a box"
+        );
+    }
+    let list = Value::list(vec![n("1")]);
+    let cell = rt
+        .call(Value::Builtin("Box"), vec![list.clone()], SITE)
+        .unwrap();
+    let extracted = try_destructure_box(&cell).unwrap();
+    let (Value::List(a), Value::List(b)) = (&list, extracted) else {
+        panic!()
+    };
+    assert!(Rc::ptr_eq(a, &b));
+    let empty_field = rt
+        .call(Value::Builtin("Box"), vec![Value::Void], SITE)
+        .unwrap();
+    assert!(matches!(
+        try_destructure_box(&empty_field),
+        Some(Value::Void)
+    ));
+}
+
+#[test]
+fn range_pattern_fields_preserve_exact_bounds_shapes_and_empty_positions_without_iteration() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let huge = n(&format!("1{}", "0".repeat(400)));
+    let end = binary("+", huge.clone(), n("2"), SITE).unwrap();
+    for (operator, kind, other) in [
+        ("..", FromTo, FromToInclusive),
+        ("..=", FromToInclusive, FromTo),
+    ] {
+        for (a, b) in [
+            (huge.clone(), end.clone()),
+            (n("0"), huge.clone()),
+            (n("9"), n("9")),
+        ] {
+            let value = binary(operator, a.clone(), b.clone(), SITE).unwrap();
+            let fields = try_destructure_range(&value, kind).unwrap();
+            assert_eq!(fields.len(), 2);
+            assert!(fields[0].equals(&a) && fields[1].equals(&b));
+            assert!(try_destructure_range(&value, other).is_none());
+            assert!(try_destructure_range(&value, From).is_none());
+            assert_eq!(destructure_range(value, kind, SITE).unwrap().len(), 2);
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let value = rt
+        .call(Value::Builtin("Range.from"), vec![huge.clone()], SITE)
+        .unwrap();
+    let fields = try_destructure_range(&value, From).unwrap();
+    assert_eq!(fields.len(), 1);
+    assert!(fields[0].equals(&huge));
+    assert!(try_destructure_range(&value, FromTo).is_none());
+    assert!(try_destructure_range(&value, FromToInclusive).is_none());
+}
+
+#[test]
+fn range_pattern_mismatches_reject_nonranges_sequences_and_namespace_impostors_with_sites() {
+    use range::{destructure_range, try_destructure_range, RangePatternKind::*};
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    let namespace = rt.get(env, "Range", SITE).unwrap();
+    let range = binary("..", n("1"), n("3"), SITE).unwrap();
+    let sequence = rt.method(range, "to_sequence", vec![], SITE).unwrap();
+    for value in [
+        Value::Void,
+        n("1"),
+        Value::list(vec![n("1"), n("3")]),
+        namespace,
+        sequence,
+    ] {
+        for kind in [FromTo, FromToInclusive, From] {
+            assert!(try_destructure_range(&value, kind).is_none());
+            assert_eq!(
+                destructure_range(value.clone(), kind, SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "unit.rhm:3:7: binding pattern expected the matching range constructor shape"
+            );
+        }
+    }
+}

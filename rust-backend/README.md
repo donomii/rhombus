@@ -384,8 +384,9 @@ positional argument even for empty lists. Required, optional and rest parameters
 closures, imported functions and supported builtins can be callbacks. Receiver
 and argument expressions evaluate before method validation; callback failures
 stop iteration and retain their inner source location. The list is immutable,
-and selected elements retain their identity. Namespace forms such as `List.find`,
-keyword predicates, `filter`, and general sequence callback protocols remain gaps.
+and selected elements retain their identity. Qualified List callback functions
+are described below. Keyword predicates, `filter`, and general sequence callback
+protocols remain gaps.
 Existing non-tail depth and environment arena limits still apply.
 
 The behavior follows the public
@@ -464,7 +465,7 @@ Comparator calls use the existing native trampoline and obey its non-tail depth
 and environment arena limits. Receiver and argument expressions follow the
 existing method-call evaluation rules.
 
-The `List.sort(...)` namespace form, saved sort method values, mutable lists,
+Saved sort method values, mutable lists,
 custom Comparable implementations and other value orderings remain unsupported.
 The behavior follows the public [list reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 `examples/list-sort.rhm` checks stability, exactness, Unicode, callbacks and
@@ -598,8 +599,8 @@ use the native trampoline; nesting callbacks still obeys the existing non-tail
 call-depth and environment arena limits.
 
 List receivers keep their distinct `list.map(callback)` and
-`list.for_each(callback)` behavior. `List.map(...)`/`List.for_each(...)` namespace
-forms remain unsupported and are rejected explicitly; use `Function.map(List, ...lists)`
+`list.for_each(callback)` behavior. The qualified `List.map(list, callback)` and
+`List.for_each(list, callback)` forms are described below. Use `Function.map(List, ...lists)`
 to use the list constructor as a function callback, or save the constructor
 in an ordinary function binding first. Generic sequences, keyword arguments and
 other `Function` namespace members remain unsupported.
@@ -732,7 +733,7 @@ ranges mixed with order comparisons (`<`, `<=`, `>`, `>=`) still require explici
 parentheses because those operator orders are unrelated. Use parentheses around
 a range receiver before calling methods, and spaces before a negative upper bound:
 `-3 .. -1`. Omitted lower bounds, exclusive lower bounds,
-descending ranges and range binding patterns,
+descending ranges,
 constructors other than `Range.from`, `Range.from_to` and
 `Range.from_to_inclusive`, and range set operations other than the
 covered span/intersection forms are not implemented. The
@@ -816,7 +817,7 @@ module exports, exact bounds beyond machine integer limits, and empty ranges are
 supported. `examples/range-inspection.rhm` exercises those cases, fresh cursors,
 list/call splices, Unicode slices, evaluation order, and native tail transfers.
 Namespace forms such as `Range.start(r)`, method values, exclusive lower bounds,
-range binding patterns, and range set operations remain unsupported.
+other range set operations remain unsupported.
 
 ## Ranges without an upper bound
 
@@ -846,7 +847,7 @@ statement boundary, before `~is`, or before a weaker operator. For example,
 `2 in 1 ..`, `1 .. == 1 ..`, and `1 .. +& "suffix"` are supported. Range method
 receivers and mixtures with unrelated operator orders still need parentheses.
 Omitted lower bounds, fully unbounded ranges,
-exclusive lower bounds, descending ranges and range binding patterns remain
+exclusive lower bounds and descending ranges remain
 unsupported. `examples/unbounded-ranges.rhm` covers guards, reducers, independent
 cursors, huge steps, slices, captures, exports, effects and native tail calls.
 Semantics follow the public [range reference](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl).
@@ -1291,7 +1292,7 @@ transfer in tail position through its other branches.
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
 qualified, parameterized and combined annotations are rejected. Checked mutable
-or nested binding patterns, unchecked static annotations (`:~`), converters,
+binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
 
@@ -1417,8 +1418,9 @@ Method failures retain their source location and preceding output.
 These operations currently copy Rust vectors, with linear time/storage in the
 copied elements. They do not yet provide the public implementation's persistent
 tree-list performance guarantees. This increment supports receiver-style methods
-and both the two-index and range `sublist` overloads; `List.method(...)`
-namespace forms, mutable collections and the remaining list API are still gaps.
+and both the two-index and range `sublist` overloads. The qualified structural
+list functions are described below; mutable collections and the remaining list
+API are still gaps.
 See `examples/lists.rhm` for native and optional public-reference checks.
 
 
@@ -1497,8 +1499,8 @@ the original element values. String substring `contains` and exact integer range
 
 `examples/list-membership.rhm` covers callback order, early stopping, truthiness,
 identity, modules, splices, source-order effects, and native tail transfers.
-Receiver-style methods are supported; `List.contains`, `List.index`, and
-`List.remove` namespace forms and custom-comparator removal remain gaps.
+Receiver-style methods and qualified `List.contains`, `List.index`, and
+`List.remove` functions are supported. Custom-comparator removal remains a gap.
 
 ### Range-based substring and sublist selection
 
@@ -2012,7 +2014,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, nested/mutable binding annotations, `:~`, annotation combinations,
+converters, checked mutable binding annotations, `:~`, annotation combinations,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -2094,7 +2096,8 @@ check [1, 2] matches [x, x] ~is #true
 `value matches pattern` evaluates its operand once and returns whether the
 pattern fits. `!matches` (also spelled `! matches`) negates the result. The
 closed pattern subset includes names, `mutable` names, `_`, scalar literals,
-nested lists, and a single final `&` rest pattern. Parentheses group patterns,
+nested lists, a single final `&` rest pattern, and the qualified built-in
+List forms described below. Parentheses group patterns,
 including within lists and existing binding contexts. Pattern names do not
 refer to existing variables, introduce variables, or enforce equality between
 repeated names. A list shape or literal mismatch returns a boolean; operand
@@ -2104,8 +2107,8 @@ The operators have equivalence precedence. Following expression operators
 consume the boolean result: `1 matches x && #false` is false, and
 `1 matches x :: Boolean` checks the result. A preceding ordinary comparison
 requires grouping, as in `(1 == 2) matches #false`. Use explicit grouping before
-postfix expression operators; binding applications and qualified patterns are
-rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
+postfix expression operators. Beyond the closed `List.cons`/`List.empty` forms
+described below, binding applications and qualified patterns are rejected. Binding annotations such as `(x :: Int)`, pattern combinations,
 repetitions, custom binding macros, and general binding protocols remain
 unsupported.
 
@@ -2406,8 +2409,8 @@ and rest construction linear in list length. Inputs are unchanged; rest clones
 element handles and retains ordinary list-allocation behavior. No new list-length
 budget or fallible-allocation guarantee is introduced.
 This does not add mutable lists, the general property protocol, bound method
-values, or the qualified `List.first`/`List.last`/`List.rest` function forms.
-Use the receiver properties above. See `examples/list-properties.rhm` and the
+values, or saved receiver method values. The qualified accessor functions are
+supported as described below. See `examples/list-properties.rhm` and the
 public [Rhombus List documentation source](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl).
 
 
@@ -3180,8 +3183,7 @@ the native namespace. Arguments evaluate once in existing call order; errors
 retain source locations. No new dependency is required.
 
 These are namespace constructor functions, not receiver methods. Other range
-constructors, exclusive/omitted lower endpoints, descending ranges, constructor
-binding patterns and the public static range subclass protocol remain gaps.
+constructors, exclusive/omitted lower endpoints, descending ranges and the public static range subclass protocol remain gaps.
 The existing `Range.from(start)` still creates a start-only range.
 
 `examples/range-constructors.rhm` matches public Rhombus with empty stderr and is
@@ -3544,7 +3546,7 @@ annotation contexts. Checks preserve identity and do not inspect contents.
 Boxes are neither lists, sequences nor functions.
 
 Immutable snapshots and mutable copies are described below. Compare-and-set/
-atomic memory operations, Box binding patterns, compound assignment operators,
+atomic memory operations, compound assignment operators,
 and delayed/element annotations remain gaps. Basic Box namespace functions are
 described below. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
@@ -3636,7 +3638,7 @@ only to a direct, unshadowed Box prefix in member position. Saving the construct
 under another name, or grouping it as `(Box).value`, does not transfer namespace
 members. Lexical expression bindings and imports named Box retain their normal
 meaning, including property reads and calls on box values. Other Box namespace
-functions, static method information, Box patterns, annotation protocols, atomic
+functions, static method information, annotation protocols, atomic
 operations, the public graph printer and cycle collection remain gaps. No
 dependency is added.
 
@@ -3647,3 +3649,282 @@ without compiler/runtime tools in PATH and is included in the optional public
 reference comparison. Regression coverage includes namespace-versus-constructor
 lookup, uninitialized shadows, box-only contracts and empty callback arities.
 Public specification: [Rhombus boxes](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl).
+
+
+### First-class list accessors
+
+`List.first(list)`, `List.last(list)`, and `List.rest(list)` are unary,
+first-class functions. All require a nonempty immutable list. They use the same
+operations as the receiver properties: first/last preserve the selected value's
+identity, and rest allocates a new vector sharing the remaining element values.
+First/last take constant time; rest takes linear time in the native vector
+representation. This differs from the public implementation's tree complexity.
+
+Saved functions, exports, positional splices, callbacks, and checked tail calls
+are supported. Bare `List` remains the variadic constructor. Constructor aliases
+and grouped `(List)` values do not acquire namespace members; `(List.first)`
+groups the selected function. Lexical and imported bindings shadow the namespace.
+Additional structural namespace functions are described below. Mutable lists,
+general binding patterns, and static method information remain gaps.
+
+Regression fixture: `examples/list-accessors.rhm`, also checked against the public
+reference implementation. Technical reference: [Rhombus list properties](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+publicly available under the component's MIT/Apache-2.0 dual license. No source
+was copied and no dependencies were added.
+
+
+### Qualified immutable list operations
+
+The native `List` namespace also provides first-class functions for the existing
+structural receiver operations:
+
+| Functions | Positional arguments |
+| --- | --- |
+| `List.length`, `List.reverse`, `List.to_sequence` | list |
+| `List.get`, `List.add`, `List.delete`, `List.take`, `List.take_last`, `List.drop`, `List.drop_last` | list, index/count/element |
+| `List.set`, `List.insert` | list, index, element |
+| `List.sublist` | list, range; or list, start, end |
+| `List.slice` | list, start, optional end |
+| `List.append` | zero or more lists |
+
+The explicit receiver must be an immutable List, including for names shared with
+strings and ranges. Index/count and slice bounds use the same exact-integer
+checks as the receiver operations. `List.append()` returns an empty list. Slice
+supports relative negative indexes and a default end at the list length.
+
+These functions support exports, aliases, callbacks (with arities checked even
+on empty input lists), positional splices, and checked tail transfers. Constructor
+values, grouping, and lexical/import shadows follow the accessor rules above.
+`List.to_sequence` retains the source vector and creates reusable wrappers with
+independent cursors. List results clone element handles and preserve element
+identity; input lists remain unchanged. Native vector operations retain their
+existing allocation behavior: length/get are constant time, sequence wrapping is
+constant time, and structural copies/concatenation are linear in copied elements.
+No persistent-tree performance or additional allocation budget is promised.
+
+Filter/partition operations, mutable lists, general binding patterns and static
+method information remain gaps. List builders/conversion are described below.
+Shared fixture: `examples/list-namespace.rhm`. The public technical reference is
+[Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+available under the component MIT/Apache-2.0 dual license. No source copied;
+no new dependencies and no Racket build or runtime path.
+
+
+### Qualified list callbacks, searching, removal and sorting
+
+The native List namespace also provides these first-class functions:
+
+| Functions | Positional arguments |
+| --- | --- |
+| `List.map`, `List.for_each`, `List.find`, `List.find_index` | list, unary callback |
+| `List.contains`, `List.index` | list, searched value, optional binary comparator |
+| `List.remove` | list, searched value |
+| `List.sort` | list, optional binary less-than comparator |
+
+They require an immutable List as the explicit receiver and reuse the existing
+receiver semantics. Map/for_each visit left to right; find/find_index and
+contains/index stop at the first match. Only `#false` is false for predicate
+results. Contains/index pass the searched value before the candidate element to
+the comparator. Defaults use structural equality, so exact/inexact numbers remain
+distinct. Remove drops the first structurally equal element. Sort is stable and
+defaults to the native `<` operation.
+
+Callback contracts apply even to empty lists; saved functions, imports, supported
+builtins, optional/rest parameter functions, positional splices, and checked tail
+transfers are supported. Errors stop traversal and retain callback source
+locations and preceding effects. Existing ordinary call-depth, environment arena
+and vector allocation limits apply. Results share element handles and inputs
+remain unchanged. Ordinary aliased/grouped constructor values retain function
+iteration: `make.map(xs, ys)` with `def make = List` builds paired lists, while
+`List.map(xs, callback)` applies a unary callback to each list element.
+
+`filter` needs keyword predicates and `partition` needs multiple return values;
+both remain unsupported. Mutable lists, saved receiver methods, custom-comparator
+removal, static method information, and general sequence callback protocols are
+also gaps. Shared fixture: `examples/list-namespace-callbacks.rhm`.
+Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
+or Racket build/runtime path.
+
+
+### List builders and identity conversion
+
+`List.cons(element, list)` prepends an element to an immutable list. It is a
+binary first-class function; the result is a new vector retaining the original
+element handles, and the source list is unchanged. Construction takes linear
+time/storage in the source list length. The binding pattern is described below;
+the persistent tree representation remains unsupported.
+
+`List.iota(count)` is a unary first-class function producing exact integers from
+zero up to count (exclusive). Count must be an exact nonnegative integer;
+inexact integral numbers are rejected. It reuses the eager range builder, which
+checks the exact length against the existing 1,000,000-element limit before
+allocation or enumeration, including counts too large for a machine index.
+This is an explicit native resource limit, not a public language restriction.
+Construction takes linear time/storage, with fallible vector reservation.
+
+`List.to_list(list)` and `list.to_list()` return the same immutable list storage
+without copying, in constant time. The namespace function requires a List even
+though the existing string/range receiver methods also support `to_list`.
+This does not implement the general Listable protocol or add mutable collections.
+
+Saved/exported functions, callbacks, positional splices, checked tail transfers,
+and lexical/import shadows follow the other List namespace rules. Shared fixture:
+`examples/list-builders.rhm`. Public reference: [Rhombus List documentation](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No copied source, new dependencies,
+or Racket build/runtime execution path.
+
+
+### Qualified list binding patterns and the empty value
+
+`List.cons(head_pattern, tail_pattern)` matches a nonempty immutable list: its
+head matches the first element and its tail matches the remaining list. Nested
+forms, literals, discards, mutable leaves and existing list/rest patterns work.
+`List.empty` matches exactly an empty list and introduces no bindings. Both forms
+work in definitions, let, positional/default/rest parameters, match clauses,
+`matches` probes, loop bindings and fold accumulators. Existing duplicate-name,
+checked-binding, initialization and 128-level pattern-depth rules still apply.
+
+The frontend preserves the qualified prefix, validates that List is unshadowed,
+and lowers these closed forms to the existing list matcher. Pattern probes do
+not initialize bindings; committed bindings become visible only after the whole
+pattern succeeds. This does not implement user-defined binding macros, imported
+binding namespaces, aliases of pattern prefixes or static element information.
+Value and import bindings named List prevent using these built-in patterns.
+
+In expressions, `List.empty` is an immutable empty List value, suitable for saving,
+exporting and passing as an argument. It is not a function. Expression-prefix
+shadowing follows the existing List namespace rules. Cons-pattern matching uses
+the native vector-backed list matcher: rest extraction copies element handles
+in linear time/storage. Repeated traversal by cons patterns can therefore be
+quadratic; no persistent-tail-sharing or garbage-collection improvement is implied.
+
+Native `List.empty` probes return no match for non-list values. The current
+public reference instead raises a `treelist-empty?` contract error in that case.
+The shared fixture excludes that reference quirk, which has separate native-only
+regression coverage.
+
+Shared fixture: `examples/list-cons-patterns.rhm`. Public reference:
+[Rhombus List binding forms](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied, new dependencies,
+or Racket compiler/runtime dependency.
+
+
+### Box binding patterns
+
+`Box(pattern)` matches either a mutable or immutable box, then matches the nested
+pattern against its current field value. It works in definitions, let,
+positional/default/rest parameters, match clauses, `matches` probes, loop
+bindings and fold accumulators. Nested boxes and existing list/cons/literal
+patterns are supported. Non-box probes return no match; committed shape failures
+report the Box prefix location, and nested failures retain their own locations.
+
+Field extraction clones the current value and releases the RefCell borrow before
+matching inner patterns or running later defaults or bodies. Bindings retain a
+snapshot of the field at matching time. Replacing the original field does not
+replace a bound value; a mutable leaf changes its lexical variable, not the box.
+Nested mutable objects remain shared. Finite patterns can follow cyclic boxes;
+this adds neither recursive graph matching nor cycle collection.
+
+These are closed built-in patterns: Box must be unshadowed, and aliases,
+imported binding namespaces, now/later converter
+annotations and user-defined binding protocols remain unsupported. Existing
+128-level pattern limits, duplicate-name checks and checked-mutable-pattern
+restrictions apply. Value-level Box constructor calls and namespace functions
+keep their existing behavior. Public technical reference:
+[Rhombus Box binding form](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. Shared fixture:
+`examples/box-patterns.rhm`. No copied source, new dependencies or Racket
+compiler/runtime execution path.
+
+
+### Checked primitive annotations inside binding patterns
+
+Delimited subpatterns now accept `::` followed by a supported primitive
+annotation, including `Box(x :: Int)`, `[name :: String, & tail :: List]`,
+`List.cons(first :: Int, rest :: List)`, and `(pattern :: Annotation)`.
+These forms work in definitions, sequential `let`, positional/default/rest
+parameters, match clauses, `matches`/`!matches` probes, loop bindings and fold
+accumulators. Existing whole-value definition and parameter annotations retain
+their behavior. Parentheses are required for an annotation on a whole pattern in
+contexts such as probes, where an unparenthesized `::` checks the Boolean result.
+
+Each annotation checks its incoming value before its enclosed pattern. List
+subpatterns check from left to right. Failed annotations produce a non-match in
+probes and match clauses, and a source-located error at the annotation name in
+committed bindings. Operand/RHS effects happen once before checking; failed
+parameters skip later defaults. All checks complete before bindings are exposed.
+Box extraction retains the field snapshot semantics described above, even if a
+later default changes the original box. Checks add no Scheme/Racket dependency.
+
+The closed primitive annotation set and existing shadowing restrictions apply.
+A checked subpattern containing any mutable binding is rejected; an unrelated
+mutable sibling remains allowed. Converting annotations, parameterized
+annotations, `:~`, general annotation combinations and static information remain
+unsupported. Existing 128-level syntax limits and duplicate-name rules apply.
+This increment adds no runtime representation or dependency. Public references:
+[Rhombus binding annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
+and [Box binding examples](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. The shared executable fixture is
+`examples/nested-pattern-annotations.rhm`.
+
+
+### Qualified range binding patterns
+
+`Range.from_to(start_pattern, end_pattern)`,
+`Range.from_to_inclusive(start_pattern, end_pattern)` and
+`Range.from(start_pattern)` now match the corresponding represented range
+shapes. They work in definitions, local `let`, positional/default/rest parameters,
+match clauses, `matches`/`!matches`, loop bindings and fold accumulators. Bound
+patterns support the existing primitive annotations, literals, discards and
+mutable variables. A single trailing comma is accepted.
+
+Matching extracts exact integer bounds without iteration, machine-integer
+narrowing, endpoint canonicalization or eager-list limits. Exclusive, inclusive
+and unbounded upper bounds remain distinct, even when two ranges contain the
+same integer members. Empty ranges retain their position. Each incoming value
+is evaluated once; bound checks run in source order before bindings are exposed.
+Probes and match clauses treat the wrong shape as a non-match; committed bindings
+report a source-located shape mismatch. The range itself stays immutable.
+
+These are closed built-in forms and require an unshadowed Range prefix. Aliases,
+imported binding namespaces, other range constructors, omitted/exclusive lower
+bounds and general binding protocols remain unsupported. Existing duplicate-name, checked mutable pattern
+and 128-level syntax limits apply. No runtime file, dependency or Racket execution
+path is added. Shared fixture: `examples/range-patterns.rhm`. Public reference:
+[Rhombus range constructor bindings](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
+under the component MIT/Apache-2.0 dual license.
+
+
+### Range operator binding patterns
+
+`start_pattern .. end_pattern`, `start_pattern ..= end_pattern` and
+`start_pattern ..` now lower to the same matcher as the three qualified range
+constructor patterns above. They work in definitions, local bindings, function
+parameters/defaults/rest, match clauses, loop bindings and fold accumulators.
+Nested list and Box patterns can contain these forms. Checks preserve the exact
+represented bounds, distinguish all three shapes, retain empty-range positions,
+and do not enumerate ranges or narrow large integers.
+
+Range operators bind less tightly than `matches`/`!matches`, so use grouped
+patterns in probes: `r matches (a .. b)` and `r !matches (_ ..)`.
+The resulting Boolean can participate in following equality, logical and type
+checks. Group an annotated bound, as in `(a :: Int) .. (b :: Int)`.
+In definitions and parameters, `a .. b :: Range` annotates the whole incoming
+range; use `(a .. b :: Range)` for a checked subpattern in other contexts. Chained unparenthesized
+range binding operators are rejected.
+
+Operator forms are independent of expression bindings named Range. Qualified
+`Range.from_to`/`Range.from_to_inclusive`/`Range.from` patterns still require their
+unshadowed prefix. Annotation names retain their existing scope checks. Omitted
+lower bounds, exclusive lower bounds, other constructors and user-defined
+binding operators remain unsupported. Existing duplicate-name, mutable-contract
+and 128-level nesting limits apply. Container parsing is split into small
+functions to retain bounded diagnostics for deeply nested patterns.
+
+The shared fixture is `examples/range-operator-patterns.rhm`, including imported
+helpers, lexical Range shadowing, bounds of 400 digits, loops, defaults, probe
+precedence and 10,000 checked tail calls. No runtime representation, dependency
+or Scheme/Racket execution path is added. Public technical reference:
+[Rhombus range binding operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/range.scrbl),
+under the component MIT/Apache-2.0 dual license.

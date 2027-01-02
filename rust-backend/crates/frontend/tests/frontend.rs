@@ -91,7 +91,6 @@ fn matches_rejects_unsupported_patterns_and_bounds_nested_syntax() {
         "1 !matches",
         "1 matches ()",
         "1 matches (x, y)",
-        "1 matches (x :: Int)",
         "1 matches x(y)",
         "1 matches x.y",
         "1 matches x[0]",
@@ -750,7 +749,6 @@ fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
         "def [x, &] = []",
         "def List[x] = [1]",
         "def mutable [x] = [1]",
-        "def [x :: Int] = [1]",
         "def [x, ...] = [1]",
         "def [x y] = [1, 2]",
     ] {
@@ -848,7 +846,6 @@ fn parameter_pattern_names_obey_duplicate_mutability_and_default_scope_rules() {
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }
     for source in [
-        "fun f([x :: Int]): x",
         "fun f([x, ...]): x",
         "fun f(& [x, & tail, y]): x",
         "fun f([x]: [1]): x",
@@ -1089,20 +1086,8 @@ fn finite_range_tokens_and_arithmetic_bounds_preserve_source_locations() {
 #[test]
 fn unsupported_range_forms_and_ambiguous_chains_are_rejected() {
     for source in [
-        "..3",
-        "..",
-        "..=3",
-        "1 <.. 3",
-        "1 <..= 3",
-        "3 >=.. 1",
-        "3 >..= 1",
-        "1..2..3",
-        "1..=2..3",
-        "1 < 2..3",
-        "1..2 < 3",
-        "-3..-1",
-        "1...3",
-        "def 1..3 = 2",
+        "..3", "..", "..=3", "1 <.. 3", "1 <..= 3", "3 >=.. 1", "3 >..= 1", "1..2..3", "1..=2..3",
+        "1 < 2..3", "1..2 < 3", "-3..-1", "1...3",
     ] {
         assert!(
             check(source).is_err(),
@@ -1520,14 +1505,6 @@ fn function_iteration_namespace_members_and_receiver_calls_resolve_arguments() {
     check("def mapper = Function.map\ndef visit = Function.for_each\nmapper(math.sum, [1], [2])\nmath.sum.map([1], [2])").unwrap();
     for (source, expected) in [
         (
-            "List.map([1], math.sum)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
-            "List.for_each([1], println)",
-            "List namespace callback forms are not implemented",
-        ),
-        (
             "Function.map(math.sum, missing)",
             "unbound identifier missing",
         ),
@@ -1560,21 +1537,17 @@ fn imported_function_prefix_keeps_its_own_iteration_exports() {
 fn list_sort_resolves_callbacks_splices_and_imported_prefixes() {
     for source in [
         "[3, 1, 2].sort()",
+        "List.sort([3, 1, 2])",
         "fun less(a, b): a < b\n[3, 1, 2].sort(less)",
         "[3, 1, 2].sort(& [])",
         "import \"other.rhm\" as List\nList.sort([1])",
     ] {
         assert!(check(source).is_ok(), "{source}");
     }
-    for (source, message) in [
-        ("[1].sort(missing)", "unbound identifier missing"),
-        (
-            "List.sort([1])",
-            "List.sort namespace form is not implemented",
-        ),
-    ] {
-        assert!(check(source).err().unwrap().message.contains(message));
-    }
+    assert!(check("[1].sort(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound identifier missing"));
 }
 
 #[test]
@@ -1890,7 +1863,6 @@ fn unbounded_ranges_keep_unsupported_forms_and_nesting_as_diagnostics() {
         "1..2..",
         "1 .. ..",
         "Range.full()",
-        "def x.. = 1",
         "(1 ..) + 2 .. 3 ..",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -1943,7 +1915,7 @@ fn list_membership_methods_check_receivers_targets_and_comparator_expressions() 
         );
     }
     for source in ["List.index([], 1)", "List.remove([], 1)"] {
-        assert!(check(source).is_err(), "{source}");
+        assert!(check(source).is_ok(), "{source}");
     }
 }
 
@@ -2904,10 +2876,7 @@ fn list_properties_resolve_nested_fields_calls_and_lexically_shadowed_list_prefi
         .contains("unbound"));
     assert!(check("[1].unknown").is_err());
     for source in ["List.first([1])", "List.last", "List.rest([1])"] {
-        assert!(check(source)
-            .unwrap_err()
-            .message
-            .contains("namespace form"));
+        check(source).unwrap();
     }
 }
 
@@ -3235,8 +3204,6 @@ fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
         "fun f(x :: (Int, Nat)): x",
         "fun f(x :~ Int): x",
         "fun f(&rest :: List): rest",
-        "fun f([x :: Int]): x",
-        "fun f((x :: Int)): x",
         "fun f(mutable x :: Int): x",
         "fun f([mutable x] :: List): x",
     ] {
@@ -3306,7 +3273,7 @@ fn checked_binding_scope_preserves_recursive_definitions_and_sequential_let_pref
 }
 
 #[test]
-fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocols() {
+fn checked_bindings_reject_mutability_and_unsupported_annotation_protocols() {
     for prefix in ["def", "let"] {
         for binding in [
             "mutable x :: Int = 1",
@@ -3317,8 +3284,6 @@ fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocol
             "x :: Int :: Real = 1",
             "x :: (Int, Nat) = 1",
             "x :~ Int = 1",
-            "[x :: Int] = [1]",
-            "(x :: Int) = 1",
             "x :: Int",
         ] {
             let source = format!("{prefix} {binding}");
@@ -3769,5 +3734,468 @@ fn box_namespace_functions_preserve_constructor_values_and_lexical_prefix_shadow
         "Box.value(Box(1), ~extra: 2)",
     ] {
         assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn list_accessors_are_first_class_and_respect_constructor_grouping_and_shadows() {
+    for source in [
+        "def make = List\ndef head = List.first\nhead(make(1))\n(List.rest)([1])",
+        "fun shadow(mutable List): List.first\n(List).first([1])",
+        "Function.map(List.last, [])\nList . rest(& [[1]])",
+    ] {
+        check(source).unwrap();
+    }
+    assert!(check("List.first(missing)")
+        .unwrap_err()
+        .message
+        .contains("unbound"));
+    assert!(check("List.unknown([1])").is_err());
+}
+
+#[test]
+fn list_namespace_operations_resolve_saved_functions_splices_shadows_and_argument_names() {
+    for name in [
+        "length",
+        "get",
+        "set",
+        "add",
+        "insert",
+        "delete",
+        "append",
+        "reverse",
+        "take",
+        "take_last",
+        "drop",
+        "drop_last",
+        "sublist",
+        "slice",
+        "to_sequence",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check(
+        "fun f(mutable List): List.length()\n(List).length()\nFunction.map(List.set, [], [], [])",
+    )
+    .unwrap();
+    check("List.to_list([])").unwrap();
+}
+
+#[test]
+fn list_namespace_callbacks_search_and_sort_resolve_values_and_actual_arguments() {
+    for name in [
+        "map",
+        "for_each",
+        "find",
+        "find_index",
+        "contains",
+        "index",
+        "remove",
+        "sort",
+    ] {
+        check(&format!("def saved = List.{name}\nsaved(& [])")).unwrap();
+        assert!(check(&format!("List.{name}(missing)"))
+            .unwrap_err()
+            .message
+            .contains("unbound"));
+    }
+    check("List.map([1], math.sum)\nList.for_each([1], println)\nfun f(mutable List): List.map(math.abs)").unwrap();
+    assert!(check("List.filter([])").is_err());
+    assert!(check("List.partition([], math.abs)").is_err());
+}
+
+#[test]
+fn list_builders_resolve_saved_functions_arguments_and_lexical_shadows() {
+    for source in [
+        "def cons = List.cons\ndef iota = List.iota\ndef same = List.to_list\ncons(1, iota(2)).to_list()\nsame([1])",
+        "Function.map(List.cons, [], [])\nFunction.map(List.iota, [])\n(List.to_list)([])\nList . iota(& [2])",
+        "fun f(mutable List): List.to_list()\nimport \"user.rhm\" as List\nList.cons(1, [])",
+    ] { check(source).unwrap(); }
+    for source in [
+        "List.cons(missing, [])",
+        "List.cons(1, missing)",
+        "List.iota(missing)",
+        "List.to_list(missing)",
+    ] {
+        assert!(check(source).unwrap_err().message.contains("unbound"));
+    }
+    assert!(check("List.copy([])").is_err());
+}
+
+#[test]
+fn qualified_list_patterns_retain_the_prefix_and_bind_only_their_leaf_names() {
+    let program = check("def List.cons([mutable x], List.cons(y, List.empty)) = [[1], 2]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    let PatternKind::QualifiedList(inner) = &pattern.kind else {
+        panic!()
+    };
+    let PatternKind::List { elements, rest } = &inner.kind else {
+        panic!()
+    };
+    assert_eq!(elements.len(), 1);
+    assert!(matches!(
+        rest.as_ref().unwrap().kind,
+        PatternKind::QualifiedList(_)
+    ));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "def List.empty = []",
+        "let List.cons(x, xs) = [1]\nx",
+        "fun f(List.cons(x, xs) = [1], & List.empty): x",
+        "for List (List.cons(x, xs) in [[1]]): x",
+        "for fold(List.cons(x, xs) = [1]) (n in []): [x]",
+        "match [] | List.empty: 1 | List.cons(x, xs): x",
+        "[] matches List.empty\n[1] !matches List.cons(x, xs)",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn qualified_list_patterns_reject_malformed_forms_duplicates_and_excessive_nesting() {
+    for source in [
+        "def List.cons() = []",
+        "def List.cons(x) = []",
+        "def List.cons(x, xs, z) = []",
+        "def List.empty() = []",
+        "def List.unknown = []",
+        "def List.cons(x, x) = [1]",
+        "fun f(List.cons(x, xs), x): x",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}List.empty{} = []",
+        "List.cons(_, ".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn qualified_list_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def List = []\ndef List.empty = []",
+        "fun f(mutable List):\n  def List.cons(x, xs) = [1]\n  x",
+        "fun f(mutable List, List.cons(x, xs)): x",
+        "fun f(mutable List, & List.empty): 1",
+        "import \"user.rhm\" as List\nlet List.empty = []\n1",
+        "def List = []\n[] matches List.empty",
+        "def List = []\nmatch [] | List.empty: 1 | ~else: 2",
+        "def List = []\nfor List (List.cons(x, xs) in [[1]]): x",
+        "def List = []\nfor fold(List.cons(x, xs) = [1]) (n in []): [x]",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in List prefix"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn box_patterns_bind_only_contents_and_work_in_all_existing_binding_positions() {
+    let program = check("def Box([mutable x, Box(y)]) = Box([1, Box(2)])").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert!(matches!(pattern.kind, PatternKind::Box(_)));
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(n, m, _)| (*n, *m))
+            .collect::<Vec<_>>(),
+        vec![("x", true), ("y", false)]
+    );
+    for source in [
+        "let Box(x) = Box(1)\nx",
+        "fun f(Box(x) = Box(1), & [Box(y)]): x + y",
+        "Box(1) matches Box(x)",
+        "match Box(1) | Box(x): x",
+        "for List (Box(x) in [Box(1)]): x",
+        "for fold(Box(x) = Box(0)) (n in []): Box(x)",
+        "def List.cons(Box(x), List.empty) = [Box(1)]",
+    ] {
+        check(source).unwrap();
+    }
+}
+
+#[test]
+fn box_patterns_reject_bad_shapes_duplicates_annotations_and_excessive_nesting() {
+    for source in [
+        "def Box() = Box(1)",
+        "def Box(x, y) = Box(1)",
+        "def MutableBox(x) = Box(1)",
+        "def Box([x, x]) = Box([1, 2])",
+        "fun f(Box(x), x): x",
+        "def Box(mutable x) :: Box = Box(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x{} = Box(1)", "Box(".repeat(300), ")".repeat(300));
+    assert!(check(&source)
+        .unwrap_err()
+        .message
+        .contains("binding pattern nesting"));
+}
+
+#[test]
+fn box_patterns_require_the_builtin_prefix_in_every_pattern_context() {
+    for source in [
+        "def Box = 1\ndef Box(x) = 1",
+        "fun f(mutable Box):\n  let Box(x) = 1\n  x",
+        "fun f(mutable Box, Box(x)): x",
+        "fun f(mutable Box, & [Box(x)]): x",
+        "import \"user.rhm\" as Box\ndef Box(x) = 1",
+        "def Box = 1\n1 matches Box(x)",
+        "def Box = 1\nmatch 1 | Box(x): x",
+        "def Box = 1\nfor List (Box(x) in [1]): x",
+        "def Box = 1\nfor fold(Box(x) = 1) (n in []): 1",
+        "def Box = 1\n[] matches List.cons(Box(x), xs)",
+    ] {
+        assert!(
+            check(source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Box prefix"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn nested_pattern_annotations_collect_names_and_resolve_all_binding_positions() {
+    let program = check("def [Box(x :: Int), & rest :: List] = [Box(1)]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["x", "rest"]
+    );
+    for source in [
+        "def (x :: Int) = 1\nx",
+        "fun f([x :: Int], Box(y :: Int) = Box(x)): x + y",
+        "fun f(& [x :: Int, & rest :: List]): rest",
+        "1 matches (_ :: Int)",
+        "match [1] | [x :: Int]: x | _: 0",
+        "for List (Box(x :: Int) in [Box(1)]): x",
+        "for fold([n :: Int] = [0]) ([x :: Int] in [[1]]): [n + x]",
+        "fun f():\n  let [x :: Int, mutable y] = [1, 2]\n  y := 3\n  x + y",
+        "def [List.cons(x :: Int, rest :: List) :: NonemptyList] = [[1]]",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn nested_pattern_annotations_preserve_shadowing_mutability_duplicates_and_depth_limits() {
+    for source in [
+        "def Box(mutable x :: Int) = Box(1)",
+        "def ([mutable x] :: List) = [1]",
+        "def [x :: Missing] = [1]",
+        "def [x :: List.of(Int)] = [[]]",
+        "def [x :~ Int] = [1]",
+        "def [x :: Int :: Real] = [1]",
+        "def [x :: Int, x] = [1, 2]",
+        "def Int = 1\ndef Box(x :: Int) = Box(1)",
+        "fun f(Int, [x :: Int]): x",
+        "def Int = 1\n[1] matches [x :: Int]",
+        "fun f([x :: Int]): x\nx",
+        "[1] matches [x :: Int]\nx",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x :: Int{} = 1", "(".repeat(300), ")".repeat(300));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+    let source = format!(
+        "def Box(x :: {}Int{}) = Box(1)",
+        "(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_patterns_collect_bound_names_and_resolve_all_binding_contexts() {
+    let program = check("def Range.from_to(a :: Int, mutable b) = 1..3").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, mutable, _)| (*name, *mutable))
+            .collect::<Vec<_>>(),
+        [("a", false), ("b", true)]
+    );
+    for source in [
+        "fun f(Range.from_to(a, b), c = b): a + c",
+        "fun f(& [Range.from(a)]): a",
+        "fun f():\n  let Range.from_to_inclusive(a, b) = 1..=3\n  b - a",
+        "match 1..3 | Range.from_to(a, b): b - a | _: 0",
+        "(1..) matches Range.from(_)",
+        "for List (Range.from_to(a, b) in [1..3]): b - a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+        "def Box([Range.from(a)]) = Box([1..])",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn range_patterns_reject_unknown_shapes_bad_arities_duplicates_and_excessive_depth() {
+    for source in [
+        "def Range.from() = 1..",
+        "def Range.from(a, b) = 1..",
+        "def Range.from_to(a) = 1..3",
+        "def Range.from_to(a, b, c) = 1..3",
+        "def Range.from_to_inclusive(a) = 1..=3",
+        "def Range.full() = 1..",
+        "def Range.from_exclusive(a) = 1..",
+        "def Range.from_to(a, a) = 1..3",
+        "def Range.from(mutable a) :: Range = 1..",
+        "def Range.from(a :: Missing) = 1..",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!(
+        "def {}x{} = 1..",
+        "Range.from(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+}
+
+#[test]
+fn range_patterns_require_an_unshadowed_prefix_in_every_binding_context() {
+    for body in [
+        "def Range.from(a) = 1..",
+        "fun f(Range.from(a)): a",
+        "(1..) matches Range.from(_)",
+        "match 1.. | Range.from(a): a",
+        "for List (Range.from(a) in [1..]): a",
+        "for fold(Range.from(a) = 0..) (n in [1]): (a + n)..",
+    ] {
+        let source = format!("def Range = 1\n{body}");
+        assert!(
+            check(&source)
+                .unwrap_err()
+                .message
+                .contains("unshadowed built-in Range"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn range_operator_patterns_resolve_names_defaults_rest_loops_and_shadowed_range_names() {
+    for source in [
+        "def a..b = 1..3\na + b",
+        "def a..matches = 1..3\na + matches",
+        "def mutable a ..= b = 1..=3\na := 2",
+        "def a.. = 1..\na",
+        "def (a :: Int)..(b :: Int) :: Range = 1..3",
+        "fun f(a..b, c = b): a + c",
+        "fun f(& [a..]): a",
+        "for List (a.. in [1..]): a",
+        "for fold(a..b = 0..1) (n in [1]): a..b + n",
+        "def Range = 9\ndef a..b = 1..3\nRange + a + b",
+        "fun f(Range):\n  let a.. = 1..\n  a + Range",
+        "match 1..3 | a..b: b - a | _: 0",
+        "def Box([a..b]) = Box([1..3])",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn range_operator_pattern_precedence_preserves_probe_results_and_grouped_bounds() {
+    let expr = expression("(1..) matches (_..) == #true");
+    let ExprKind::Binary { op, left, .. } = expr.kind else {
+        panic!()
+    };
+    assert_eq!(op, "==");
+    let ExprKind::Matches { pattern, .. } = left.kind else {
+        panic!()
+    };
+    assert!(matches!(
+        pattern.kind,
+        PatternKind::Range {
+            qualified: false,
+            kind: RangePatternKind::From,
+            ..
+        }
+    ));
+    let ExprKind::Binary { op, left, .. } = expression("1 matches x .. 3").kind else {
+        panic!()
+    };
+    assert_eq!(op, "..");
+    assert!(matches!(left.kind, ExprKind::Matches { .. }));
+    let program = check("def a..b :: Range = 1..3").unwrap();
+    let StmtKind::Define {
+        pattern,
+        annotation,
+        ..
+    } = &program.body[0].kind
+    else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert_eq!(annotation.as_ref().unwrap().name, "Range");
+    assert!(check("(1..) matches (_..) && #true").is_ok());
+}
+
+#[test]
+fn range_operator_patterns_reject_chains_duplicates_missing_bounds_and_bound_deep_syntax() {
+    for source in [
+        "def a..b..c = 1..3",
+        "def a..=b..c = 1..3",
+        "def a..= = 1..3",
+        "def ..b = 1..3",
+        "def a <.. b = 1..3",
+        "def a..a = 1..3",
+        "def (mutable a)..b :: Range = 1..3",
+        "fun f(a..b): a\na",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    for (open, close) in [("Box(", ")"), ("[", "]"), ("(", ")"), ("Range.from(", ")")] {
+        let source = format!("def {}a..b{} = 1..3", open.repeat(300), close.repeat(300));
+        assert!(
+            check(&source).unwrap_err().message.contains("nesting"),
+            "{open}"
+        );
     }
 }

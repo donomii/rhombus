@@ -1,0 +1,10 @@
+#lang rhombus
+import "box-patterns/support.rhm" as user
+import "box-patterns/shadow.rhm" as Box
+check Box.value ~is 9
+check user.read(user.make(7)) ~is 7
+check user.read(user.make(8).snapshot()) ~is 8
+check user.classify(9) ~is "other"
+check user.classify(user.make([1, 2])) ~is [1, [2]]
+check user.tail(10000, user.make(7)) ~is 7
+println("native box pattern checks passed")

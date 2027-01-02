@@ -434,3 +434,218 @@ fn box_namespace_shadow_imports_validate_actual_exports() {
             .contains("module does not export"));
     }
 }
+
+#[test]
+fn list_accessors_shadow_imports_validate_actual_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun first(x): x\nexport first").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.first([1])").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.last([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.rest([1])",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}
+
+#[test]
+fn list_namespace_operations_validate_imported_shadows_and_nested_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun length(x): x\nexport length").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.length([1])").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.reverse([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.slice([1], 0)",
+        "import \"user.rhm\" as user\nwhen #false | List.append(user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}
+
+#[test]
+fn list_namespace_callbacks_respect_imported_shadows_and_validate_callback_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun map(xs, f): xs\nexport map").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as List\nList.map([1], math.abs)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.sort([1])",
+        "import \"user.rhm\" as List\nwhen #false | List.find([1], math.abs)",
+        "import \"user.rhm\" as user\nwhen #false | List.map([], user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}
+
+#[test]
+fn list_builders_validate_shadow_exports_and_actual_constructor_arguments() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "fun iota(n): [n]\nexport iota").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.iota(1)").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    for source in [
+        "import \"user.rhm\" as List\nList.cons(1, [])",
+        "import \"user.rhm\" as List\nwhen #false | List.to_list([])",
+        "import \"user.rhm\" as user\nwhen #false | List.cons(1, user.missing)",
+    ] {
+        fs::write(&entry, source).unwrap();
+        assert!(modules::load(&entry)
+            .err()
+            .unwrap()
+            .contains("module does not export"));
+    }
+}
+
+#[test]
+fn qualified_list_patterns_reject_imported_binding_prefixes_and_validate_empty_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def empty = []\nexport empty").unwrap();
+    fs::write(&entry, "import \"user.rhm\" as List\nList.empty").unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&entry, "import \"user.rhm\" as List\ndef List.empty = []").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in List prefix"));
+    fs::write(temp.0.join("user.rhm"), "def private = []").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as List\nwhen #false | List.empty",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}
+
+#[test]
+fn box_patterns_reject_imported_prefixes_and_check_actual_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def cell = Box(1)\nexport cell").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Box(x) = user.cell",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(&entry, "import \"user.rhm\" as Box\ndef Box(x) = 1").unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in Box prefix"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def Box(x) = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}
+
+#[test]
+fn nested_pattern_annotations_validate_imported_shadows_and_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def item = Box(1)\nexport item").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Box(x :: Int) = user.item\nexport x",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Int\ndef Box(x :: Int) = Box(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).err().unwrap().contains("shadowed"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def [x :: Int] = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}
+
+#[test]
+fn range_patterns_reject_imported_prefixes_and_validate_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def bounds = 1..3\nexport bounds").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Range.from_to(a, b) = user.bounds\nexport a",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\ndef Range.from(a) = 1..",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("unshadowed built-in Range"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def Range.from(a) = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}
+
+#[test]
+fn range_operator_patterns_allow_imported_range_names_and_validate_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def bounds = 1..3\nexport bounds").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\ndef a..b = Range.bounds\nexport a",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Range\nwhen #false | def a..b = Range.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

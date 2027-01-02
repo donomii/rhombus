@@ -251,6 +251,7 @@ impl Value {
                 "print"
                 | "println"
                 | "List"
+                | "List.append"
                 | "Function.pass"
                 | "Function.count"
                 | "math.sum"
@@ -266,6 +267,14 @@ impl Value {
                 | "math.greater_or_equal" => Some((0, None)),
                 "to_string"
                 | "Box"
+                | "List.iota"
+                | "List.to_list"
+                | "List.length"
+                | "List.reverse"
+                | "List.to_sequence"
+                | "List.first"
+                | "List.last"
+                | "List.rest"
                 | "Box.copy"
                 | "Box.snapshot"
                 | "error"
@@ -316,7 +325,20 @@ impl Value {
                 | "Symbol.from_string"
                 | "Keyword.from_string"
                 | "Keyword.from_symbol" => Some((1, Some(1))),
-                "String.make"
+                "List.cons"
+                | "List.map"
+                | "List.for_each"
+                | "List.find"
+                | "List.find_index"
+                | "List.remove"
+                | "List.get"
+                | "List.add"
+                | "List.delete"
+                | "List.take"
+                | "List.take_last"
+                | "List.drop"
+                | "List.drop_last"
+                | "String.make"
                 | "String.get"
                 | "String.find"
                 | "String.contains"
@@ -327,12 +349,13 @@ impl Value {
                 | "Range.from_to"
                 | "Range.from_to_inclusive" => Some((2, Some(2))),
                 "math.atan" | "math.log" | "Box.value" => Some((1, Some(2))),
-                "String.substring" | "String.slice" => Some((2, Some(3))),
+                "List.contains" | "List.index" | "List.sublist" | "List.slice"
+                | "String.substring" | "String.slice" => Some((2, Some(3))),
                 "String.utf8_length" | "String.grapheme_count" | "String.grapheme_span" => {
                     Some((1, Some(3)))
                 }
-                "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
-                "String.replace" | "bits.field" => Some((3, Some(3))),
+                "List.sort" | "String.join" | "String.split" | "String.trim" => Some((1, Some(2))),
+                "List.set" | "List.insert" | "String.replace" | "bits.field" => Some((3, Some(3))),
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 _ => None,
@@ -462,6 +485,7 @@ pub struct Runtime<'a> {
     native_symbol: Value,
     native_keyword: Value,
     native_box: Value,
+    native_list: Value,
     output: &'a mut dyn Write,
     call_depth: usize,
 }
@@ -472,6 +496,40 @@ impl<'a> Runtime<'a> {
             environments: vec![],
             compositions: vec![],
             modules: vec![],
+            native_list: Value::native_namespace_with_constants(
+                &[
+                    ("cons", "List.cons"),
+                    ("iota", "List.iota"),
+                    ("to_list", "List.to_list"),
+                    ("map", "List.map"),
+                    ("for_each", "List.for_each"),
+                    ("find", "List.find"),
+                    ("find_index", "List.find_index"),
+                    ("contains", "List.contains"),
+                    ("index", "List.index"),
+                    ("remove", "List.remove"),
+                    ("sort", "List.sort"),
+                    ("length", "List.length"),
+                    ("get", "List.get"),
+                    ("set", "List.set"),
+                    ("add", "List.add"),
+                    ("insert", "List.insert"),
+                    ("delete", "List.delete"),
+                    ("append", "List.append"),
+                    ("reverse", "List.reverse"),
+                    ("take", "List.take"),
+                    ("take_last", "List.take_last"),
+                    ("drop", "List.drop"),
+                    ("drop_last", "List.drop_last"),
+                    ("sublist", "List.sublist"),
+                    ("slice", "List.slice"),
+                    ("to_sequence", "List.to_sequence"),
+                    ("first", "List.first"),
+                    ("last", "List.last"),
+                    ("rest", "List.rest"),
+                ],
+                &[("empty", Value::list(vec![]))],
+            ),
             native_box: Value::native_namespace(&[
                 ("value", "Box.value"),
                 ("copy", "Box.copy"),
@@ -596,13 +654,16 @@ impl<'a> Runtime<'a> {
             .ok_or_else(|| Error::new("module dependency is not initialized"))
     }
     /// Only a syntactic member prefix uses this lookup. Bare/aliased Box
-    /// values still use get() and remain constructor callbacks.
+    /// and List values still use get() and remain constructor callbacks.
     pub fn get_member_prefix(&self, env: EnvId, name: &str, site: Site) -> Result<Value> {
-        if name == "Box" && self.find(env, name).is_none() {
-            Ok(self.native_box.clone())
-        } else {
-            self.get(env, name, site)
+        if self.find(env, name).is_none() {
+            match name {
+                "Box" => return Ok(self.native_box.clone()),
+                "List" => return Ok(self.native_list.clone()),
+                _ => {}
+            }
         }
+        self.get(env, name, site)
     }
     /// Resolve an exported call target; generated lowering chooses its order
     /// relative to argument evaluation. Other receivers use the method path.
@@ -843,7 +904,7 @@ impl<'a> Runtime<'a> {
             }
         }
     }
-    fn builtin(&mut self, name: &str, args: Vec<Value>, site: Site) -> Result<Value> {
+    fn builtin(&mut self, name: &'static str, args: Vec<Value>, site: Site) -> Result<Value> {
         match name {
             "print" | "println" => {
                 for (i, arg) in args.iter().enumerate() {
@@ -862,6 +923,49 @@ impl<'a> Runtime<'a> {
                 Ok(Value::string(&args[0].to_string()))
             }
             "List" => Ok(Value::list(args)),
+            "List.cons" => {
+                arity(&args, 2)?;
+                args[1].as_list()?;
+                self.method(
+                    args[1].clone(),
+                    "insert",
+                    vec![Value::Number(Number::integer(0)), args[0].clone()],
+                    site,
+                )
+            }
+            "List.iota" => {
+                arity(&args, 1)?;
+                if !annotation_matches(&args[0], "Nat")? {
+                    return Err(Error::new("List.iota expected a nonnegative exact integer"));
+                }
+                // Reuse exact-length validation and the eager range allocation
+                // budget before reserving storage or enumerating any elements.
+                let range = range::Range::new(&Value::Number(Number::integer(0)), &args[0], false)?;
+                Ok(Value::list(range.to_list()?))
+            }
+            "List.append" => self.method(Value::list(vec![]), "append", args, site),
+            "List.map" | "List.for_each" | "List.find" | "List.find_index" | "List.contains"
+            | "List.index" | "List.remove" | "List.sort" | "List.length" | "List.get"
+            | "List.set" | "List.add" | "List.insert" | "List.delete" | "List.reverse"
+            | "List.take" | "List.take_last" | "List.drop" | "List.drop_last" | "List.sublist"
+            | "List.slice" | "List.to_list" | "List.to_sequence" => {
+                // Check namespace arity before removing its explicit receiver.
+                let (required, maximum) = Value::Builtin(name).positional_arity().unwrap();
+                check_arity(&args, required, maximum)?;
+                let mut args = args.into_iter();
+                let receiver = args.next().unwrap();
+                // Generic receiver dispatch also accepts strings/ranges/modules;
+                // List namespace functions must enforce their list contract first.
+                receiver.as_list()?;
+                self.method(receiver, &name[5..], args.collect(), site)
+            }
+            "List.first" | "List.last" | "List.rest" => {
+                arity(&args, 1)?;
+                if !matches!(args[0], Value::List(_)) {
+                    return Err(Error::new("list property expected a nonempty list"));
+                }
+                self.member(args.into_iter().next().unwrap(), &name[5..], site)
+            }
             "Box" => {
                 arity(&args, 1)?;
                 Ok(Value::Box(BoxValue::new(
@@ -1235,6 +1339,11 @@ impl<'a> Runtime<'a> {
             return result;
         }
         match name {
+            "to_list" => {
+                arity(&args, 0)?;
+                receiver.as_list()?;
+                Ok(receiver)
+            }
             "to_sequence" => {
                 arity(&args, 0)?;
                 let Value::List(values) = receiver else {
@@ -1499,6 +1608,19 @@ fn check_arity(args: &[Value], minimum: usize, maximum: Option<usize>) -> Result
             args.len()
         )))
     }
+}
+
+/// Snapshot a box field for matching, releasing the RefCell borrow before
+/// matching nested patterns or executing any subsequent user code.
+pub fn try_destructure_box(value: &Value) -> Option<Value> {
+    let Value::Box(cell) = value else {
+        return None;
+    };
+    Some(cell.contents.borrow().clone())
+}
+
+pub fn destructure_box(value: Value, site: Site) -> Result<Value> {
+    try_destructure_box(&value).ok_or_else(|| Error::new("binding pattern expected a box").at(site))
 }
 
 /// Validate one list-pattern shape before exposing any of its bindings.
