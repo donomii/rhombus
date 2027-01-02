@@ -945,6 +945,29 @@ impl Parser {
                 ))
             }
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
+                if name == "Box" && self.at(&Kind::Dot) {
+                    self.bump();
+                    let member = self.bump();
+                    if member.kind != Kind::Ident("now_of".into()) {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "only Box.now_of is supported as a qualified box annotation",
+                        ));
+                    }
+                    self.expect(Kind::Left('('), "expected ( after Box.now_of")?;
+                    let (element, _) = self.annotation()?;
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    self.expect(
+                        Kind::Right(')'),
+                        "Box.now_of requires exactly one supported predicate annotation",
+                    )?;
+                    return Ok((
+                        format!("Box.now_of({element})"),
+                        token.span.through(self.previous_span()),
+                    ));
+                }
                 if matches!(name.as_str(), "List" | "NonemptyList") && self.at(&Kind::Dot) {
                     self.bump();
                     let member = self.bump();

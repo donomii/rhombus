@@ -4657,3 +4657,23 @@ fn binary_annotations_validate_both_sides_and_bound_flat_and_nested_combinations
     let nested = format!("1 :: {}Int{}", "(Any || ".repeat(150), ")".repeat(150));
     assert!(check(&nested).is_err());
 }
+
+#[test]
+fn box_current_annotations_accept_closed_contents_and_validate_every_name() {
+    check("check Box(1) ~is_a Box.now_of(Int)\ndef x :: Box.now_of(Int || String) = Box(1)\nfun f(x :: Box.now_of([Int])) :: Box.now_of(List.of(!String)): x\ndef [part :: Box.now_of(Function.of_arity(1, ~radix))] = [Box(String.from_int)]").unwrap();
+    for source in [
+        "Box(1) is_a Box.now_of()",
+        "Box(1) is_a Box.now_of(Int, String)",
+        "Box(1) is_a Box.now_of(Missing)",
+        "Box(1) is_a Box.now_of(1)",
+        "Box(1) is_a Box.later_of(Int)",
+        "Box(1) is_a MutableBox.now_of(Int)",
+        "def Box = 1\n1 is_a Box.now_of(Int)",
+        "def Int = 1\n1 is_a Box.now_of(Int)",
+        "import \"user.rhm\" as Function\n1 is_a Box.now_of(Function.of_arity(1))",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!("1 is_a {}Int{}", "Box.now_of(".repeat(150), ")".repeat(150));
+    assert!(check(&nested).is_err());
+}

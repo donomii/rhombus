@@ -7958,3 +7958,55 @@ fn native_binary_annotations_reject_mismatches_and_preserve_operand_failures() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_box_current_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/box-current-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native box current annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_box_current_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        ("def x :: Box.now_of(Int) = Box(1.0)\nprint(\"after\")", "Box.now_of(Int)", ""),
+        ("fun use(x :: Box.now_of(Int)): print(\"body\")\nuse(Box(\"a\"))", "parameter annotation", ""),
+        ("fun make() :: Box.now_of(Int): Box(\"a\")\nmake()", "result annotation", ""),
+        ("def [x :: Box.now_of(Int)] = [Box(\"a\")]", "Box.now_of(Int)", ""),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: Box.now_of(Int)", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

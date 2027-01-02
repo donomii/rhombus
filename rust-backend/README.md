@@ -3636,7 +3636,7 @@ Boxes are neither lists, sequences nor functions.
 
 Immutable snapshots and mutable copies are described below. Compare-and-set/
 atomic memory operations, compound assignment operators,
-and delayed/element annotations remain gaps. Basic Box namespace functions are
+and delayed/converting box annotations remain gaps. Basic Box namespace functions are
 described below. The runtime is single-threaded and has no cycle collector;
 self-referential cells retain their storage until the cycle is broken. The
 initial printer deliberately renders every box as `Box(...)`, without traversing
@@ -4757,5 +4757,31 @@ remain unsupported.
 Shared native/reference fixture: `examples/binary-annotations.rhm`, registered
 in the optional reference comparison suite. Public technical reference:
 [Rhombus Boolean annotation operators](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/boolean.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.
+
+
+### Current box content annotation predicates
+
+`Box.now_of(Int)` matches a mutable or immutable box whose current value
+satisfies `Int`. Its closed inner predicate may contain lists, tuples, negation,
+binary combinations, nested `Box.now_of` and literal function-arity predicates.
+It works in all existing checked expression, immutable binding, nested pattern,
+parameter and deferred result positions, including native tail calls.
+
+This is a check of current contents: successful checks return the original box,
+and later assignments through any alias remain unrestricted by the annotation.
+A later check observes the new contents. Snapshot contents and mutability keep
+their existing behavior. Checks borrow contents without copying or invoking
+functions; finite nested predicates also handle self-referential boxes. No
+static information about future contents is propagated. All descriptor branches
+and names are validated before shape/value checks, with the existing lexical
+shadowing rules and shared 128-layer runtime annotation bound. `Box.later_of`,
+converting annotations, `MutableBox.now_of` and `ImmutableBox.now_of` are outside
+this subset.
+
+Shared native/reference fixture: `examples/box-current-annotations.rhm`,
+registered in the optional reference comparison suite. Public technical reference:
+[Rhombus Box annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
 under the component MIT/Apache-2.0 dual license. No implementation source copied,
 no dependencies added and no Scheme/Racket compiler/build/runtime path introduced.

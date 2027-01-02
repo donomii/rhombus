@@ -679,12 +679,14 @@ impl Resolver<'_> {
     }
     fn annotation(&self, mut name: &str, span: Span) -> Result<(), Diagnostic> {
         loop {
-            let list = ["List", "NonemptyList"].into_iter().find_map(|root| {
-                name.strip_prefix(&format!("{root}.of("))
-                    .and_then(|inner| inner.strip_suffix(')'))
-                    .map(|inner| (root, inner))
-            });
-            let Some((root, inner)) = list else {
+            let unary = [("List", "of"), ("NonemptyList", "of"), ("Box", "now_of")]
+                .into_iter()
+                .find_map(|(root, member)| {
+                    name.strip_prefix(&format!("{root}.{member}("))
+                        .and_then(|inner| inner.strip_suffix(')'))
+                        .map(|inner| (root, inner))
+                });
+            let Some((root, inner)) = unary else {
                 break;
             };
             self.annotation(root, span)?;

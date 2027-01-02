@@ -10758,3 +10758,67 @@ fn binary_descriptors_validate_unvisited_branches_and_bound_combined_nesting() {
     assert!(annotation_matches(&n("1"), &annotation).unwrap());
     assert!(annotation_matches(&n("1"), &format!("(Any||{annotation})")).is_err());
 }
+
+#[test]
+fn box_current_predicates_preserve_identity_observe_mutation_and_do_not_constrain_writes() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let original = rt.call(Value::Builtin("Box"), vec![n("1")], SITE).unwrap();
+    assert!(annotation_matches(&original, "Box.now_of(Int)").unwrap());
+    assert!(!annotation_matches(&original, "Box.now_of(String)").unwrap());
+    let checked = check_annotation(original.clone(), "Box.now_of((Int||String))", SITE).unwrap();
+    let (Value::Box(a), Value::Box(b)) = (&original, &checked) else {
+        panic!("boxes");
+    };
+    assert!(std::rc::Rc::ptr_eq(a, b));
+    let frozen = rt
+        .call(Value::Builtin("Box.snapshot"), vec![original.clone()], SITE)
+        .unwrap();
+    rt.assign_box(checked, Value::string("a"), SITE).unwrap();
+    assert!(!annotation_matches(&original, "Box.now_of(Int)").unwrap());
+    assert!(annotation_matches(&original, "Box.now_of(String)").unwrap());
+    assert!(annotation_matches(&frozen, "(ImmutableBox&&Box.now_of(Int))").unwrap());
+    assert!(!annotation_matches(&Value::list(vec![n("1")]), "Box.now_of(Int)").unwrap());
+    rt.assign_box(original.clone(), original.clone(), SITE)
+        .unwrap();
+    assert!(annotation_matches(&original, "Box.now_of(Box.now_of(Box))").unwrap());
+    rt.assign_box(original, n("0"), SITE).unwrap();
+}
+
+#[test]
+fn box_current_descriptors_validate_before_shape_checks_and_bound_mixed_nesting() {
+    for value in [Value::Void, Value::list(vec![])] {
+        for annotation in [
+            "Box.now_of()",
+            "Box.now_of(Unknown)",
+            "Box.now_of(Int,String)",
+            "Box.now_of(Int))",
+            "List.of(Box.now_of(Unknown))",
+            "(Any||Box.now_of(Unknown))",
+            "Box.now_of(Function.of_arity())",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let function = rt
+        .call(
+            Value::Builtin("Box"),
+            vec![Value::Builtin("String.from_int")],
+            SITE,
+        )
+        .unwrap();
+    assert!(annotation_matches(&function, "Box.now_of(Function.of_arity(1,~radix))").unwrap());
+    let mut value = n("1");
+    let mut annotation = "Int".to_owned();
+    for _ in 0..128 {
+        value = rt.call(Value::Builtin("Box"), vec![value], SITE).unwrap();
+        annotation = format!("Box.now_of({annotation})");
+    }
+    assert!(annotation_matches(&value, &annotation).unwrap());
+    assert!(annotation_matches(&Value::Void, &format!("Box.now_of({annotation})")).is_err());
+}

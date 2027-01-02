@@ -2044,6 +2044,7 @@ fn annotation_binary_parts(annotation: &str) -> Option<(&str, &str, bool)> {
 
 // Parse and validate the whole closed descriptor before inspecting any values.
 enum ClosedPredicate<'a> {
+    BoxContents(Box<Self>),
     And(Box<Self>, Box<Self>),
     Or(Box<Self>, Box<Self>),
     Not(Box<Self>),
@@ -2072,6 +2073,12 @@ impl<'a> ClosedPredicate<'a> {
             .and_then(|s| s.strip_suffix(')'))
         {
             return Ok(Self::Not(Box::new(Self::parse(inner, depth + 1)?)));
+        }
+        if let Some(inner) = annotation
+            .strip_prefix("Box.now_of(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            return Ok(Self::BoxContents(Box::new(Self::parse(inner, depth + 1)?)));
         }
         for (prefix, nonempty) in [("List.of(", false), ("NonemptyList.of(", true)] {
             if let Some(inner) = annotation
@@ -2131,6 +2138,12 @@ impl<'a> ClosedPredicate<'a> {
     }
     fn matches(&self, value: &Value) -> Result<bool> {
         match self {
+            Self::BoxContents(element) => {
+                let Value::Box(cell) = value else {
+                    return Ok(false);
+                };
+                element.matches(&cell.contents.borrow())
+            }
             Self::And(left, right) => Ok(left.matches(value)? && right.matches(value)?),
             Self::Or(left, right) => Ok(left.matches(value)? || right.matches(value)?),
             Self::Not(inner) => Ok(!inner.matches(value)?),
@@ -2182,6 +2195,7 @@ pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
         || annotation.starts_with('[')
         || annotation.starts_with("!(")
         || annotation.starts_with('(')
+        || annotation.starts_with("Box.now_of(")
     {
         ClosedPredicate::parse(annotation, 0)?.matches(value)
     } else {

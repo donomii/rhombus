@@ -129,6 +129,7 @@ fn native_output_matches_the_public_reference() {
         "bracket-annotations",
         "negated-annotations",
         "binary-annotations",
+        "box-current-annotations",
     ] {
         let source = root.join(format!("{name}.rhm"));
         let binary = temp.0.join(format!(
