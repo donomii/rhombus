@@ -2198,7 +2198,7 @@ fn primitive_type_tests_parse_annotation_names_instead_of_expression_lookups() {
     for source in [
         "1 is_a",
         "1 is_a Unknown",
-        "1 is_a List.of(Int)",
+        "1 is_a List.of(Missing)",
         "1 is_a Int()",
         "1 is_a (Int || String)",
         "1 is_a !Int",
@@ -2292,7 +2292,7 @@ fn checked_expressions_parse_primitive_annotations_and_bound_their_syntax() {
     for source in [
         "1 ::",
         "1 :: Unknown",
-        "1 :: List.of(Int)",
+        "1 :: List.of(Missing)",
         "1 :: Int()",
         "1 :: (Int || String)",
         "1 :: Int || String",
@@ -2599,7 +2599,7 @@ fn function_result_annotations_resolve_outside_parameters_and_body_with_conserva
 fn unsupported_function_result_annotations_fail_at_the_header_without_panics() {
     for source in [
         "fun f() :: Missing: 1",
-        "fun f() :: List.of(Int): []",
+        "fun f() :: List.of(Missing): []",
         "fun f() :: Int && Real: 1",
         "fun f() :: (Int, String): 1",
         "fun f() :: values(Int): 1",
@@ -2913,9 +2913,9 @@ fn nonempty_list_annotation_scope_and_unsupported_forms_are_checked() {
         );
     }
     for source in [
-        "[1] is_a NonemptyList.of(Int)",
-        "[1] :: NonemptyList.of(Int)",
-        "fun f() :: NonemptyList.of(Int): [1]",
+        "[1] is_a NonemptyList.of(Missing)",
+        "[1] :: NonemptyList.of(Missing)",
+        "fun f() :: NonemptyList.of(Missing): [1]",
         "NonemptyList",
     ] {
         assert!(check(source).is_err(), "{source}");
@@ -3186,7 +3186,7 @@ fn parameter_annotations_resolve_before_parameter_scope_and_preserve_default_sco
 fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
     for source in [
         "fun f(x :: Missing): x",
-        "fun f(x :: List.of(Int)): x",
+        "fun f(x :: List.of(Missing)): x",
         "fun f(x :: Int && Real): x",
         "fun f(x :: Int :: Real): x",
         "fun f(x :: (Int, Nat)): x",
@@ -3267,7 +3267,7 @@ fn checked_bindings_reject_mutability_and_unsupported_annotation_protocols() {
             "mutable x :: Int = 1",
             "[mutable x] :: List = [1]",
             "x :: Missing = 1",
-            "x :: List.of(Int) = []",
+            "x :: List.of(Missing) = []",
             "x :: Int && Real = 1",
             "x :: Int :: Real = 1",
             "x :: (Int, Nat) = 1",
@@ -3522,7 +3522,7 @@ fn inline_type_checks_reject_unsupported_annotations_and_check_modes() {
         .contains("shadowed"));
     for source in [
         "check 1 ~is_a Missing",
-        "check 1 ~is_a List.of(Int)",
+        "check 1 ~is_a List.of(Missing)",
         "check 1 ~is_a Int && Real",
         "check 1 ~is_a",
         "check 1 ~is_a: Int",
@@ -3997,7 +3997,7 @@ fn nested_pattern_annotations_preserve_shadowing_mutability_duplicates_and_depth
         "def Box(mutable x :: Int) = Box(1)",
         "def ([mutable x] :: List) = [1]",
         "def [x :: Missing] = [1]",
-        "def [x :: List.of(Int)] = [[]]",
+        "def [x :: List.of(Missing)] = [[]]",
         "def [x :~ Int] = [1]",
         "def [x :: Int :: Real] = [1]",
         "def [x :: Int, x] = [1, 2]",
@@ -4501,4 +4501,27 @@ fn function_arity_annotations_parse_all_checked_positions_and_reject_computed_fo
             "{source}"
         );
     }
+}
+
+#[test]
+fn list_element_annotations_parse_nested_checked_positions_and_validate_each_prefix() {
+    check("check [] ~is_a List.of(Int)\ndef xs :: NonemptyList.of(List.of(Function.of_arity(1, ~radix))) = [[String.from_int]]\nfun keep(xs :: List.of(Int)) :: List.of(Int): xs\ndef [part :: List.of(Int)] = [[1]]\n[1] is_a (List.of((Int),))").unwrap();
+    for source in [
+        "[] is_a List.of()",
+        "[] is_a List.of(Int, String)",
+        "[] is_a List.of(Unknown)",
+        "[] is_a List.of(1)",
+        "[] is_a List.tuple_of[Int]",
+        "[] is_a NonemptyList.of[Int]",
+        "[] is_a List.of(Int || String)",
+        "[] is_a List.of(Function.of_arity())",
+        "def List = 1\n[] is_a List.of(Int)",
+        "def Int = 1\n[] is_a List.of(Int)",
+        "def NonemptyList = 1\n[] is_a List.of(NonemptyList.of(Int))",
+        "import \"user.rhm\" as Function\n[] is_a List.of(Function.of_arity(1))",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let nested = format!("[] is_a {}Int{}", "List.of(".repeat(150), ")".repeat(150));
+    assert!(check(&nested).unwrap_err().message.contains("limit"));
 }

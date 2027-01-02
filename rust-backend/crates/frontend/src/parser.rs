@@ -849,6 +849,29 @@ impl Parser {
         let token = self.bump();
         match token.kind {
             Kind::Ident(name) if PRIMITIVE_ANNOTATIONS.contains(&name.as_str()) => {
+                if matches!(name.as_str(), "List" | "NonemptyList") && self.at(&Kind::Dot) {
+                    self.bump();
+                    let member = self.bump();
+                    if member.kind != Kind::Ident("of".into()) {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "only .of is supported as a qualified list annotation",
+                        ));
+                    }
+                    self.expect(Kind::Left('('), "expected ( after list .of annotation")?;
+                    let (element, _) = self.primitive_annotation()?;
+                    if self.at(&Kind::Comma) {
+                        self.bump();
+                    }
+                    self.expect(
+                        Kind::Right(')'),
+                        "list .of annotation requires exactly one supported annotation",
+                    )?;
+                    return Ok((
+                        format!("{name}.of({element})"),
+                        token.span.through(self.previous_span()),
+                    ));
+                }
                 if name == "Function" && self.at(&Kind::Dot) {
                     self.bump();
                     let member = self.bump();

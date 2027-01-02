@@ -1348,7 +1348,7 @@ transfer in tail position through its other branches.
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
 qualified, parameterized and combined annotations are rejected except for the
-literal `Function.of_arity` subset described below. Checked mutable
+literal `Function.of_arity` and list element subsets described below. Checked mutable
 binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
@@ -3376,7 +3376,7 @@ framework's failure reporting and continuation behavior or exception capture.
 Only the existing primitive annotations are supported, with their existing
 shadowing rules: binding a primitive name in the expression space prevents its
 use as an annotation. User-defined and combined annotations remain unsupported; the literal
-`Function.of_arity` subset below is the supported qualified/parameterized exception. Check blocks, `~eval`, repeated expected-result
+`Function.of_arity` and list element subsets below are supported qualified/parameterized exceptions. Check blocks, `~eval`, repeated expected-result
 clauses, `~is_a:` blocks, other check modes and expression-position checks are
 also unsupported. Existing `~is` equality checks keep their behavior.
 
@@ -4627,3 +4627,32 @@ machine word without the reference implementation's bitmask allocation.
 Public reference: [Rhombus Function annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function-annot.scrbl),
 MIT/Apache-2.0 dual licensed. No source copied, no dependencies added, and no
 Scheme/Racket build or runtime execution path introduced.
+
+
+### List element annotation predicates
+
+`List.of(annotation)` matches immutable lists whose elements all satisfy the
+supported predicate annotation. Empty lists satisfy `List.of`, including
+`List.of(Never)`. `NonemptyList.of(annotation)` additionally requires an element.
+Both forms nest with each other and accept primitive predicates or the literal
+`Function.of_arity` subset at their leaves. Numeric exactness and existing
+predicate semantics are unchanged.
+
+These annotations work in type predicates, `check ~is_a`, checked expressions,
+immutable bindings, nested patterns, parameters and deferred single-value result
+checks, including native tail transfers. Checks inspect elements left to right,
+stop on mismatch, and retain the original list and element identities. They do
+not copy lists or invoke functions. All prefixes and leaf annotation names obey
+lexical/import shadowing rules, even for an empty or wrongly shaped input.
+Runtime descriptors are validated before traversal so malformed leaf annotations
+do not silently pass on empty lists.
+
+The existing frontend syntax limit applies; runtime descriptor handling also
+bounds list nesting to 128 layers. Checks take time proportional to visited list
+nodes and do not use static element-type information. Tuple/positional list
+annotations, converters, lazy/static annotations, mutable lists and general
+annotation combinators remain gaps. Shared fixture:
+`examples/list-element-annotations.rhm`, verified against the public reference.
+Public technical reference: [Rhombus List annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/list.scrbl),
+under the component MIT/Apache-2.0 dual license. No implementation source copied,
+no dependencies added, and no Scheme/Racket build/runtime path introduced.

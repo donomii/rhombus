@@ -7640,3 +7640,71 @@ fn native_function_arity_annotations_reject_mismatches_before_later_effects() {
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_list_element_annotations_preserve_nested_patterns_imports_identity_and_tail_checks() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list-element-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native list element annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_list_element_annotations_reject_mismatches_and_preserve_operand_failures() {
+    for (source, expected, output) in [
+        (
+            "def xs :: List.of(Int) = [1, 2.0]\nprint(\"after\")",
+            "List.of(Int)",
+            "",
+        ),
+        (
+            "fun use(xs :: NonemptyList.of(Int)): print(\"body\")\nuse([])",
+            "parameter annotation",
+            "",
+        ),
+        (
+            "fun make() :: List.of(Int): [1.0]\nmake()",
+            "result annotation",
+            "",
+        ),
+        ("def [part :: List.of(Int)] = [[1.0]]", "List.of(Int)", ""),
+        (
+            "fun make():\n  print(\"before\")\n  error(\"inner failed\")\nmake() :: List.of(Int)",
+            "inner failed",
+            "before",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

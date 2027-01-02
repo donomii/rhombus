@@ -677,7 +677,19 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    fn annotation(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+    fn annotation(&self, mut name: &str, span: Span) -> Result<(), Diagnostic> {
+        loop {
+            let list = ["List", "NonemptyList"].into_iter().find_map(|root| {
+                name.strip_prefix(&format!("{root}.of("))
+                    .and_then(|inner| inner.strip_suffix(')'))
+                    .map(|inner| (root, inner))
+            });
+            let Some((root, inner)) = list else {
+                break;
+            };
+            self.annotation(root, span)?;
+            name = inner;
+        }
         let name = if name.starts_with("Function.of_arity(") {
             "Function"
         } else {

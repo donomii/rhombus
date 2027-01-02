@@ -10404,3 +10404,80 @@ fn malformed_function_arity_descriptors_are_errors_even_for_nonfunctions() {
     assert!(check_parameter_annotation(value.clone(), "Function.of_arity(2)", SITE).is_err());
     assert!(check_result_annotation(value, "Function.of_arity(2)", SITE).is_err());
 }
+
+#[test]
+fn list_element_annotation_predicates_validate_all_elements_and_retain_identity() {
+    let empty = Value::list(vec![]);
+    let exact = Value::list(vec![n("1"), n("2")]);
+    for (value, annotation, expected) in [
+        (empty.clone(), "List.of(Never)", true),
+        (empty, "NonemptyList.of(Any)", false),
+        (exact.clone(), "List.of(Int)", true),
+        (exact.clone(), "NonemptyList.of(Int)", true),
+        (Value::list(vec![n("1"), n("2.0")]), "List.of(Int)", false),
+        (
+            Value::list(vec![Value::list(vec![]), Value::list(vec![n("1")])]),
+            "List.of(List.of(Int))",
+            true,
+        ),
+        (
+            Value::list(vec![Value::list(vec![])]),
+            "List.of(NonemptyList.of(Int))",
+            false,
+        ),
+        (
+            Value::list(vec![Value::Builtin("String.from_int")]),
+            "List.of(Function.of_arity(1,~radix))",
+            true,
+        ),
+        (
+            Value::list(vec![Value::Builtin("math.abs")]),
+            "List.of(Function.of_arity(2))",
+            false,
+        ),
+        (Value::string("abc"), "List.of(Char)", false),
+    ] {
+        assert_eq!(
+            annotation_matches(&value, annotation).unwrap(),
+            expected,
+            "{annotation}"
+        );
+    }
+    let checked = check_annotation(exact.clone(), "NonemptyList.of(Int)", SITE).unwrap();
+    let (Value::List(original), Value::List(result)) = (exact, checked) else {
+        panic!("expected lists");
+    };
+    assert!(std::rc::Rc::ptr_eq(&original, &result));
+}
+
+#[test]
+fn list_element_descriptors_validate_empty_and_mismatched_inputs_and_bound_nesting() {
+    for value in [Value::list(vec![]), Value::Bool(false)] {
+        for annotation in [
+            "List.of(Unknown)",
+            "List.of()",
+            "List.of(Int,String)",
+            "List.of(List.of(Unknown))",
+            "NonemptyList.of(Function.of_arity())",
+            "List.of(Int))",
+        ] {
+            assert!(
+                annotation_matches(&value, annotation).is_err(),
+                "{annotation}"
+            );
+        }
+    }
+    let mut value = n("1");
+    let mut annotation = "Int".to_owned();
+    for _ in 0..128 {
+        value = Value::list(vec![value]);
+        annotation = format!("List.of({annotation})");
+    }
+    assert!(annotation_matches(&value, &annotation).unwrap());
+    annotation = format!("List.of({annotation})");
+    assert!(annotation_matches(&Value::list(vec![]), &annotation)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("limit"));
+}

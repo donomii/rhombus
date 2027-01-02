@@ -2021,9 +2021,55 @@ fn function_arity_matches(value: &Value, arguments: &str) -> Result<bool> {
         .all(|keyword| value.keyword_parameters().contains(keyword)))
 }
 
+fn list_annotation_matches(value: &Value, layers: &[bool], element: &str) -> Result<bool> {
+    let Some((nonempty, remaining)) = layers.split_first() else {
+        return annotation_matches(value, element);
+    };
+    let Value::List(items) = value else {
+        return Ok(false);
+    };
+    if *nonempty && items.is_empty() {
+        return Ok(false);
+    }
+    for item in items.iter() {
+        if !list_annotation_matches(item, remaining, element)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Predicate-only primitive annotations. No conversion or static information
 /// is attached to a value; unknown names are errors instead of false matches.
-pub fn annotation_matches(value: &Value, annotation: &str) -> Result<bool> {
+pub fn annotation_matches(value: &Value, mut annotation: &str) -> Result<bool> {
+    // Flatten the unary descriptor before traversing values. Validation must not
+    // disappear just because the input is empty or an outer shape mismatches.
+    let mut list_layers = Vec::new();
+    loop {
+        let layer = annotation
+            .strip_prefix("List.of(")
+            .map(|inner| (false, inner))
+            .or_else(|| {
+                annotation
+                    .strip_prefix("NonemptyList.of(")
+                    .map(|inner| (true, inner))
+            })
+            .and_then(|(nonempty, inner)| inner.strip_suffix(')').map(|inner| (nonempty, inner)));
+        let Some((nonempty, inner)) = layer else {
+            break;
+        };
+        if list_layers.len() >= 128 {
+            return Err(Error::new(
+                "list annotation nesting exceeds the current runtime limit (128)",
+            ));
+        }
+        list_layers.push(nonempty);
+        annotation = inner;
+    }
+    if !list_layers.is_empty() {
+        annotation_matches(&Value::Void, annotation)?;
+        return list_annotation_matches(value, &list_layers, annotation);
+    }
     if let Some(arguments) = annotation
         .strip_prefix("Function.of_arity(")
         .and_then(|s| s.strip_suffix(')'))
