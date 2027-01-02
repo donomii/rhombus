@@ -1,0 +1,11 @@
+#lang rhombus
+import "list-builders/support.rhm" as user
+import "list-builders/shadow.rhm" as List
+check List.cons(1, [2]) ~is [9]
+check List.iota(2) ~is [8]
+check List.to_list([1]) ~is [7]
+check user.cons(1, [2]) ~is [1, 2]
+check user.iota(4) ~is [0, 1, 2, 3]
+check user.same([1, 2]) ~is [1, 2]
+check user.tail(10000, [1, 2]) ~is [1, 2]
+println("native list builder checks passed")
