@@ -1292,7 +1292,7 @@ transfer in tail position through its other branches.
 annotation grouping, effects, imports, callbacks, guards and 10,000 tail transfers,
 and is registered in the optional public-reference comparison. Unknown,
 qualified, parameterized and combined annotations are rejected. Checked mutable
-or nested binding patterns, unchecked static annotations (`:~`), converters,
+binding patterns, unchecked static annotations (`:~`), converters,
 user-defined annotations, static-information propagation, annotation exports,
 and repetition predicates remain unsupported.
 
@@ -2014,7 +2014,7 @@ an annotation name are rejected. Declaration-header scope remains conservative:
 this native resolver also rejects a name bound by the annotated definition itself
 or by a later definition in the same surrounding body. The public expander can
 resolve the primitive annotation in those cases. User-defined annotations,
-converters, nested/mutable binding annotations, `:~`, annotation combinations,
+converters, checked mutable binding annotations, `:~`, annotation combinations,
 multiple result values, multi-case declarations and the full static-information
 protocol remain unsupported.
 
@@ -3828,7 +3828,7 @@ Nested mutable objects remain shared. Finite patterns can follow cyclic boxes;
 this adds neither recursive graph matching nor cycle collection.
 
 These are closed built-in patterns: Box must be unshadowed, and aliases,
-imported binding namespaces, inner annotation syntax, now/later converter
+imported binding namespaces, now/later converter
 annotations and user-defined binding protocols remain unsupported. Existing
 128-level pattern limits, duplicate-name checks and checked-mutable-pattern
 restrictions apply. Value-level Box constructor calls and namespace functions
@@ -3837,3 +3837,34 @@ keep their existing behavior. Public technical reference:
 under the component MIT/Apache-2.0 dual license. Shared fixture:
 `examples/box-patterns.rhm`. No copied source, new dependencies or Racket
 compiler/runtime execution path.
+
+
+### Checked primitive annotations inside binding patterns
+
+Delimited subpatterns now accept `::` followed by a supported primitive
+annotation, including `Box(x :: Int)`, `[name :: String, & tail :: List]`,
+`List.cons(first :: Int, rest :: List)`, and `(pattern :: Annotation)`.
+These forms work in definitions, sequential `let`, positional/default/rest
+parameters, match clauses, `matches`/`!matches` probes, loop bindings and fold
+accumulators. Existing whole-value definition and parameter annotations retain
+their behavior. Parentheses are required for an annotation on a whole pattern in
+contexts such as probes, where an unparenthesized `::` checks the Boolean result.
+
+Each annotation checks its incoming value before its enclosed pattern. List
+subpatterns check from left to right. Failed annotations produce a non-match in
+probes and match clauses, and a source-located error at the annotation name in
+committed bindings. Operand/RHS effects happen once before checking; failed
+parameters skip later defaults. All checks complete before bindings are exposed.
+Box extraction retains the field snapshot semantics described above, even if a
+later default changes the original box. Checks add no Scheme/Racket dependency.
+
+The closed primitive annotation set and existing shadowing restrictions apply.
+A checked subpattern containing any mutable binding is rejected; an unrelated
+mutable sibling remains allowed. Converting annotations, parameterized
+annotations, `:~`, general annotation combinations and static information remain
+unsupported. Existing 128-level syntax limits and duplicate-name rules apply.
+This increment adds no runtime representation or dependency. Public references:
+[Rhombus binding annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/annotation.scrbl)
+and [Box binding examples](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/box.scrbl),
+under the component MIT/Apache-2.0 dual license. The shared executable fixture is
+`examples/nested-pattern-annotations.rhm`.

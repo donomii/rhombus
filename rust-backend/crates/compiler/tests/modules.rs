@@ -568,3 +568,31 @@ fn box_patterns_reject_imported_prefixes_and_check_actual_initializer_exports() 
         .unwrap()
         .contains("module does not export"));
 }
+
+#[test]
+fn nested_pattern_annotations_validate_imported_shadows_and_initializer_exports() {
+    let temp = build::Temp::new().unwrap();
+    let entry = temp.0.join("main.rhm");
+    fs::write(temp.0.join("user.rhm"), "def item = Box(1)\nexport item").unwrap();
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\ndef Box(x :: Int) = user.item\nexport x",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).is_ok());
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as Int\ndef Box(x :: Int) = Box(1)",
+    )
+    .unwrap();
+    assert!(modules::load(&entry).err().unwrap().contains("shadowed"));
+    fs::write(
+        &entry,
+        "import \"user.rhm\" as user\nwhen #false | def [x :: Int] = user.missing",
+    )
+    .unwrap();
+    assert!(modules::load(&entry)
+        .err()
+        .unwrap()
+        .contains("module does not export"));
+}

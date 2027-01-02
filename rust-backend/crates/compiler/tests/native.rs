@@ -6213,3 +6213,54 @@ fn native_box_patterns_preserve_mismatch_sites_skipped_defaults_and_preceding_ef
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_nested_pattern_annotations_support_probes_defaults_loops_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/nested-pattern-annotations.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        result.stdout,
+        b"native nested pattern annotation checks passed\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_nested_pattern_annotations_preserve_error_sites_and_effect_order() {
+    for (source, expected, output) in [
+        ("def [x :: Int] = [\"bad\"]", "case.rhm:1:11: annotation check failed: expected Int", ""),
+        ("def (Box(x) :: Int) = Box(1)", "annotation check failed: expected Int", ""),
+        ("fun f(Box(x :: Int), y = print(\"late\")): x\nf(Box(\"bad\"))", "annotation check failed: expected Int", ""),
+        ("fun rhs():\n  print(\"rhs\")\n  [\"bad\"]\ndef [x :: Int] = rhs()", "annotation check failed: expected Int", "rhs"),
+        ("for List ([x :: Int] in [[1], [\"bad\"]]): println(x)", "annotation check failed: expected Int", "1\n"),
+        ("for fold([n :: Int] = [0]) (x in [1, 2]):\n  print(\"body\")\n  [\"bad\"]", "annotation check failed: expected Int", "body"),
+        ("fun value():\n  print(\"once\")\n  Box(\"bad\")\ncheck value() matches Box(_ :: Int) ~is #false", "", "once"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).output().unwrap();
+        assert_eq!(result.status.success(), expected.is_empty(), "{source}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, output.as_bytes(), "{source}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}

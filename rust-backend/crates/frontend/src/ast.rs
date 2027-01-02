@@ -91,6 +91,10 @@ pub struct Pattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
+    Annotated {
+        pattern: Box<Pattern>,
+        annotation: PrimitiveAnnotation,
+    },
     Box(Box<Pattern>),
     /// Closed List.cons/List.empty syntax retains its prefix for scope validation.
     QualifiedList(Box<Pattern>),
@@ -127,9 +131,9 @@ impl Pattern {
                 PatternKind::Name { name, mutable } => {
                     bindings.push((name.as_str(), *mutable, pattern.span));
                 }
-                PatternKind::Box(pattern) | PatternKind::QualifiedList(pattern) => {
-                    pending.push(pattern)
-                }
+                PatternKind::Box(pattern)
+                | PatternKind::QualifiedList(pattern)
+                | PatternKind::Annotated { pattern, .. } => pending.push(pattern),
                 PatternKind::Discard | PatternKind::Literal(_) => {}
                 PatternKind::List { elements, rest } => {
                     if let Some(rest) = rest {

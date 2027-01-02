@@ -91,7 +91,6 @@ fn matches_rejects_unsupported_patterns_and_bounds_nested_syntax() {
         "1 !matches",
         "1 matches ()",
         "1 matches (x, y)",
-        "1 matches (x :: Int)",
         "1 matches x(y)",
         "1 matches x.y",
         "1 matches x[0]",
@@ -750,7 +749,6 @@ fn unsupported_or_excessively_nested_binding_patterns_are_diagnostics() {
         "def [x, &] = []",
         "def List[x] = [1]",
         "def mutable [x] = [1]",
-        "def [x :: Int] = [1]",
         "def [x, ...] = [1]",
         "def [x y] = [1, 2]",
     ] {
@@ -848,7 +846,6 @@ fn parameter_pattern_names_obey_duplicate_mutability_and_default_scope_rules() {
         assert!(error.message.contains(expected), "{source}: {error:?}");
     }
     for source in [
-        "fun f([x :: Int]): x",
         "fun f([x, ...]): x",
         "fun f(& [x, & tail, y]): x",
         "fun f([x]: [1]): x",
@@ -3220,8 +3217,6 @@ fn unsupported_parameter_annotations_are_bounded_header_diagnostics() {
         "fun f(x :: (Int, Nat)): x",
         "fun f(x :~ Int): x",
         "fun f(&rest :: List): rest",
-        "fun f([x :: Int]): x",
-        "fun f((x :: Int)): x",
         "fun f(mutable x :: Int): x",
         "fun f([mutable x] :: List): x",
     ] {
@@ -3291,7 +3286,7 @@ fn checked_binding_scope_preserves_recursive_definitions_and_sequential_let_pref
 }
 
 #[test]
-fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocols() {
+fn checked_bindings_reject_mutability_and_unsupported_annotation_protocols() {
     for prefix in ["def", "let"] {
         for binding in [
             "mutable x :: Int = 1",
@@ -3302,8 +3297,6 @@ fn checked_bindings_reject_mutability_nested_and_unsupported_annotation_protocol
             "x :: Int :: Real = 1",
             "x :: (Int, Nat) = 1",
             "x :~ Int = 1",
-            "[x :: Int] = [1]",
-            "(x :: Int) = 1",
             "x :: Int",
         ] {
             let source = format!("{prefix} {binding}");
@@ -3964,7 +3957,6 @@ fn box_patterns_reject_bad_shapes_duplicates_annotations_and_excessive_nesting()
     for source in [
         "def Box() = Box(1)",
         "def Box(x, y) = Box(1)",
-        "def Box(x :: Int) = Box(1)",
         "def MutableBox(x) = Box(1)",
         "def Box([x, x]) = Box([1, 2])",
         "fun f(Box(x), x): x",
@@ -4001,4 +3993,61 @@ fn box_patterns_require_the_builtin_prefix_in_every_pattern_context() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn nested_pattern_annotations_collect_names_and_resolve_all_binding_positions() {
+    let program = check("def [Box(x :: Int), & rest :: List] = [Box(1)]").unwrap();
+    let StmtKind::Define { pattern, .. } = &program.body[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        pattern
+            .bindings()
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>(),
+        ["x", "rest"]
+    );
+    for source in [
+        "def (x :: Int) = 1\nx",
+        "fun f([x :: Int], Box(y :: Int) = Box(x)): x + y",
+        "fun f(& [x :: Int, & rest :: List]): rest",
+        "1 matches (_ :: Int)",
+        "match [1] | [x :: Int]: x | _: 0",
+        "for List (Box(x :: Int) in [Box(1)]): x",
+        "for fold([n :: Int] = [0]) ([x :: Int] in [[1]]): [n + x]",
+        "fun f():\n  let [x :: Int, mutable y] = [1, 2]\n  y := 3\n  x + y",
+        "def [List.cons(x :: Int, rest :: List) :: NonemptyList] = [[1]]",
+    ] {
+        check(source).unwrap_or_else(|e| panic!("{source}: {e}"));
+    }
+}
+
+#[test]
+fn nested_pattern_annotations_preserve_shadowing_mutability_duplicates_and_depth_limits() {
+    for source in [
+        "def Box(mutable x :: Int) = Box(1)",
+        "def ([mutable x] :: List) = [1]",
+        "def [x :: Missing] = [1]",
+        "def [x :: List.of(Int)] = [[]]",
+        "def [x :~ Int] = [1]",
+        "def [x :: Int :: Real] = [1]",
+        "def [x :: Int, x] = [1, 2]",
+        "def Int = 1\ndef Box(x :: Int) = Box(1)",
+        "fun f(Int, [x :: Int]): x",
+        "def Int = 1\n[1] matches [x :: Int]",
+        "fun f([x :: Int]): x\nx",
+        "[1] matches [x :: Int]\nx",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+    let source = format!("def {}x :: Int{} = 1", "(".repeat(300), ")".repeat(300));
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
+    let source = format!(
+        "def Box(x :: {}Int{}) = Box(1)",
+        "(".repeat(300),
+        ")".repeat(300)
+    );
+    assert!(check(&source).unwrap_err().message.contains("nesting"));
 }
