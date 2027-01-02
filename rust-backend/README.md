@@ -2000,12 +2000,11 @@ are preserved. A mismatch reports `function result annotation failed` at the
 result annotation's source position, after body effects and before the caller's
 later effects. Errors raised inside the body retain their original source sites.
 
-With a checked result other than `Any`, the body is not in tail position: its
-calls must return before the result can be checked. Recursive calls through
-such a body therefore count toward the existing native non-tail depth limit of
-256. `:: Any` is always satisfied and preserves the usual tail transfers,
-including mutually recursive functions. An annotated wrapper can still call an
-unannotated function that performs its own tail recursion.
+Primitive result contracts preserve structural tail transfers through the
+native trampoline. Deferred predicates are checked from the innermost return
+outward before the final value reaches the caller. `:: Any` remains elided.
+Ordinary non-tail calls still count toward the depth limit of 256; the checked
+result tail-transfer section below describes storage and remaining limits.
 
 Result annotations resolve outside their own parameter and body bindings, so
 `fun f(Int) :: Int: Int` is accepted. Surrounding expression bindings that shadow
@@ -2021,7 +2020,7 @@ protocol remain unsupported.
 exact and floating values, exports, defaults, rest/destructuring patterns,
 annotation-name shadowing by parameters and body locals, callbacks, composition,
 body effects and 10,000 native tail transfers. Separate tests cover mismatches,
-inner errors and checked non-tail recursion. The optional public-reference suite
+inner errors and genuinely non-tail checked recursion. The optional public-reference suite
 includes this example; native compilation and execution do not invoke Racket.
 Public specification:
 [Rhombus function declarations and expressions](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).
@@ -3354,9 +3353,9 @@ positional parameter/default checks, single-value result checks and inline
 `check ... ~is_a`. They retain the existing lexical shadowing rules and bounded
 annotation parser. Checks do not convert values; accepted -0.0 retains its sign.
 General annotation combinations, parameterized numeric ranges, rest/nested
-annotation patterns and complex values remain unsupported. Existing result
-contracts still require non-tail result checking; this increment does not change
-that limitation or add general tail-call optimization through result contracts.
+annotation patterns and complex values remain unsupported. Primitive result
+contracts now preserve structural tail transfers as described below; ordinary
+non-tail calls and expression annotation checks retain their existing limits.
 
 Regression coverage includes contract failures in each supported context,
 400-digit exact extremes, subnormal/maximal binary64 values, NaN/infinities,
@@ -3365,3 +3364,43 @@ imports, callbacks, one-time effects and parameter-checked tail transfers.
 in PATH and matches the public reference in the optional differential suite.
 No dependency is added. Public specification:
 [Rhombus numeric annotations](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/number.scrbl).
+
+
+### Tail transfers through primitive result contracts
+
+```rhombus
+fun count(n :: NonnegInt) :: PosInt:
+  if n == 0 | 1 | count(n - 1)
+check count(10000) ~is 1
+```
+
+Function result annotations no longer force the whole body into ordinary call
+lowering. Structural tail positions use the native trampoline, including direct
+and mutual recursion, module members, positional splices, blocks, conditional
+and match branches, and short-circuit right operands. Terminal builtin calls
+and composed-function post calls apply deferred checks too. Immediate returns
+check their result directly, and `Any` is still elided.
+
+A tail transfer carries pending primitive result predicates and their original
+annotation sites. The eventual value is checked from the innermost return
+outward, preserving the first failing contract and its source position. A body
+error retains its own inner site and skips result predicates. Body/argument
+effects still run once, and successful checks preserve the original value.
+Pending state is local to one runtime call and is discarded on success or error.
+
+This avoids Rust stack growth through checked tail transfers. It does **not**
+provide constant-space execution: deferred metadata grows with the number of
+checked tail transfers, and the existing environment arena is not garbage
+collected. There is no new fixed recursion limit for those transfers; normal
+memory/resource limits still apply. Genuinely non-tail calls retain the depth
+limit of 256. Expression `value :: Annotation` checks still materialize their
+operand, and general conversion/result annotation protocols remain unsupported.
+
+Runtime regressions run 20,000 checked transfers on a 64 KiB Rust stack and
+exercise builtin/composition returns, nested predicate order, error recovery and
+immediate returns. Native regressions cover 10,000-transfer direct/mutual/module
+calls, branch forms, callbacks, defaults/rest/splices, effects and failure sites,
+while retaining non-tail-limit coverage. `examples/result-tailcalls.rhm` matches
+the public reference in the optional differential suite. Native executables run
+without compiler/runtime tools in PATH. No dependency is added. Public reference:
+[Rhombus functions and checked results](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/function.scrbl).

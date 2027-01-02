@@ -3024,7 +3024,7 @@ fn native_result_annotations_check_after_body_effects_keep_inner_errors_and_prev
             "",
         ),
         (
-            "fun loop() :: Int: loop()\nloop()",
+            "fun loop() :: Int: 1 + loop()\nloop()",
             "native non-tail call depth limit",
             "",
         ),
@@ -3758,7 +3758,7 @@ fn native_nonempty_list_annotations_support_imports_callbacks_properties_and_tai
 }
 
 #[test]
-fn native_nonempty_list_annotations_preserve_errors_effects_and_result_call_limits() {
+fn native_nonempty_list_annotations_preserve_errors_effects_and_deferred_result_checks() {
     for (source, expected, output) in [
         (
             "print(\"before\")\n[] :: NonemptyList\nprint(\"unreached\")",
@@ -3782,7 +3782,7 @@ fn native_nonempty_list_annotations_preserve_errors_effects_and_result_call_limi
         ),
         (
             "fun loop(n) :: NonemptyList: if n == 0 | [] | loop(n - 1)\nloop(10000)",
-            "native non-tail call depth limit",
+            "case.rhm:1:16: function result annotation failed: expected NonemptyList; given []",
             "",
         ),
     ] {
@@ -5221,6 +5221,80 @@ fn native_signed_annotations_report_failures_in_each_supported_check_context() {
         assert_eq!(result.stdout, output.as_bytes());
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains("case.rhm:"), "{error}");
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
+
+#[test]
+fn native_result_tailcalls_preserve_contracts_branches_imports_callbacks_and_effects() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/result-tailcalls.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native result tail-call checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_result_tailcalls_check_inner_contracts_first_and_keep_non_tail_limits() {
+    for (source, expected, output) in [
+        (
+            "fun inner() :: String: List()\nfun outer() :: Int: inner()\nouter()",
+            "case.rhm:1:16: function result annotation failed: expected String; given []",
+            "",
+        ),
+        (
+            "fun inner() :: List: List()\nfun outer() :: Int: inner()\nouter()",
+            "case.rhm:2:16: function result annotation failed: expected Int; given []",
+            "",
+        ),
+        (
+            "fun f(n) :: PosInt: if n == 0 | 0 | f(n - 1)\nf(10000)",
+            "function result annotation failed: expected PosInt; given 0",
+            "",
+        ),
+        (
+            "fun f(n) :: Int: if n == 0 | error(\"inner failure\") | f(n - 1)\nf(10000)",
+            "case.rhm:1:30: inner failure",
+            "",
+        ),
+        (
+            "fun f(n) :: Int:\n  print(\"once\")\n  List()\nf(1)\nprint(\"after\")",
+            "function result annotation failed: expected Int; given []",
+            "once",
+        ),
+        (
+            "fun f(n) :: Int: if n == 0 | 0 | 1 + f(n - 1)\nf(10000)",
+            "native non-tail call depth limit reached (256)",
+            "",
+        ),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary)
+            .env("PATH", "/no-compilers-or-runtimes")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains(expected), "{source}: {error}");
         assert!(!error.contains("panicked"), "{error}");
     }

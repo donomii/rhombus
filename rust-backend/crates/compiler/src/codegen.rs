@@ -829,11 +829,11 @@ impl Generator {
                     code.push_str("let env = rt.scope(Some(env));\n");
                 }
                 let last = if let Some(annotation) = result.as_ref().filter(|a| a.name != "Any") {
-                    // A result check must run after the body returns, so calls
-                    // anywhere in this body use ordinary (non-tail) lowering.
-                    let value = self.block(body, &mut code, false);
+                    // Keep structural tail positions; the trampoline checks
+                    // the eventual result before returning to outer callers.
+                    let step = self.tail_block(body, &mut code);
                     format!(
-                        "Step::Return(check_result_annotation({value}, {:?}, {})?)",
+                        "check_result_step({step}, {:?}, {})?",
                         annotation.name,
                         self.site(annotation.span)
                     )

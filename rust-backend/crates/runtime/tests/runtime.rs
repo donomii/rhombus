@@ -7179,3 +7179,127 @@ fn signed_numeric_annotations_do_not_round_exact_extremes_or_float_subnormals() 
     let checked = check_annotation(n("-0.0"), "NonnegReal", SITE).unwrap();
     assert!(checked.equals(&n("-0.0")));
 }
+
+#[test]
+fn checked_tail_transfers_run_on_a_small_rust_stack() {
+    fn countdown(rt: &mut Runtime<'_>, env: EnvId, args: Vec<Value>) -> Result<Step> {
+        let step = if args[0].equals(&n("0")) {
+            Step::Return(n("1"))
+        } else {
+            Step::TailCall {
+                function: rt.get(env, "countdown", SITE)?,
+                args: vec![binary("-", args[0].clone(), n("1"), SITE)?],
+                site: SITE,
+            }
+        };
+        check_result_step(step, "PosInt", SITE)
+    }
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            let mut output = Vec::new();
+            let mut rt = Runtime::new(&mut output);
+            let env = rt.scope(None);
+            let function = Value::function(1, env, countdown);
+            rt.bind(env, "countdown", function.clone());
+            assert!(rt
+                .call(function, vec![n("20000")], SITE)
+                .unwrap()
+                .equals(&n("1")));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn checked_tail_results_include_builtins_compositions_and_inner_first_failure_sites() {
+    const INNER: Site = Site {
+        file: "inner.rhm",
+        line: 2,
+        column: 4,
+    };
+    const OUTER: Site = Site {
+        file: "outer.rhm",
+        line: 3,
+        column: 5,
+    };
+    fn inner_failure(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let step = Step::TailCall {
+            function: Value::Builtin("List"),
+            args: vec![],
+            site: SITE,
+        };
+        check_result_step(check_result_step(step, "String", INNER)?, "Int", OUTER)
+    }
+    fn outer_failure(_: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let step = Step::TailCall {
+            function: Value::Builtin("List"),
+            args: vec![],
+            site: SITE,
+        };
+        check_result_step(check_result_step(step, "List", INNER)?, "Int", OUTER)
+    }
+    fn composed(rt: &mut Runtime<'_>, _: EnvId, _: Vec<Value>) -> Result<Step> {
+        let function = rt.compose(Value::Builtin("List"), Value::Builtin("List"), SITE)?;
+        check_result_step(
+            Step::TailCall {
+                function,
+                args: vec![],
+                site: SITE,
+            },
+            "Int",
+            OUTER,
+        )
+    }
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let env = rt.scope(None);
+    for (code, expected) in [
+        (
+            inner_failure as Code,
+            "inner.rhm:2:4: function result annotation failed: expected String; given []",
+        ),
+        (
+            outer_failure as Code,
+            "outer.rhm:3:5: function result annotation failed: expected Int; given []",
+        ),
+        (
+            composed as Code,
+            "outer.rhm:3:5: function result annotation failed: expected Int; given [[]]",
+        ),
+    ] {
+        let function = Value::function(0, env, code);
+        for _ in 0..300 {
+            assert_eq!(
+                rt.call(function.clone(), vec![], SITE)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                expected
+            );
+            assert!(rt
+                .call(Value::Builtin("List"), vec![], SITE)
+                .unwrap()
+                .equals(&Value::list(vec![])));
+        }
+    }
+}
+
+#[test]
+fn checked_immediate_steps_preserve_values_and_report_direct_contract_failures() {
+    for value in [n("-0.0"), n("#nan"), Value::list(vec![n("1")])] {
+        let step = check_result_step(Step::Return(value.clone()), "Any", SITE).unwrap();
+        let Step::Return(checked) = step else {
+            panic!()
+        };
+        assert!(checked.equals(&value));
+    }
+    let error = check_result_step(Step::Return(n("1.0")), "Int", SITE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "unit.rhm:3:7: function result annotation failed: expected Int; given 1.0"
+    );
+}
