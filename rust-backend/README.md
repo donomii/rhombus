@@ -5024,7 +5024,7 @@ not a public language restriction. Argument effects, exact natural index checks,
 source locations, import shadowing, callback arity 1–4 and deferred checked tail
 returns follow the existing native call semantics.
 
-Locale decoding, UTF-8 length/ref/index inspection, string-to-byte encoders,
+Locale decoding, string-to-byte encoders,
 mutable byte creation and the full Bytes API remain gaps. No dependency is added;
 the new Rust decoder module is embedded in native compiler output.
 
@@ -5034,3 +5034,45 @@ Latin-1 values, saved callbacks, imports and 10,000 checked tail transfers.
 Public reference: [Rhombus Bytes decoding methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
 under the component MIT/Apache-2.0 dual license. No source copied and no
 Scheme/Racket compiler/build/runtime execution path introduced.
+
+### UTF-8 length, character and byte-index inspection
+
+`bytes.utf8_length()` counts decoded Unicode scalars; `bytes.utf8_ref(skip)`
+returns a decoded character; `bytes.utf8_index(skip)` returns its starting byte
+index relative to the original byte string. Namespace equivalents are
+`Bytes.utf8_length`, `Bytes.utf8_ref` and `Bytes.utf8_index`. Length accepts the
+same optional replacement/start/end arguments as `utf8_string`; ref/index take
+an exact natural skip count first. The namespace callbacks accept arities 1–4
+for length and 2–5 for ref/index, with normal import shadowing and argument effects.
+
+Strict inspection returns `#false` for malformed input up to the requested
+result. Index queries validate only preceding characters: `#"a\377".utf8_index(1)`
+is 1, while the corresponding `utf8_ref(1)` is `#false`. Replacement characters
+consume each invalid byte separately. Empty length is 0; an unavailable character
+or index is `#false`, including arbitrary-precision skip counts too large to fit
+a machine index. Bounds and replacement contracts are still validated for those
+large skips and for empty selections. Returned byte indices use the original
+source offset rather than the selected slice's offset.
+
+Inspection scans in linear time without constructing a decoded string. Ref/index
+stop when their result is known, so malformed suffixes do not invalidate earlier
+results. The string-construction output budget does not apply; runtime coverage
+includes inputs larger than that budget. Locale decoding, byte encoders and the
+full mutable Bytes API remain gaps.
+
+**Known reference compatibility gap:** the public reference tested here (Racket
+v9.3 [cs] with this checkout's public Rhombus) exposes an extra end-sentinel result
+after replacing a malformed trailing byte. For example,
+`#"a\377".utf8_ref(2, Char"?")` produces an extra zero character, and
+`#"a\377".utf8_index(2, Char"?")` produces 2, equal to the byte length. Native
+inspection follows the documented byte bounds and returns `#false` for both.
+This difference is covered by a separate native regression and is excluded from
+the shared differential fixture; full reference compatibility is not claimed
+for this boundary case.
+
+Shared native/reference fixture: `examples/bytes-utf8-inspection.rhm`, including
+all 256 isolated byte values, Unicode scalars, malformed sequences, absolute
+slice offsets, saved callbacks, imports and 10,000 checked tail transfers.
+Public technical reference: [Rhombus UTF-8 inspection methods](https://github.com/donomii/rhombus/blob/master/rhombus/rhombus/scribblings/reference/bytes.scrbl),
+under the component MIT/Apache-2.0 dual license. No source copied, dependencies
+added or Scheme/Racket compiler/build/runtime execution path introduced.

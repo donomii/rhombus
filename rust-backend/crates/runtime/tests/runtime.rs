@@ -11630,3 +11630,193 @@ fn byte_decoding_preflights_decoded_output_budget_and_ignores_unselected_bytes()
         assert!(error.contains("16777216 UTF-8 bytes"), "{error}");
     }
 }
+
+#[test]
+fn utf8_inspection_distinguishes_prefix_indices_current_characters_and_invalid_suffixes() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::bytes(vec![b'a', 255]);
+    for (name, args, expected) in [
+        ("utf8_length", vec![], Value::Bool(false)),
+        ("utf8_ref", vec![n("0")], Value::Char('a')),
+        ("utf8_ref", vec![n("1")], Value::Bool(false)),
+        ("utf8_index", vec![n("1")], n("1")),
+        ("utf8_index", vec![n("2")], Value::Bool(false)),
+        ("utf8_length", vec![Value::Char('😀')], n("2")),
+        (
+            "utf8_ref",
+            vec![n("1"), Value::Char('😀')],
+            Value::Char('😀'),
+        ),
+        (
+            "utf8_ref",
+            vec![n("2"), Value::Char('?')],
+            Value::Bool(false),
+        ),
+        (
+            "utf8_index",
+            vec![n("999999999999999999999999999999")],
+            Value::Bool(false),
+        ),
+    ] {
+        assert!(rt
+            .method(bytes.clone(), name, args, SITE)
+            .unwrap()
+            .equals(&expected));
+    }
+    for scalar in [
+        '\0',
+        '\u{7f}',
+        '\u{80}',
+        '\u{7ff}',
+        '\u{800}',
+        '\u{d7ff}',
+        '\u{e000}',
+        '\u{ffff}',
+        '\u{10000}',
+        '\u{10ffff}',
+    ] {
+        let mut input = vec![b'x'];
+        input.extend_from_slice(scalar.encode_utf8(&mut [0; 4]).as_bytes());
+        input.push(255);
+        let input = Value::bytes(input);
+        assert!(rt
+            .method(input.clone(), "utf8_ref", vec![n("1")], SITE)
+            .unwrap()
+            .equals(&Value::Char(scalar)));
+        assert!(rt
+            .method(input, "utf8_index", vec![n("1")], SITE)
+            .unwrap()
+            .equals(&n("1")));
+    }
+    for invalid in [
+        vec![255],
+        vec![0xe2, 0x82],
+        vec![0xed, 0xa0, 0x80],
+        vec![0xc0, 0xaf],
+        vec![0xf4, 0x90, 0x80, 0x80],
+    ] {
+        let length = invalid.len();
+        let bytes = Value::bytes(invalid);
+        assert!(rt
+            .method(bytes.clone(), "utf8_length", vec![], SITE)
+            .unwrap()
+            .equals(&Value::Bool(false)));
+        assert!(rt
+            .method(bytes.clone(), "utf8_length", vec![Value::Char('?')], SITE)
+            .unwrap()
+            .equals(&n(&length.to_string())));
+        assert!(rt
+            .method(bytes, "utf8_index", vec![n("0")], SITE)
+            .unwrap()
+            .equals(&n("0")));
+    }
+}
+
+#[test]
+fn utf8_inspection_checks_contracts_exact_skips_byte_bounds_and_callback_arities() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let bytes = Value::bytes(vec![b'x', 0xce, 0xbb, b'y']);
+    assert!(rt
+        .method(
+            bytes.clone(),
+            "utf8_index",
+            vec![n("1"), Value::Bool(false), n("1"), n("4")],
+            SITE
+        )
+        .unwrap()
+        .equals(&n("3")));
+    assert!(rt
+        .method(
+            bytes.clone(),
+            "utf8_ref",
+            vec![n("0"), Value::Bool(false), n("1"), n("3")],
+            SITE
+        )
+        .unwrap()
+        .equals(&Value::Char('λ')));
+    for name in ["utf8_ref", "utf8_index"] {
+        for skip in [n("-1"), n("0.0"), n("1/2"), Value::Bool(false)] {
+            let error = rt
+                .method(bytes.clone(), name, vec![skip], SITE)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.contains("unit.rhm:3:7: UTF-8 skip"), "{error}");
+        }
+        for args in [
+            vec![],
+            vec![n("0"), Value::Bool(true)],
+            vec![n("0"), Value::Bool(false), n("2"), n("1")],
+            vec![n("99999999999999999999999999"), Value::Bool(false), n("9")],
+        ] {
+            assert!(rt.method(bytes.clone(), name, args, SITE).is_err());
+        }
+    }
+    for (name, minimum, maximum) in [
+        ("Bytes.utf8_length", 1, 4),
+        ("Bytes.utf8_ref", 2, 5),
+        ("Bytes.utf8_index", 2, 5),
+    ] {
+        let function = Value::Builtin(name);
+        for count in 0..=6 {
+            assert_eq!(
+                annotation_matches(&function, &format!("Function.of_arity({count})")).unwrap(),
+                (minimum..=maximum).contains(&count)
+            );
+        }
+        assert!(rt.call(function.clone(), vec![], SITE).is_err());
+        assert!(rt
+            .call(
+                function.clone(),
+                vec![Value::bytes(vec![]); maximum + 1],
+                SITE
+            )
+            .is_err());
+        let mut wrong = vec![Value::string("a")];
+        if minimum == 2 {
+            wrong.push(n("0"));
+        }
+        assert!(rt.call(function, wrong, SITE).is_err());
+    }
+}
+
+#[test]
+fn utf8_inspection_does_not_allocate_decoded_text_or_apply_its_result_budget() {
+    let mut output = Vec::new();
+    let mut rt = Runtime::new(&mut output);
+    let count = 16 * 1024 * 1024 + 1;
+    let bytes = Value::bytes(vec![b'a'; count]);
+    assert!(rt
+        .call(
+            Value::Builtin("Bytes.utf8_length"),
+            vec![bytes.clone()],
+            SITE
+        )
+        .unwrap()
+        .equals(&n(&count.to_string())));
+    assert!(rt
+        .method(bytes.clone(), "utf8_ref", vec![n("0")], SITE)
+        .unwrap()
+        .equals(&Value::Char('a')));
+    assert!(rt
+        .method(bytes, "utf8_index", vec![n("0")], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    assert!(rt
+        .method(Value::bytes(vec![]), "utf8_length", vec![], SITE)
+        .unwrap()
+        .equals(&n("0")));
+    for name in ["utf8_ref", "utf8_index"] {
+        assert!(rt
+            .method(
+                Value::bytes(vec![]),
+                name,
+                vec![n("0"), Value::Char('?')],
+                SITE
+            )
+            .unwrap()
+            .equals(&Value::Bool(false)));
+    }
+}

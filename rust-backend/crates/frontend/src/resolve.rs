@@ -10,6 +10,9 @@ pub const METHODS: &[&str] = &[
     "snapshot",
     "utf8_string",
     "latin1_string",
+    "utf8_length",
+    "utf8_ref",
+    "utf8_index",
     "length",
     "get",
     "set",
@@ -524,6 +527,9 @@ impl Resolver<'_> {
                     | "to_sequence"
                     | "utf8_string"
                     | "latin1_string"
+                    | "utf8_length"
+                    | "utf8_ref"
+                    | "utf8_index"
             ),
             "ReadableString" => member == "to_string",
             "String" => matches!(

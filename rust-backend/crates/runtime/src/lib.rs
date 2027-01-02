@@ -421,7 +421,10 @@ impl Value {
                 "math.min" | "math.max" | "Range.span" | "Range.intersect" => Some((1, None)),
                 "Function.map" | "Function.for_each" => Some((2, None)),
                 "Symbol.gen" => Some((0, Some(1))),
-                "Bytes.utf8_string" | "Bytes.latin1_string" => Some((1, Some(4))),
+                "Bytes.utf8_string" | "Bytes.latin1_string" | "Bytes.utf8_length" => {
+                    Some((1, Some(4)))
+                }
+                "Bytes.utf8_ref" | "Bytes.utf8_index" => Some((2, Some(5))),
                 _ => None,
             },
             _ => None,
@@ -760,6 +763,9 @@ impl<'a> Runtime<'a> {
                 ("to_sequence", "Bytes.to_sequence"),
                 ("utf8_string", "Bytes.utf8_string"),
                 ("latin1_string", "Bytes.latin1_string"),
+                ("utf8_length", "Bytes.utf8_length"),
+                ("utf8_ref", "Bytes.utf8_ref"),
+                ("utf8_index", "Bytes.utf8_index"),
             ]),
             native_string: Value::native_namespace(&[
                 ("make", "String.make"),
@@ -1163,9 +1169,17 @@ impl<'a> Runtime<'a> {
             | "Bytes.to_list"
             | "Bytes.to_sequence"
             | "Bytes.utf8_string"
-            | "Bytes.latin1_string" => {
-                if matches!(name, "Bytes.utf8_string" | "Bytes.latin1_string") {
+            | "Bytes.latin1_string"
+            | "Bytes.utf8_length"
+            | "Bytes.utf8_ref"
+            | "Bytes.utf8_index" => {
+                if matches!(
+                    name,
+                    "Bytes.utf8_string" | "Bytes.latin1_string" | "Bytes.utf8_length"
+                ) {
                     arity_range(&args, 1, 4)?;
+                } else if matches!(name, "Bytes.utf8_ref" | "Bytes.utf8_index") {
+                    arity_range(&args, 2, 5)?;
                 } else {
                     arity(&args, if name == "Bytes.get" { 2 } else { 1 })?;
                 }

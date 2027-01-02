@@ -4979,7 +4979,28 @@ check #"a".utf8_string() ~is "a"
         "Bytes.utf8_string(missing)",
         "Bytes.latin1_string(missing)",
         "Bytes.locale_string(1)",
-        "Bytes.utf8_length(1)",
+    ] {
+        assert!(check(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn utf8_inspection_resolves_optional_callbacks_and_keeps_prefix_shadowing() {
+    check(
+        r##"def length = Bytes.utf8_length
+check length(#"a") ~is 1
+check Bytes.utf8_ref(#"a", 0) ~is Char"a"
+check #"a".utf8_index(0) ~is 0
+check Function.map(Bytes.utf8_index, [#"a"], [0]) ~is [0]
+"##,
+    )
+    .unwrap();
+    check("import \"user.rhm\" as Bytes\nBytes.utf8_length(1)\nBytes.utf8_ref(1)\nBytes.utf8_index(1)").unwrap();
+    for source in [
+        "Bytes.utf8_length(missing)",
+        "Bytes.utf8_ref(missing, 0)",
+        "Bytes.utf8_index(missing, 0)",
+        "Bytes.locale_string(1)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }

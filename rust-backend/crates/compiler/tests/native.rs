@@ -8537,3 +8537,79 @@ fn native_bytes_text_decoding_preserves_strict_errors_argument_effects_and_contr
         assert!(!error.contains("panicked"), "{error}");
     }
 }
+
+#[test]
+fn native_bytes_utf8_inspection_preserves_indices_imports_callbacks_and_checked_tail_calls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/bytes-utf8-inspection.rhm");
+    let temp = build::Temp::new().unwrap();
+    let binary = temp
+        .0
+        .join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    build::build(
+        &rhombus_rust_compiler::compile_file(&source).unwrap(),
+        &binary,
+        true,
+    )
+    .unwrap();
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native UTF-8 inspection checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_utf8_inspection_bounds_results_after_malformed_trailing_bytes() {
+    // Follow the documented slice bounds rather than the reference runtime's
+    // extra end-sentinel result after replacing a malformed trailing byte.
+    let (_temp, binary) = native(
+        r##"
+check #"a\xff".utf8_ref(2, Char"?") ~is #false
+check #"a\xff".utf8_index(2, Char"?") ~is #false
+check #"x\xffy".utf8_ref(1, Char"?", 1, 2) ~is #false
+check #"x\xffy".utf8_index(1, Char"?", 1, 2) ~is #false
+println("native UTF-8 bounds checks passed")
+"##,
+    );
+    let result = Command::new(binary)
+        .env("PATH", "/no-compilers-or-runtimes")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"native UTF-8 bounds checks passed\n");
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn native_bytes_utf8_inspection_preserves_skip_contracts_arity_effects_and_result_sites() {
+    for (source, expected, output) in [
+        ("print(\"before\")\n#\"a\".utf8_ref(0.0)", "UTF-8 skip", "before"),
+        ("#\"\".utf8_length(#true)", "character or #false", ""),
+        ("#\"a\".utf8_index(999999999999999999999999999999, #false, 2)", "slice out of range", ""),
+        ("Bytes.utf8_ref(print(\"arg\"), 0)", "expected a byte string", "arg"),
+        ("Function.map(Bytes.utf8_index, [])", "accepting 1 argument", ""),
+        ("fun tail(n) :: Nat:\n  if n == 0 | #\"\\xff\".utf8_length() | tail(n - 1)\ntail(10000)", "result annotation", ""),
+        ("Bytes.utf8_index(#\"a\", 0, #false, 0, 1, print(\"arg\"))", "expected 2 to 5 arguments", "arg"),
+        ("fun make():\n  print(\"before\")\n  error(\"inner failed\")\nBytes.utf8_length(make())", "inner failed", "before"),
+    ] {
+        let (_temp, binary) = native(source);
+        let result = Command::new(binary).env("PATH", "/no-compilers-or-runtimes").output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(result.stdout, output.as_bytes());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{source}: {error}");
+        assert!(error.contains("case.rhm:"), "{source}: {error}");
+        assert!(!error.contains("panicked"), "{error}");
+    }
+}
